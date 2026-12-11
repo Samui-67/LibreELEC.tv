@@ -196,8 +196,8 @@ class Flatpak:
         ion = getattr(eh, 'is_ion_legacy', lambda: False)()
         ion_browser = ion and (appid == ION_FIREFOX or appid in ION_CHROMIUM)
         ion_retroarch = ion and appid == ION_RETROARCH
-        if ion and appid == "com.google.Chrome" and scope != "--system":
-            xbmc.log("ION Chrome requires the system Flatpak installation", xbmc.LOGERROR)
+        if ion and appid in ION_CHROMIUM and scope != "--system":
+            xbmc.log(f"ION {appid} requires the system Flatpak installation", xbmc.LOGERROR)
             return False
         if ion_browser or ion_retroarch:
             args = list(args or [])

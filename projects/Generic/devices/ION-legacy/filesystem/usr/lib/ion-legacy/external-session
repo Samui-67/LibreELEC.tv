@@ -28,6 +28,13 @@ PRIVATE_CHROME_HOME = Path("/storage/.ion-chrome")
 PRIVATE_CHROME_RUNTIME = Path("/run/ion-chrome-private")
 FLATPAK_WRAPPER = "/storage/.kodi/addons/tools.flatpak/bin/flatpak-run-wrapper"
 
+PRIVATE_VACUUMTUBE_UNIT = "ion-vacuumtube-private.service"
+PRIVATE_VACUUMTUBE_USER = "ion-vacuumtube"
+PRIVATE_VACUUMTUBE_UID = 61001
+PRIVATE_VACUUMTUBE_HOME = Path("/storage/.ion-vacuumtube")
+PRIVATE_VACUUMTUBE_RUNTIME = Path("/run/ion-vacuumtube-private")
+
+
 
 def command(*args, check=True, timeout=5):
     return subprocess.run(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
@@ -360,6 +367,159 @@ def stop_private_chrome():
             raise RuntimeError("Private Chrome session did not release its resources")
 
 
+def private_vacuumtube_home():
+    """Create only the dedicated profile, never change the root browser profile."""
+    try:
+        account = pwd.getpwnam(PRIVATE_VACUUMTUBE_USER)
+    except KeyError as error:
+        raise RuntimeError("The ION VacuumTube service account is missing; update SYSTEM") from error
+    if (account.pw_uid, account.pw_gid, account.pw_dir) != (
+            PRIVATE_VACUUMTUBE_UID, PRIVATE_VACUUMTUBE_UID, str(PRIVATE_VACUUMTUBE_HOME)):
+        raise RuntimeError("Unexpected ION VacuumTube account identity")
+    home = PRIVATE_VACUUMTUBE_HOME
+    if home.resolve() != home:
+        raise RuntimeError("The private VacuumTube home is redirected")
+    try:
+        home.mkdir(mode=0o700)
+    except FileExistsError:
+        pass
+    else:
+        os.chown(home, account.pw_uid, account.pw_gid)
+    info = home.lstat()
+    if (not stat.S_ISDIR(info.st_mode) or info.st_uid != account.pw_uid
+            or info.st_gid != account.pw_gid or info.st_mode & 0o077):
+        raise RuntimeError("Unsafe ownership or permissions of the private VacuumTube home")
+    return home
+
+
+def check_private_vacuumtube_args(argv):
+    if (len(argv) < 3 or argv[0] != FLATPAK_WRAPPER
+            or argv[1] != "--system" or "rocks.shy.VacuumTube" not in argv):
+        raise ValueError("ION VacuumTube requires the system Flatpak and managed wrapper")
+    forbidden = {"--no-sandbox", "--disable-gpu-sandbox", "--disable-setuid-sandbox"}
+    if any(arg.split("=", 1)[0] in forbidden for arg in argv):
+        raise ValueError("Sandbox bypass is not allowed in the private VacuumTube session")
+
+
+def private_vacuumtube_launch(argv):
+    # The outer service owns Kodi and display restoration. The inner unit
+    # owns every browser and PulseAudio process, including abnormal exits.
+    if not argv or Path(argv[0]).name != "start-plain-session":
+        raise ValueError("Unexpected external VacuumTube launcher")
+    argv = argv[1:]
+    check_private_vacuumtube_args(argv)
+    options = [
+        "systemd-run", "--wait", "--collect", "--unit=" + PRIVATE_VACUUMTUBE_UNIT,
+        "--expand-environment=no", "--slice=system-ionbrowser.slice",
+        "-p", "Type=exec", "-p", "User=" + PRIVATE_VACUUMTUBE_USER,
+        "-p", "Group=" + PRIVATE_VACUUMTUBE_USER,
+        "-p", "RuntimeDirectory=ion-vacuumtube-private",
+        "-p", "RuntimeDirectoryMode=0700",
+        "-p", "ProtectSystem=strict", "-p", "ProtectHome=yes",
+        "-p", "PrivateTmp=yes", "-p", "NoNewPrivileges=yes",
+        "-p", "RestrictSUIDSGID=yes", "-p", "KillMode=control-group",
+        "-p", "TimeoutStopSec=15s",
+        "-p", "PartOf=kodi-run-external.service",
+        "-p", "ReadWritePaths=" + str(PRIVATE_VACUUMTUBE_HOME),
+    ]
+    try:
+        grp.getgrnam("audio")
+    except KeyError:
+        pass
+    else:
+        options += ["-p", "SupplementaryGroups=audio"]
+    environment = {
+        "HOME": str(PRIVATE_VACUUMTUBE_HOME),
+        "ION_EXTERNAL_MANAGED": "1",
+        "ION_EXTERNAL_APP": "rocks.shy.VacuumTube",
+        "XDG_SESSION_TYPE": "x11",
+    }
+    for key in ("DISPLAY", "XAUTHORITY", "FLATPAK_GL_DRIVERS",
+                "ION_EXTERNAL_ALSA", "ION_EXTERNAL_RATE", "ION_EXTERNAL_CHANNELS",
+                "KODI_FLATPAK_PULSEAUDIO", "ION_EXTERNAL_H264"):
+        if key in os.environ:
+            environment[key] = os.environ[key]
+    if os.environ.get("KODI_KEYBOARD_LAYOUT"):
+        environment["XKB_DEFAULT_LAYOUT"] = os.environ["KODI_KEYBOARD_LAYOUT"]
+    options.extend("--setenv=" + key + "=" + value for key, value in environment.items())
+    return subprocess.call([*options, "/usr/bin/python3", str(Path(__file__)),
+                            "private-vacuumtube", *argv])
+
+
+def private_vacuumtube_worker(argv):
+    check_private_vacuumtube_args(argv)
+    if os.geteuid() != PRIVATE_VACUUMTUBE_UID or os.getegid() != PRIVATE_VACUUMTUBE_UID:
+        raise RuntimeError("VacuumTube must run as the dedicated non-root account")
+    if os.environ.get("HOME") != str(PRIVATE_VACUUMTUBE_HOME):
+        raise RuntimeError("Unexpected private VacuumTube HOME")
+    runtime = PRIVATE_VACUUMTUBE_RUNTIME / "runtime"
+    session = PRIVATE_VACUUMTUBE_RUNTIME / "session"
+    runtime.mkdir(mode=0o700)
+    session.mkdir(mode=0o700)
+    os.environ.update(XDG_RUNTIME_DIR=str(runtime), ION_EXTERNAL_STATE_DIR=str(session))
+    for key in ("PULSE_SERVER", "PULSE_COOKIE", "PULSE_SINK",
+                "ION_EXTERNAL_PULSE_SINK", "DBUS_SESSION_BUS_ADDRESS"):
+        os.environ.pop(key, None)
+    audio = os.environ.get("KODI_FLATPAK_PULSEAUDIO") == "yes"
+    device = os.environ.get("ION_EXTERNAL_ALSA", "")
+    rate = os.environ.get("ION_EXTERNAL_RATE", "48000")
+    channels = os.environ.get("ION_EXTERNAL_CHANNELS", "2")
+    if audio and (not re.fullmatch(r"[a-zA-Z0-9_=:.,-]+", device)
+                  or rate not in {"44100", "48000"} or channels not in {"2", "6", "8"}):
+        raise ValueError("VacuumTube needs a supported dedicated ALSA output")
+    select_private_vacuumtube_journal()
+    pa = None
+    try:
+        restore_vacuumtube()
+        seed_vacuumtube()
+        configure_vacuumtube()
+        if audio:
+            pulse = runtime / "pulse"
+            pulse.mkdir(mode=0o700)
+            os.environ.update(PULSE_RUNTIME_PATH=str(pulse),
+                              PULSE_SERVER="unix:" + str(pulse / "native"),
+                              ION_EXTERNAL_PULSE_SINK="ion_hdmi")
+            pa = subprocess.Popen([
+                "pulseaudio", "--system=no", "--daemonize=no",
+                "--use-pid-file=no", "--exit-idle-time=-1", "--disable-shm",
+                "--realtime=no", "--high-priority=no", "--disallow-module-loading", "-n",
+                "-L", "module-native-protocol-unix",
+                "-L", f"module-alsa-sink device={device} sink_name=ion_hdmi rate={rate} channels={channels}",
+            ])
+            deadline = time.monotonic() + 10
+            while True:
+                if pa.poll() is not None:
+                    raise RuntimeError("Private PulseAudio exited before HDMI was ready")
+                if (pulse / "native").is_socket():
+                    ready = command("pactl", "set-default-sink", "ion_hdmi", check=False)
+                    if ready.returncode == 0:
+                        break
+                if time.monotonic() >= deadline:
+                    raise RuntimeError("Private PulseAudio did not open the HDMI sink")
+                time.sleep(0.2)
+            print("Private HDMI sink ready: " + device, flush=True)
+        else:
+            argv = [argv[0], "--nosocket=pulseaudio", *argv[1:]]
+        return subprocess.call(argv)
+    finally:
+        if pa is not None and pa.poll() is None:
+            pa.terminate()
+            try:
+                pa.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                pa.kill()
+                pa.wait()
+        restore_vacuumtube()
+
+
+def stop_private_vacuumtube():
+    result = command("systemctl", "stop", PRIVATE_VACUUMTUBE_UNIT, check=False, timeout=35)
+    if result.returncode:
+        active = command("systemctl", "is-active", PRIVATE_VACUUMTUBE_UNIT, check=False)
+        if active.stdout.strip() not in {"inactive", "failed", "unknown"}:
+            raise RuntimeError("Private VacuumTube session did not release its resources")
+
+
 def kodi_running():
     result = command("systemctl", "is-active", KODI, check=False)
     return result.stdout.strip() in {"active", "activating", "reloading"}
@@ -374,6 +534,9 @@ def cleanup():
     try:
         if state.get("private_chrome"):
             stop_private_chrome()
+        if state.get("private_vacuumtube"):
+            stop_private_vacuumtube()
+            restore_private_vacuumtube()
         # ExecStopPost can run immediately after a killed pactl call. Look up
         # server-side ownership by the pre-recorded name, never a reused index.
         for attempt in range(3):
@@ -469,6 +632,31 @@ def read_profile(profile):
     if not isinstance(values, dict):
         raise ValueError("Unexpected VacuumTube configuration format")
     return values
+
+
+def select_private_vacuumtube_journal():
+    global PROFILE_JOURNAL
+    if (os.geteuid() != PRIVATE_VACUUMTUBE_UID or os.getegid() != PRIVATE_VACUUMTUBE_UID
+            or os.environ.get("HOME") != str(PRIVATE_VACUUMTUBE_HOME)):
+        raise RuntimeError("Private VacuumTube journal requires its dedicated account")
+    PROFILE_JOURNAL = PRIVATE_VACUUMTUBE_HOME / ".cache/ion-legacy/vacuumtube-override.json"
+    if PROFILE_JOURNAL.resolve() != PROFILE_JOURNAL:
+        raise RuntimeError("Redirected private VacuumTube journal")
+
+
+def restore_private_vacuumtube():
+    # Never read a user-controlled profile journal as root.
+    private_vacuumtube_home()
+    command("systemd-run", "--wait", "--collect",
+            "--unit=ion-vacuumtube-profile-restore", "--expand-environment=no",
+            "-p", "User=" + PRIVATE_VACUUMTUBE_USER,
+            "-p", "Group=" + PRIVATE_VACUUMTUBE_USER,
+            "-p", "ProtectSystem=strict", "-p", "ProtectHome=yes",
+            "-p", "NoNewPrivileges=yes", "-p", "PrivateTmp=yes",
+            "-p", "ReadWritePaths=" + str(PRIVATE_VACUUMTUBE_HOME),
+            "--setenv=HOME=" + str(PRIVATE_VACUUMTUBE_HOME),
+            "/usr/bin/python3", str(Path(__file__)),
+            "private-vacuumtube-restore", timeout=30)
 
 
 def restore_vacuumtube():
@@ -677,7 +865,15 @@ def start(argv):
         if os.environ.get("KODI_FLATPAK_PULSEAUDIO") == "yes" and not device:
             raise ValueError("Enable external audio release and select an ALSA output for Chrome")
         private_chrome_home()
-    shared_device = device if not private_chrome else ""
+    private_vacuumtube = os.environ.get("ION_EXTERNAL_APP") == "rocks.shy.VacuumTube"
+    if private_vacuumtube:
+        if not argv or Path(argv[0]).name != "start-plain-session":
+            raise ValueError("Unexpected external VacuumTube launcher")
+        check_private_vacuumtube_args(argv[1:])
+        if os.environ.get("KODI_FLATPAK_PULSEAUDIO") == "yes" and not device:
+            raise ValueError("Enable external audio release and select an ALSA output for VacuumTube")
+        private_vacuumtube_home()
+    shared_device = device if not (private_chrome or private_vacuumtube) else ""
     if shared_device and os.environ.get("ION_EXTERNAL_APP"):
         os.environ["PULSE_SERVER"] = browser_pulse_server()
 
@@ -689,13 +885,15 @@ def start(argv):
         inputs = [(item["index"], item["client"], sink_names[item["sink"]])
                   for item in pulse_list("sink-inputs") if item["sink"] in sink_names]
     keep_kodi = os.environ.get("ION_EXTERNAL_KEEP_KODI") == "1"
-    if keep_kodi and (private_chrome or device or resolution or refresh):
+    if keep_kodi and (private_chrome or private_vacuumtube or device or resolution or refresh):
         raise ValueError("Kodi can stay open only when the external session shares audio and display")
     state = dict(mode=None if keep_kodi else mode,
                  sink=f"ion_external_{uuid.uuid4().hex}" if shared_device else None,
                  default_sink=default_sink, inputs=inputs, restart=not keep_kodi and kodi_running())
     if private_chrome:
         state["private_chrome"] = True
+    if private_vacuumtube:
+        state["private_vacuumtube"] = True
     STATE.mkdir(mode=0o700)
     save(state)
 
@@ -711,15 +909,17 @@ def start(argv):
         os.environ["ION_EXTERNAL_PULSE_SINK"] = state["sink"]
     if state["mode"] and (resolution or refresh):
         change_mode(mode, resolution, refresh)
-    if os.environ.get("ION_EXTERNAL_APP") == "rocks.shy.VacuumTube":
-        seed_vacuumtube()
-        configure_vacuumtube()
-    elif os.environ.get("ION_EXTERNAL_APP") == "org.libretro.RetroArch":
+    if os.environ.get("ION_EXTERNAL_APP") == "org.libretro.RetroArch":
         seed_retroarch()
         configure_retroarch(state["sink"])
     if os.environ.get("ION_EXTERNAL_APP") == "com.google.Chrome":
         argv = chrome_window_args(argv)
-    status = private_chrome_launch(argv) if private_chrome else subprocess.call(argv)
+    if private_chrome:
+        status = private_chrome_launch(argv)
+    elif private_vacuumtube:
+        status = private_vacuumtube_launch(argv)
+    else:
+        status = subprocess.call(argv)
     print(f"External application exited with status {status}", flush=True)
     return status
 
@@ -753,11 +953,33 @@ def main():
     try:
         if sys.argv[1:2] == ["private-chrome"]:
             return private_chrome_worker(sys.argv[2:])
+        if sys.argv[1:2] == ["private-vacuumtube"]:
+            return private_vacuumtube_worker(sys.argv[2:])
+        if sys.argv[1:] == ["private-vacuumtube-restore"]:
+            select_private_vacuumtube_journal()
+            restore_vacuumtube()
+            return 0
         if sys.argv[1:] == ["recover"]:
             return recover()
         if sys.argv[1:] == ["profile-restore"]:
             restore_vacuumtube()
             restore_retroarch()
+
+            # Recover a private VacuumTube profile after an interrupted session.
+            # Do not create a profile before the application is first used.
+            if (PRIVATE_VACUUMTUBE_HOME.exists()
+                    or PRIVATE_VACUUMTUBE_HOME.is_symlink()):
+                try:
+                    restore_private_vacuumtube()
+                except (OSError, ValueError, RuntimeError,
+                        subprocess.SubprocessError) as error:
+                    print(
+                        f"Private VacuumTube recovery deferred: {error}",
+                        file=sys.stderr,
+                        flush=True
+                    )
+                    # Kodi remains available. The private worker retries
+                    # profile recovery before the next VacuumTube launch.
             return 0
         with STATE.with_suffix(".lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)

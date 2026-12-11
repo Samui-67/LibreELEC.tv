@@ -226,6 +226,13 @@ if [ "${DEVICE}" = "ION-legacy" ]; then
   add_group ion-chrome 61000
   add_user ion-chrome x 61000 61000 "ION Chrome service" "/storage/.ion-chrome" "/bin/false"
 
+  awk -F: '$1 == "ion-vacuumtube" || $3 == 61001 { bad=1 } END { exit bad }' "${INSTALL}/etc/passwd" ||
+    die "ION VacuumTube user name or UID already in use"
+  awk -F: '$1 == "ion-vacuumtube" || $3 == 61001 { bad=1 } END { exit bad }' "${INSTALL}/etc/group" ||
+    die "ION VacuumTube group name or GID already in use"
+  add_group ion-vacuumtube 61001
+  add_user ion-vacuumtube x 61001 61001 "ION VacuumTube service" "/storage/.ion-vacuumtube" "/bin/false"
+
   chmod 0755 "${INSTALL}/usr/lib/ion-legacy" "${INSTALL}/usr/lib/ion-legacy/external-session"
 fi
 
