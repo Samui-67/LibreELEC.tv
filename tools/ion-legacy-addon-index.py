@@ -3,6 +3,7 @@
 """Install an offline Kodi repository for the add-ons built with this image."""
 
 import argparse
+import ast
 import gzip
 import hashlib
 from pathlib import Path, PurePosixPath
@@ -206,7 +207,21 @@ def verify_zip_members(archive, addon_id):
                                 r"language(?:/resource\.language\.[a-z_]+(?:/strings\.po)?)?))", relative):
                 raise ValueError(f"{addon_id}: unexpected content in the starter ZIP")
         launcher = archive.read(f"{addon_id}/default.py")
-        if b'appid="org.libretro.RetroArch"' not in launcher or b"--no-sandbox" in launcher:
+        tree = ast.parse(launcher)
+        calls = [
+            node for node in ast.walk(tree)
+            if isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id == "FlatpakAddon"
+        ]
+        appids = [
+            kw.value for call in calls
+            for kw in call.keywords if kw.arg == "appid"
+        ]
+        if (len(calls) != 1 or len(appids) != 1
+                or not isinstance(appids[0], ast.Constant)
+                or appids[0].value != "org.libretro.RetroArch"
+                or b"--no-sandbox" in launcher):
             raise ValueError(f"{addon_id}: invalid application ID or sandbox flags")
 
 
