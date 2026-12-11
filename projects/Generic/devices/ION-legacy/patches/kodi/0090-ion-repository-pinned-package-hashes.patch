@@ -1,0 +1,62 @@
+--- a/xbmc/addons/Repository.cpp
++++ b/xbmc/addons/Repository.cpp
+@@ -54,6 +54,59 @@
+     return {};
+   }
+ 
++  // ION compatibility decisions apply to the exact package bytes
++  // approved by the ION repository maintainer, not a mutable
++  // checksum supplied by the upstream package server.
++  if (ID() == "repository.ionlegacy.online")
++  {
++    const auto hashType = CDigest::TypeFromString("sha256");
++    const std::string id = addon->ID();
++    const std::string version = addon->Version().asString();
++    const std::string indexName = "addons.xml.gz";
++
++    if (dirIt->hashType != hashType ||
++        !dirIt->info.ends_with("/" + indexName) ||
++        id.empty() || id == "." || id == ".." ||
++        id.find_first_not_of(
++            "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-@") !=
++            std::string::npos ||
++        version.empty() ||
++        version.find_first_not_of(
++            "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.+~:_-") !=
++            std::string::npos)
++    {
++      CLog::Log(LOGERROR, "ION repository: invalid package configuration");
++      return {};
++    }
++
++    const std::string filename = id + "-" + version + ".zip";
++    const std::string expectedPath =
++        URIUtils::AddFileToFolder(dirIt->datadir, id, filename);
++
++    if (path != expectedPath)
++    {
++      CLog::Log(LOGERROR, "ION repository: unexpected package path");
++      return {};
++    }
++
++    const std::string checksumBase =
++        dirIt->info.substr(0, dirIt->info.size() - indexName.size());
++    const std::string checksumPath =
++        URIUtils::AddFileToFolder(checksumBase, id, filename + ".sha256");
++
++    TypedDigest hash{hashType, {}};
++    int recheckAfter;
++    if (!FetchChecksum(checksumPath, hash.value, recheckAfter) ||
++        hash.value.size() != 64 ||
++        hash.value.find_first_not_of("0123456789abcdef") != std::string::npos)
++    {
++      CLog::Log(LOGERROR, "ION repository: missing or invalid approved SHA256");
++      return {};
++    }
++
++    return {path, hash};
++  }
++
+   if (dirIt->hashType == CDigest::Type::INVALID)
+   {
+     // We have a path, but need no hash
