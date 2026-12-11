@@ -18,6 +18,12 @@ PKG_LONGDESC="pvr.vdr.vnsi"
 PKG_IS_ADDON="yes"
 PKG_ADDON_TYPE="xbmc.pvrclient"
 
+if [ "${DEVICE}" = "ION-legacy" ]; then
+  # Match Kodi's X11/GL renderer instead of the Generic GBM/GLES add-on.
+  PKG_REV="4"
+  PKG_CMAKE_OPTS_TARGET="-DAPP_RENDER_SYSTEM=gl"
+fi
+
 if [ "${OPENGLES_SUPPORT}" = "yes" ]; then
   PKG_DEPENDS_TARGET+=" ${OPENGLES}"
 fi
@@ -25,3 +31,10 @@ fi
 if [ "${OPENGL_SUPPORT}" = "yes" ]; then
   PKG_DEPENDS_TARGET+=" ${OPENGL}"
 fi
+
+pre_configure_target() {
+  if [ "${DEVICE}" = "ION-legacy" ]; then
+    # FindOpenGl.cmake otherwise falls back to the standalone libOpenGL.
+    PKG_CMAKE_OPTS_TARGET+=" -DOPENGL_gl_LIBRARY:FILEPATH=${SYSROOT_PREFIX}/usr/lib/libGL.so"
+  fi
+}
