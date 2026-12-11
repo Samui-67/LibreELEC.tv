@@ -1,0 +1,988 @@
+Subject: [PATCH] Validate ACPI responses and own notifier lifetimes
+
+diff --git a/kernel/nv-acpi.c b/kernel/nv-acpi.c
+index 4ec8931..e024b48 100644
+--- a/kernel/nv-acpi.c
++++ b/kernel/nv-acpi.c
+@@ -16,11 +16,6 @@
+ #include "nv-reg.h"
+ 
+ #if defined(NV_LINUX_ACPI_EVENTS_SUPPORTED)
+-static RM_STATUS   nv_acpi_extract_integer (const union acpi_object *, void *, NvU32, NvU32 *);
+-static RM_STATUS   nv_acpi_extract_buffer  (const union acpi_object *, void *, NvU32, NvU32 *);
+-static RM_STATUS   nv_acpi_extract_package (const union acpi_object *, void *, NvU32, NvU32 *);
+-static RM_STATUS   nv_acpi_extract_object  (const union acpi_object *, void *, NvU32, NvU32 *);
+-
+ static int         nv_acpi_add             (struct acpi_device *);
+ 
+ #if !defined(NV_ACPI_DEVICE_OPS_REMOVE_ARGUMENT_COUNT)
+@@ -59,6 +54,21 @@ static const struct acpi_device_id nv_video_device_ids[] = {
+ static struct acpi_driver *nv_acpi_driver;
+ static acpi_handle nvif_handle = NULL;
+ static acpi_handle nvif_parent_gpu_handle  = NULL;
++
++enum nv_acpi_notify_role { NV_ACPI_NOTIFY_VGA, NV_ACPI_NOTIFY_NVIF };
++
++struct nv_acpi_notifier {
++    struct list_head entry;
++    acpi_handle handle;
++    nv_acpi_t *context[2];
++    nv_acpi_t *retired[2];
++    bool reaping;
++};
++
++static LIST_HEAD(nv_acpi_notifiers);
++static DEFINE_MUTEX(nv_acpi_notifier_lock);
++static DEFINE_MUTEX(nv_acpi_reap_lock);
++static struct nv_acpi_notifier *nvif_notifier;
+ static acpi_handle wmmx_handle = NULL;
+ static acpi_handle mxmi_handle = NULL;
+ static acpi_handle mxms_handle = NULL;
+@@ -97,6 +107,142 @@ static int nv_acpi_get_device_handle(nv_state_t *nv, acpi_handle *dev_handle)
+ #endif
+ }
+ 
++static void nv_acpi_free_context(nv_acpi_t *context)
++{
++    NV_KMEM_CACHE_FREE_STACK(context->sp);
++    os_free_mem(context);
++}
++
++static void nv_acpi_dispatch_event(acpi_handle handle, u32 event_type, void *data)
++{
++    struct nv_acpi_notifier *notifier = data;
++    enum nv_acpi_notify_role role = event_type == NVIF_DISPLAY_DEVICE_CHANGE_EVENT ?
++                                    NV_ACPI_NOTIFY_NVIF : NV_ACPI_NOTIFY_VGA;
++    nv_acpi_t *context = smp_load_acquire(&notifier->context[role]);
++
++    if (!context)
++        context = smp_load_acquire(&notifier->context[!role]);
++    if (context)
++        nv_acpi_event(handle, event_type, context);
++}
++
++/* The caller holds nv_acpi_notifier_lock. The callback never takes this lock. */
++static int nv_acpi_start_notifier(acpi_handle handle, nv_acpi_t *context,
++                                  enum nv_acpi_notify_role role,
++                                  struct nv_acpi_notifier **result)
++{
++    struct nv_acpi_notifier *notifier;
++    acpi_status status;
++
++    *result = NULL;
++    if (!handle)
++        return -EINVAL;
++    list_for_each_entry(notifier, &nv_acpi_notifiers, entry)
++    {
++        if (notifier->handle != handle)
++            continue;
++        if (notifier->reaping || notifier->retired[role] ||
++            notifier->context[role] || !notifier->context[!role])
++            return -EBUSY;
++        smp_store_release(&notifier->context[role], context);
++        *result = notifier;
++        return 0;
++    }
++    if (os_alloc_mem((void **)&notifier, sizeof(*notifier)) != RM_OK)
++        return -ENOMEM;
++    if (!try_module_get(THIS_MODULE))
++    {
++        os_free_mem(notifier);
++        return -ENODEV;
++    }
++
++    memset(notifier, 0, sizeof(*notifier));
++    notifier->handle = handle;
++    notifier->context[role] = context;
++    status = acpi_install_notify_handler(handle, ACPI_DEVICE_NOTIFY,
++                                         nv_acpi_dispatch_event, notifier);
++    if (ACPI_FAILURE(status))
++    {
++        nv_printf(NV_DBG_ERRORS, "NVRM: ACPI notifier install failed (%u)\n", status);
++        os_free_mem(notifier);
++        module_put(THIS_MODULE);
++        return -EIO;
++    }
++
++    list_add_tail(&notifier->entry, &nv_acpi_notifiers);
++    *result = notifier;
++    return 0;
++}
++
++static bool nv_acpi_detach_notifier(struct nv_acpi_notifier *notifier)
++{
++    acpi_status status = acpi_remove_notify_handler(notifier->handle, ACPI_DEVICE_NOTIFY,
++                                                    nv_acpi_dispatch_event);
++
++    /* ACPICA drains on success, but not when the handler is already absent. */
++    if (ACPI_FAILURE(status))
++        acpi_os_wait_events_complete();
++    if (ACPI_FAILURE(status) && status != AE_NOT_EXIST)
++    {
++        nv_printf(NV_DBG_ERRORS, "NVRM: ACPI notifier detach failed (%u), will retry\n", status);
++        return false;
++    }
++    return true;
++}
++
++/* RM may call methods_uninit with its API lock held. Retirement must not drain. */
++static void nv_acpi_retire_notifier(struct nv_acpi_notifier *notifier,
++                                    enum nv_acpi_notify_role role)
++{
++    notifier->retired[role] = notifier->context[role];
++    smp_store_release(&notifier->context[role], NULL);
++}
++
++/* Called outside the RM API lock. A queued notify can take that lock. */
++void nv_acpi_reap_notifiers(void)
++{
++    struct nv_acpi_notifier *notifier, *next;
++
++    mutex_lock(&nv_acpi_reap_lock);
++    mutex_lock(&nv_acpi_notifier_lock);
++    list_for_each_entry_safe(notifier, next, &nv_acpi_notifiers, entry)
++    {
++        nv_acpi_t *vga = notifier->retired[NV_ACPI_NOTIFY_VGA];
++        nv_acpi_t *nvif = notifier->retired[NV_ACPI_NOTIFY_NVIF];
++        bool unused = !notifier->context[NV_ACPI_NOTIFY_VGA] &&
++                      !notifier->context[NV_ACPI_NOTIFY_NVIF];
++        bool detached = false;
++
++        if (!unused && !vga && !nvif)
++            continue;
++        notifier->retired[NV_ACPI_NOTIFY_VGA] = NULL;
++        notifier->retired[NV_ACPI_NOTIFY_NVIF] = NULL;
++        notifier->reaping = true;
++        mutex_unlock(&nv_acpi_notifier_lock);
++
++        if (unused)
++            detached = nv_acpi_detach_notifier(notifier);
++        else
++            acpi_os_wait_events_complete();
++        if (vga)
++            nv_acpi_free_context(vga);
++        if (nvif)
++            nv_acpi_free_context(nvif);
++
++        mutex_lock(&nv_acpi_notifier_lock);
++        notifier->reaping = false;
++        /* Unexpected detach failures keep only the inert registration and its code pin. */
++        if (detached)
++        {
++            list_del(&notifier->entry);
++            os_free_mem(notifier);
++            module_put(THIS_MODULE);
++        }
++    }
++    mutex_unlock(&nv_acpi_notifier_lock);
++    mutex_unlock(&nv_acpi_reap_lock);
++}
++
+ int nv_acpi_init(void)
+ {
+     /*
+@@ -108,6 +254,8 @@ int nv_acpi_init(void)
+     NvU32 acpi_event_config = 0;
+     RM_STATUS rmStatus;
+     
++    nv_acpi_reap_notifiers();
++
+     NV_KMEM_CACHE_ALLOC_STACK(sp);
+     if (sp == NULL)
+     {
+@@ -147,31 +295,14 @@ int nv_acpi_init(void)
+ 
+ int nv_acpi_uninit(void)
+ {
+-    nv_stack_t *sp = NULL;
+-    NvU32 acpi_event_config = 0;
+-    RM_STATUS rmStatus;
+-    
+-    NV_KMEM_CACHE_ALLOC_STACK(sp);
+-    if (sp == NULL)
++    if (nv_acpi_driver != NULL)
+     {
+-        nv_printf(NV_DBG_ERRORS, "NVRM: failed to allocate stack!\n");
+-        return -ENOMEM;
++        acpi_bus_unregister_driver(nv_acpi_driver);
++        os_free_mem(nv_acpi_driver);
++        nv_acpi_driver = NULL;
+     }
+ 
+-    rmStatus = rm_read_registry_dword(sp, NULL, "NVreg",
+-                   NV_REG_REGISTER_FOR_ACPI_EVENTS, &acpi_event_config);
+-    NV_KMEM_CACHE_FREE_STACK(sp);
+-  
+-    if ((rmStatus == RM_OK) && (acpi_event_config == 0))
+-        return 0;
+-
+-    if (nv_acpi_driver == NULL)
+-        return -ENXIO;
+-
+-    acpi_bus_unregister_driver(nv_acpi_driver);
+-    os_free_mem(nv_acpi_driver);
+-
+-    nv_acpi_driver = NULL;
++    nv_acpi_reap_notifiers();
+ 
+     return 0;
+ }
+@@ -182,7 +313,9 @@ static int nv_acpi_add(struct acpi_device *device)
+      * This function will cause RM to initialize the things it needs for acpi interaction
+      * on the display device.
+      */
+-    int status = -1;
++    int error;
++    acpi_status status;
++    struct nv_acpi_notifier *notifier;
+     RM_STATUS rmStatus = RM_ERROR;
+     nv_acpi_t *pNvAcpiObject = NULL;
+     union acpi_object control_argument_0 = { ACPI_TYPE_INTEGER };
+@@ -211,7 +344,6 @@ static int nv_acpi_add(struct acpi_device *device)
+ 
+     os_mem_set((void *)pNvAcpiObject, 0, sizeof(nv_acpi_t));
+ 
+-    device->driver_data = pNvAcpiObject;
+     pNvAcpiObject->device = device;
+ 
+     pNvAcpiObject->sp = sp;
+@@ -259,6 +391,16 @@ static int nv_acpi_add(struct acpi_device *device)
+ 
+     } while (handle != NULL);
+ 
++    mutex_lock(&nv_acpi_notifier_lock);
++    error = nv_acpi_start_notifier(device->handle, pNvAcpiObject, NV_ACPI_NOTIFY_VGA, &notifier);
++    mutex_unlock(&nv_acpi_notifier_lock);
++    if (error)
++    {
++        nv_acpi_free_context(pNvAcpiObject);
++        return error;
++    }
++    device->driver_data = notifier;
++
+     // arg 0, bits 1:0, 0 = enable events
+     control_argument_0.integer.type = ACPI_TYPE_INTEGER;
+     control_argument_0.integer.value = 0x0;
+@@ -276,23 +418,6 @@ static int nv_acpi_add(struct acpi_device *device)
+             "NVRM: nv_acpi_add: failed to enable display switch events (%d)!\n", status);
+     }
+ 
+-    if (!try_module_get(THIS_MODULE))
+-        return 0;
+-
+-    status = acpi_install_notify_handler(device->handle, ACPI_DEVICE_NOTIFY,
+-                    nv_acpi_event, pNvAcpiObject);
+-
+-    if (ACPI_FAILURE(status))
+-    {
+-        module_put(THIS_MODULE);
+-        nv_printf(NV_DBG_INFO,
+-            "NVRM: nv_acpi_add: failed to install event notification handler (%d)!\n", status);
+-    }
+-    else
+-    {
+-        pNvAcpiObject->notify_handler_installed = 1;
+-    }
+-
+     return 0;
+ }
+ 
+@@ -310,11 +435,16 @@ static int nv_acpi_remove(struct acpi_device *device)
+     acpi_status status;
+     union acpi_object control_argument_0 = { ACPI_TYPE_INTEGER };
+     struct acpi_object_list control_argument_list = { 0, NULL };
+-    nv_acpi_t *pNvAcpiObject = device->driver_data;
+-    int notifier_installed = pNvAcpiObject->notify_handler_installed;
++    struct nv_acpi_notifier *notifier = device->driver_data;
+ 
+-
+-    pNvAcpiObject->default_display_mask = 0;
++    device->driver_data = NULL;
++    if (notifier)
++    {
++        mutex_lock(&nv_acpi_notifier_lock);
++        nv_acpi_retire_notifier(notifier, NV_ACPI_NOTIFY_VGA);
++        mutex_unlock(&nv_acpi_notifier_lock);
++        nv_acpi_reap_notifiers();
++    }
+ 
+     // arg 0, bits 1:0, 1 = disable events
+     control_argument_0.integer.type = ACPI_TYPE_INTEGER;
+@@ -333,27 +463,6 @@ static int nv_acpi_remove(struct acpi_device *device)
+             "NVRM: nv_acpi_remove: failed to disable display switch events (%d)!\n", status);
+     }
+ 
+-    if (pNvAcpiObject->notify_handler_installed)
+-    {
+-        // remove event notifier
+-        status = acpi_remove_notify_handler(device->handle, ACPI_DEVICE_NOTIFY, nv_acpi_event);
+-    }
+-
+-    if (pNvAcpiObject->notify_handler_installed &&
+-        ACPI_FAILURE(status))
+-    {
+-        nv_printf(NV_DBG_INFO,
+-            "NVRM: nv_acpi_remove: failed to remove event notification handler (%d)!\n", status);
+-    }
+-    else
+-    {
+-        NV_KMEM_CACHE_FREE_STACK(pNvAcpiObject->sp);
+-        os_free_mem((void *)pNvAcpiObject);
+-        if (notifier_installed)
+-            module_put(THIS_MODULE);
+-        device->driver_data = NULL;
+-    }
+-
+ #if defined(NV_ACPI_DEVICE_OPS_REMOVE_ARGUMENT_COUNT)
+     return status;
+ #endif
+@@ -472,147 +581,55 @@ static int nv_acpi_match(struct acpi_device *device, struct acpi_driver *driver)
+ }
+ #endif
+ 
+-/* Do the necessary allocations and install notifier "handler" on the device-node "device" */
+-static RM_STATUS nv_install_notifier(struct acpi_device *device, acpi_notify_handler handler)
+-{        
++/* NVIF owns its registration independently of ACPI device driver_data. */
++static void nv_acpi_register_nvif(void)
++{
++    struct acpi_device *device = NULL;
++    nv_acpi_t *context;
+     nv_stack_t *sp = NULL;
+-    nv_acpi_t *pNvAcpiObject = NULL;
+-    RM_STATUS rmStatus = RM_ERROR;
+-    acpi_status status = -1;
+-
+-
+ 
+-    if ((!device) || device->driver_data)
+-        return RM_ERROR;
++    if (nvif_notifier || !nvif_parent_gpu_handle ||
++        acpi_bus_get_device(nvif_parent_gpu_handle, &device) || !device)
++        return;
+ 
+     NV_KMEM_CACHE_ALLOC_STACK(sp);
+-    if (sp == NULL)
+-    {
+-        nv_printf(NV_DBG_ERRORS, "NVRM: nv_install_notifier: failed to allocate stack!\n");
+-        return RM_ERROR;
+-    }
+-
+-    rmStatus = os_alloc_mem((void **) &pNvAcpiObject, sizeof(nv_acpi_t));
+-    if (rmStatus != RM_OK)
+-        goto return_error;
+-
+-    os_mem_set((void *)pNvAcpiObject, 0, sizeof(nv_acpi_t));
+-
+-    // assign driver data structure ptr to this device
+-    device->driver_data = pNvAcpiObject;
+-
+-    // store a device reference in our object
+-    pNvAcpiObject->device = device;
+-    pNvAcpiObject->sp = sp;
+-
+-    status = acpi_install_notify_handler(device->handle, ACPI_DEVICE_NOTIFY,
+-              handler, pNvAcpiObject);
+-    if (!ACPI_FAILURE(status)) 
+-    {
+-        pNvAcpiObject->notify_handler_installed = 1;
+-        return RM_OK;
+-    }
+-
+-
+-return_error:
+-
+-     NV_KMEM_CACHE_FREE_STACK(sp);
+-     if (pNvAcpiObject)
+-         os_free_mem((void *)pNvAcpiObject);
+-     device->driver_data = NULL;
+-     return RM_ERROR;
+-
+-}
+-
+-/* Tear-down and remove whatever nv_install_notifier did */ 
+-static void nv_uninstall_notifier(struct acpi_device *device, acpi_notify_handler handler)
+-{
+-    acpi_status status;
+-    nv_acpi_t *pNvAcpiObject = NULL;
+-
+-    if (!device)
++    if (!sp)
+         return;
+-
+-    pNvAcpiObject = device->driver_data;
+-    if (pNvAcpiObject && pNvAcpiObject->notify_handler_installed)
++    if (os_alloc_mem((void **)&context, sizeof(*context)) != RM_OK)
+     {
+-        status = acpi_remove_notify_handler(device->handle, ACPI_DEVICE_NOTIFY, handler);
+-        if (ACPI_FAILURE(status))
+-        {
+-            nv_printf(NV_DBG_INFO,
+-                "NVRM: nv_acpi_methods_uninit: failed to remove event notification handler (%d)!\n", status);
+-        }
+-        else
+-        {
+-            NV_KMEM_CACHE_FREE_STACK(pNvAcpiObject->sp);
+-            os_free_mem((void *)pNvAcpiObject);
+-            device->driver_data = NULL;
+-        }
++        NV_KMEM_CACHE_FREE_STACK(sp);
++        return;
+     }
+-   
+-    return;
++    os_mem_set(context, 0, sizeof(*context));
++    context->sp = sp;
++    if (nv_acpi_start_notifier(nvif_parent_gpu_handle, context, NV_ACPI_NOTIFY_NVIF, &nvif_notifier))
++        nv_acpi_free_context(context);
+ }
+ 
+-
+-/*
+- * acpi methods init function.
+- * check if the NVIF, _DSM and WMMX methods are present in the acpi namespace.
+- * store NVIF, _DSM and WMMX handle if found. 
+- */
+-
+ void NV_API_CALL nv_acpi_methods_init(NvU32 *handlesPresent)
+ {
+-    struct acpi_device *device = NULL;
+-    RM_STATUS rmStatus;
+-    int retVal = -1;
+-
+-
+-    if (!handlesPresent) // Caller passed us invalid pointer.
++    if (!handlesPresent)
+         return;
+-
+-
+     *handlesPresent = 0;
+ 
++    mutex_lock(&nv_acpi_notifier_lock);
+     NV_ACPI_WALK_NAMESPACE(ACPI_TYPE_DEVICE, ACPI_ROOT_OBJECT,
+                         ACPI_UINT32_MAX, nv_acpi_find_methods, NULL, NULL);
+ 
+     if (nvif_handle)
+     {
+-        *handlesPresent = NV_ACPI_NVIF_HANDLE_PRESENT;
+-        do
+-        {
+-            if (!nvif_parent_gpu_handle) /* unknown error */
+-                break;
+-            
+-            retVal = acpi_bus_get_device(nvif_parent_gpu_handle, &device);
+-
+-            if (ACPI_FAILURE(retVal) || !device)
+-                break;
+-
+-            if (device->driver_data)
+-            {
+-                nvif_parent_gpu_handle = NULL;
+-                break;  /* Someone else has already populated this device 
+-                           nodes' structures. So nothing more to be done */
+-            }
+-
+-            rmStatus = nv_install_notifier(device, nv_acpi_event);
+-            if (rmStatus != RM_OK)
+-                nvif_parent_gpu_handle = NULL;
+-
+-        } while (0);
++        *handlesPresent |= NV_ACPI_NVIF_HANDLE_PRESENT;
++        nv_acpi_register_nvif();
+     }
+-
+     if (wmmx_handle)
+-        *handlesPresent = *handlesPresent | NV_ACPI_WMMX_HANDLE_PRESENT;
++        *handlesPresent |= NV_ACPI_WMMX_HANDLE_PRESENT;
+     if (mxmi_handle)
+-        *handlesPresent = *handlesPresent | NV_ACPI_MXMI_HANDLE_PRESENT;
++        *handlesPresent |= NV_ACPI_MXMI_HANDLE_PRESENT;
+     if (mxms_handle)
+-        *handlesPresent = *handlesPresent | NV_ACPI_MXMS_HANDLE_PRESENT;
+-
+-    return;
++        *handlesPresent |= NV_ACPI_MXMS_HANDLE_PRESENT;
++    mutex_unlock(&nv_acpi_notifier_lock);
+ }
+- 
++
+ acpi_status nv_acpi_find_methods(
+     acpi_handle handle,
+     u32 nest_level,
+@@ -648,132 +665,96 @@ acpi_status nv_acpi_find_methods(
+ 
+ void NV_API_CALL nv_acpi_methods_uninit(void)
+ {
+-    struct acpi_device *device = NULL;
+-
++    mutex_lock(&nv_acpi_notifier_lock);
+     nvif_handle = NULL;
++    nvif_parent_gpu_handle = NULL;
+     wmmx_handle = NULL;
+     mxmi_handle = NULL;
+     mxms_handle = NULL;
+ 
+-    if (nvif_parent_gpu_handle == NULL) 
+-        return;
+-
+-    acpi_bus_get_device(nvif_parent_gpu_handle, &device);
+-
+-    nv_uninstall_notifier(device, nv_acpi_event);
+-    nvif_parent_gpu_handle = NULL;
+-
+-    return;
+-}
+-
+-static RM_STATUS nv_acpi_extract_integer(
+-    const union acpi_object *acpi_object,
+-    void  *buffer,
+-    NvU32  buffer_size,
+-    NvU32 *data_size
+-)
+-{
+-    if (acpi_object->type != ACPI_TYPE_INTEGER)
+-        return RM_ERR_INVALID_ARGUMENT;
+-
+-    if (acpi_object->integer.value & ~0xffffffffULL)
+-        *data_size = sizeof(acpi_object->integer.value);
+-    else
+-        *data_size = sizeof(NvU32);
+-
+-    if ((buffer_size < sizeof(NvU32)) ||
+-        ((buffer_size < sizeof(acpi_object->integer.value)) &&
+-         (acpi_object->integer.value & ~0xffffffffULL)))
++    if (nvif_notifier)
+     {
+-        return RM_ERR_BUFFER_TOO_SMALL;
++        nv_acpi_retire_notifier(nvif_notifier, NV_ACPI_NOTIFY_NVIF);
++        nvif_notifier = NULL;
+     }
+-
+-    memcpy(buffer, &acpi_object->integer.value, *data_size);
+-
+-    return RM_OK;
++    mutex_unlock(&nv_acpi_notifier_lock);
+ }
+ 
+-static RM_STATUS nv_acpi_extract_buffer(
+-    const union acpi_object *acpi_object,
+-    void  *buffer,
+-    NvU32  buffer_size,
+-    NvU32 *data_size
+-)
++/* ACPICA returns the object, package elements and payload in one allocation. */
++static bool nv_acpi_result_contains(const struct acpi_buffer *result,
++                                    const void *pointer, size_t size)
+ {
+-    if (acpi_object->type != ACPI_TYPE_BUFFER)
+-        return RM_ERR_INVALID_ARGUMENT;
++    unsigned long base = (unsigned long)result->pointer;
++    unsigned long address = (unsigned long)pointer;
+ 
+-    *data_size = acpi_object->buffer.length;
+-
+-    if (buffer_size < acpi_object->buffer.length)
+-        return RM_ERR_BUFFER_TOO_SMALL;
+-
+-    memcpy(buffer, acpi_object->buffer.pointer, *data_size);
+-
+-    return RM_OK;
++    return pointer != NULL && address >= base &&
++           address - base <= result->length &&
++           size <= result->length - (address - base);
+ }
+ 
+-static RM_STATUS nv_acpi_extract_package(
+-    const union acpi_object *acpi_object,
+-    void  *buffer,
+-    NvU32  buffer_size,
+-    NvU32 *data_size
+-)
++static const union acpi_object *nv_acpi_result_object(const struct acpi_buffer *result)
+ {
+-    RM_STATUS status = RM_OK;
+-    NvU32 i, element_size = 0;
+-
+-    if (acpi_object->type != ACPI_TYPE_PACKAGE)
+-        return RM_ERR_INVALID_ARGUMENT;
+-
+-    *data_size = 0;
+-    for (i = 0; i < acpi_object->package.count; i++)
+-    {
+-        buffer = ((char *)buffer + element_size);
+-        buffer_size -= element_size;
+-
+-        status = nv_acpi_extract_object(&acpi_object->package.elements[i],
+-                                        buffer, buffer_size, &element_size);
+-        if (status != RM_OK)
+-            break;
+-
+-        *data_size += element_size;
+-    }
+-
+-    return status;
++    if (result->pointer == NULL || result->length < sizeof(union acpi_object) ||
++        (unsigned long)result->pointer % __alignof__(union acpi_object))
++        return NULL;
++    return result->pointer;
+ }
+ 
+-static RM_STATUS nv_acpi_extract_object(
+-    const union acpi_object *acpi_object,
+-    void  *buffer,
+-    NvU32  buffer_size,
+-    NvU32 *data_size
+-)
++/* A dry run validates the entire response before the second pass copies it. */
++static RM_STATUS nv_acpi_payload(const struct acpi_buffer *result,
++                                 const union acpi_object *object,
++                                 NvU8 *destination, size_t *written,
++                                 size_t *remaining, unsigned int depth)
+ {
+-    RM_STATUS status;
++    const void *bytes;
++    size_t length;
++    unsigned int i;
+ 
+-    switch (acpi_object->type)
++    if (!*remaining || depth > 8)
++        return RM_ERR_INVALID_ARGUMENT;
++    --*remaining;
++
++    switch (object->type)
+     {
+         case ACPI_TYPE_INTEGER:
+-            status = nv_acpi_extract_integer(acpi_object, buffer,
+-                    buffer_size, data_size);
++            bytes = &object->integer.value;
++            length = (object->integer.value >> 32) ? sizeof(object->integer.value) : sizeof(NvU32);
+             break;
+-
+         case ACPI_TYPE_BUFFER:
+-            status = nv_acpi_extract_buffer(acpi_object, buffer,
+-                    buffer_size, data_size);
++            length = object->buffer.length;
++            bytes = object->buffer.pointer;
++            if (length && !nv_acpi_result_contains(result, bytes, length))
++                return RM_ERR_INVALID_ARGUMENT;
+             break;
+-
+         case ACPI_TYPE_PACKAGE:
+-            status = nv_acpi_extract_package(acpi_object, buffer,
+-                    buffer_size, data_size);
+-            break;
+-
++        {
++            const union acpi_object *elements = object->package.elements;
++            size_t count = object->package.count;
++
++            if (count > *remaining ||
++                (count && ((unsigned long)elements % __alignof__(*elements) ||
++                 !nv_acpi_result_contains(result, elements, count * sizeof(*elements)))))
++                return RM_ERR_INVALID_ARGUMENT;
++            for (i = 0; i < count; ++i)
++            {
++                RM_STATUS status = nv_acpi_payload(result, &elements[i], destination,
++                                                  written, remaining, depth + 1);
++                if (status != RM_OK)
++                    return status;
++            }
++            return RM_OK;
++        }
+         default:
+-            status = RM_ERR_NOT_SUPPORTED;
++            return RM_ERR_NOT_SUPPORTED;
+     }
+ 
+-    return status;
++    /* The binary RM interface uses a 16-bit result length. */
++    if (length > 0xffffu - *written)
++        return RM_ERR_INVALID_ARGUMENT;
++    if (length && destination)
++        memcpy(destination + *written, bytes, length);
++    *written += length;
++    return RM_OK;
+ }
+ 
+ RM_STATUS NV_API_CALL nv_acpi_method(
+@@ -1101,94 +1082,95 @@ RM_STATUS NV_API_CALL nv_acpi_dsm_method(
+ )
+ {
+     RM_STATUS status = RM_ERR_OPERATING_SYSTEM;
+-    acpi_status acpi_status;
+     struct acpi_object_list input;
+-    union acpi_object *dsm = NULL;
++    const union acpi_object *dsm;
+     struct acpi_buffer output = { ACPI_ALLOCATE_BUFFER, NULL };
+-    union acpi_object dsm_params[4];
+-    NvU8 argument3[4]; /* For all DSM sub functions, input size is 4 */
+-    NvU32 data_size;
+-    acpi_handle dev_handle  = NULL;
++    union acpi_object dsm_params[4] = { { 0 } };
++    NvU8 argument3[4];
++    NvU16 capacity = pSize ? *pSize : 0;
++    size_t written = 0, remaining;
++    acpi_handle dev_handle = NULL;
+ 
+-    if (!nv_acpi_get_device_handle(nv, &dev_handle))
++    if (outStatus)
++        *outStatus = 0;
++    if (pSize)
++        *pSize = 0;
++    if (!nv || !pAcpiDsmGuid || !pInParams || inParamSize != sizeof(argument3) ||
++        !pOutData || !pSize)
++        return RM_ERR_INVALID_ARGUMENT;
++    if (!NV_MAY_SLEEP() || !nv_acpi_get_device_handle(nv, &dev_handle))
+         return RM_ERR_NOT_SUPPORTED;
+-
+     if (!dev_handle)
+         return RM_ERR_INVALID_ARGUMENT;
+ 
+-    if ((!pInParams) || (inParamSize != 4) || (!pOutData) || (!pSize))
+-    {
+-        nv_printf(NV_DBG_INFO,
+-                  "NVRM: %s: invalid argument(s)!\n", __FUNCTION__);
+-        return RM_ERR_INVALID_ARGUMENT;
+-    }
+-
+-    if (!NV_MAY_SLEEP())
+-    {
+-#if defined(DEBUG)
+-        nv_printf(NV_DBG_INFO,
+-                  "NVRM: %s: invalid argument(s)!\n", __FUNCTION__);
+-#endif
+-        return RM_ERR_NOT_SUPPORTED;
+-    }
+-
+-    // 
+-    // dsm_params[0].buffer.pointer and dsm_params[1].integer.value set in
+-    // switch below based on acpiDsmFunction
+-    // 
+-
+     dsm_params[0].buffer.type    = ACPI_TYPE_BUFFER;
+-    dsm_params[0].buffer.length  = 0x10;
++    dsm_params[0].buffer.length  = 16;
+     dsm_params[0].buffer.pointer = pAcpiDsmGuid;
+-
+     dsm_params[1].integer.type   = ACPI_TYPE_INTEGER;
+     dsm_params[1].integer.value  = acpiDsmRev;
+-
+     dsm_params[2].integer.type   = ACPI_TYPE_INTEGER;
+     dsm_params[2].integer.value  = acpiDsmSubFunction;
+-
+-    // 3rd dsm argument always a dword. inParamSize checked on entry to this routine.
+     dsm_params[3].buffer.type    = ACPI_TYPE_BUFFER;
+-    dsm_params[3].buffer.length  = inParamSize;
+-    memcpy(argument3, pInParams, dsm_params[3].buffer.length);
++    dsm_params[3].buffer.length  = sizeof(argument3);
++    memcpy(argument3, pInParams, sizeof(argument3));
+     dsm_params[3].buffer.pointer = argument3;
+-
+-    // parameters for dsm calls (GUID, rev, subfunction, data)
+     input.count = 4;
+     input.pointer = dsm_params;
+ 
+-    acpi_status = acpi_evaluate_object(dev_handle, "_DSM", &input, &output);
++    if (ACPI_FAILURE(acpi_evaluate_object(dev_handle, "_DSM", &input, &output)))
++        goto done;
++    dsm = nv_acpi_result_object(&output);
++    if (!dsm || (outStatus && (dsm->type != ACPI_TYPE_BUFFER || dsm->buffer.length < 4)))
++        goto done;
+ 
+-    if (ACPI_FAILURE(acpi_status))
++    remaining = output.length / sizeof(*dsm);
++    status = nv_acpi_payload(&output, dsm, NULL, &written, &remaining, 0);
++    if (status != RM_OK)
++        goto done;
++    if (written > capacity)
+     {
+-        nv_printf(NV_DBG_INFO,
+-              "NVRM: %s: failed to evaluate _DSM method!\n", __FUNCTION__);
+-        return status;
++        *pSize = written;
++        status = RM_ERR_BUFFER_TOO_SMALL;
++        goto done;
+     }
+ 
+-    dsm = output.pointer;
+-    if (dsm != NULL)
++    remaining = output.length / sizeof(*dsm);
++    written = 0;
++    status = nv_acpi_payload(&output, dsm, pOutData, &written, &remaining, 0);
++    if (status == RM_OK)
+     {
++        *pSize = written;
+         if (outStatus)
+         {
+-            *outStatus = dsm->buffer.pointer[3] << 24 |
+-                         dsm->buffer.pointer[2] << 16 |
+-                         dsm->buffer.pointer[1] << 8  |
+-                         dsm->buffer.pointer[0];
++            const NvU8 *bytes = dsm->buffer.pointer;
++
++            *outStatus = (NvU32)bytes[0] | (NvU32)bytes[1] << 8 |
++                         (NvU32)bytes[2] << 16 | (NvU32)bytes[3] << 24;
+         }
++    }
++
++done:
++    kfree(output.pointer);
++    return status;
++}
+ 
+-        status = nv_acpi_extract_object(dsm, pOutData, *pSize, &data_size);
+-        *pSize = data_size;
++static bool nv_acpi_valid_edid(const NvU8 *bytes, NvU32 length)
++{
++    static const NvU8 header[] = { 0, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0 };
++    NvU32 offset, i;
+ 
+-        kfree(output.pointer);
+-    }
+-    if (status != RM_OK)
++    if (memcmp(bytes, header, sizeof(header)) || bytes[126] != length / 128 - 1)
++        return false;
++    for (offset = 0; offset < length; offset += 128)
+     {
+-        nv_printf(NV_DBG_ERRORS,
+-                  "NVRM: %s: DSM data invalid!\n", __FUNCTION__);
+-    }
++        NvU8 checksum = 0;
+ 
+-    return status;
++        for (i = 0; i < 128; ++i)
++            checksum += bytes[offset + i];
++        if (checksum)
++            return false;
++    }
++    return true;
+ }
+ 
+ /*
+@@ -1201,8 +1183,7 @@ RM_STATUS NV_API_CALL nv_acpi_ddc_method(
+ )
+ {
+     acpi_status status;
+-    struct acpi_buffer output = { ACPI_ALLOCATE_BUFFER, NULL };
+-    union acpi_object *ddc;
++    NvU32 capacity = pSize ? *pSize : 0;
+     union acpi_object ddc_arg0 = { ACPI_TYPE_INTEGER };
+     struct acpi_object_list input = { 1, &ddc_arg0 };
+     nv_acpi_integer_t device_id = 0;
+@@ -1211,6 +1192,11 @@ RM_STATUS NV_API_CALL nv_acpi_ddc_method(
+     acpi_handle lcd_dev_handle  = NULL;
+     acpi_handle handle = NULL;
+ 
++    if (pSize)
++        *pSize = 0;
++    if (!nv || !pEdidBuffer || !pSize)
++        return RM_ERR_INVALID_ARGUMENT;
++
+     if (!nv_acpi_get_device_handle(nv, &dev_handle))
+         return RM_ERR_NOT_SUPPORTED;
+ 
+@@ -1264,42 +1250,33 @@ RM_STATUS NV_API_CALL nv_acpi_ddc_method(
+     // 
+     for (i = 1; i <= 2; i++)
+     {
++        struct acpi_buffer output = { ACPI_ALLOCATE_BUFFER, NULL };
++        const union acpi_object *ddc;
++        RM_STATUS result = RM_ERR_OPERATING_SYSTEM;
+ 
+         ddc_arg0.integer.value = i;
+         status = acpi_evaluate_object(lcd_dev_handle, "_DDC", &input, &output);
+-        if (ACPI_SUCCESS(status))
+-            break;
+-    }
+-
+-    if (ACPI_FAILURE(status))
+-    {
+-        nv_printf(NV_DBG_INFO,
+-                  "NVRM: %s: failed status: %08x \n",
+-                  __FUNCTION__,
+-                  status);
+-        return RM_ERROR;
+-    }
+-    else
+-    {
+-        ddc = output.pointer;
+-
+-        if (ddc && (ddc->type == ACPI_TYPE_BUFFER) && (ddc->buffer.length > 0))
++        ddc = nv_acpi_result_object(&output);
++        if (ACPI_SUCCESS(status) && ddc && ddc->type == ACPI_TYPE_BUFFER &&
++            (ddc->buffer.length == 128 || ddc->buffer.length == 256) &&
++            nv_acpi_result_contains(&output, ddc->buffer.pointer, ddc->buffer.length) &&
++            nv_acpi_valid_edid(ddc->buffer.pointer, ddc->buffer.length))
+         {
+-            if (ddc->buffer.length <= *pSize)
++            *pSize = ddc->buffer.length;
++            if (*pSize <= capacity)
+             {
+-                *pSize = NV_MIN(*pSize, ddc->buffer.length);
+                 memcpy(pEdidBuffer, ddc->buffer.pointer, *pSize);
+-            } 
+-            else
+-            {
+-                kfree(output.pointer);
+-                return RM_ERR_BUFFER_TOO_SMALL;
++                result = RM_OK;
+             }
++            else
++                result = RM_ERR_BUFFER_TOO_SMALL;
+         }
++        kfree(output.pointer);
++        if (result != RM_ERR_OPERATING_SYSTEM)
++            return result;
+     }
+- 
+-    kfree(output.pointer);
+-    return RM_OK;             
++
++    return RM_ERR_OPERATING_SYSTEM;
+ }
+ 
+ /*
+@@ -1535,6 +1512,10 @@ int nv_acpi_uninit(void)
+     return 0;
+ }
+ 
++void nv_acpi_reap_notifiers(void)
++{
++}
++
+ void NV_API_CALL nv_acpi_methods_init(NvU32 *handlePresent)
+ {
+     *handlePresent = 0;
+--- a/kernel/nv.c
++++ b/kernel/nv.c
+@@ -1430,8 +1430,10 @@
+             tasklet_init(&nvl->tasklet, nvidia_isr_bh, (NvUPtr)NV_STATE_PTR(nvl));
+         }
+ 
++        nv_acpi_reap_notifiers();
+         if (!rm_init_adapter(sp, nv))
+         {
++            nv_acpi_reap_notifiers();
+             if (!(nv->flags & NV_FLAG_PERSISTENT_SW_STATE))
+             {
+                 tasklet_kill(&nvl->tasklet);
+--- a/kernel/nv-linux.h
++++ b/kernel/nv-linux.h
+@@ -1907,6 +1907,7 @@
+         if (nv->flags & NV_FLAG_USES_MSI)                           \
+             NV_PCI_DISABLE_MSI(nvl->dev);                           \
+         rm_shutdown_adapter(sp, nv);                                \
++        nv_acpi_reap_notifiers();                                    \
+     }
+ 
+ /*
+--- a/kernel/nv.h
++++ b/kernel/nv.h
+@@ -599,6 +599,7 @@
+ 
+ void   NV_API_CALL  nv_acpi_methods_init         (NvU32 *);
+ void   NV_API_CALL  nv_acpi_methods_uninit       (void);
++void                nv_acpi_reap_notifiers       (void);
+ 
+ RM_STATUS  NV_API_CALL  nv_acpi_method           (NvU32, NvU32, NvU32, void *, NvU16, NvU32 *, void *, NvU16 *);
+ RM_STATUS  NV_API_CALL  nv_acpi_dsm_method       (nv_state_t *, NvU8 *, NvU32, NvU32, void *, NvU16, NvU32 *, void *, NvU16 *);

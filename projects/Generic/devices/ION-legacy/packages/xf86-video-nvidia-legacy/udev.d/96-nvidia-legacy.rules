@@ -1,0 +1,5 @@
+ACTION!="add|change", GOTO="ion_legacy_end"
+SUBSYSTEM!="pci", GOTO="ion_legacy_end"
+ATTR{class}!="0x030000", GOTO="ion_legacy_end"
+ATTR{vendor}=="0x10de", ATTR{device}=="0x0874|0x0876|0x087d", ENV{xorg_driver}="nvidia", TAG+="systemd", ENV{SYSTEMD_WANTS}+="xorg-configure@nvidia-legacy.service"
+LABEL="ion_legacy_end"
