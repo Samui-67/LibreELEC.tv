@@ -30,6 +30,7 @@ get_graphicdrivers() {
   LLVM_SUPPORT="no"
   COMPOSITE_SUPPORT="no"
   VAAPI_SUPPORT="no"
+  VDPAU_SUPPORT="no"
   V4L2_SUPPORT="no"
 
   if [ "${GRAPHIC_DRIVERS}" = "all" ]; then
@@ -97,6 +98,11 @@ get_graphicdrivers() {
   if listcontains "${GRAPHIC_DRIVERS}" "nvidia-ng"; then
     VULKAN_DRIVERS_CONFIG+=" nvidia-ng"
     VAAPI_SUPPORT="yes"
+  fi
+
+  if listcontains "${GRAPHIC_DRIVERS}" "nvidia-legacy"; then
+    XORG_DRIVERS+=" nvidia-legacy"
+    VDPAU_SUPPORT="yes"
   fi
 
   if listcontains "${GRAPHIC_DRIVERS}" "panfrost"; then
