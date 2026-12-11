@@ -6,33 +6,88 @@ BINDIR=$(dirname "$0")
 ADDONDIR=$(dirname "${BINDIR}")
 
 reload_services() {
-  dbus-send --print-reply --session --type=method_call --dest=org.freedesktop.DBus / org.freedesktop.DBus.ReloadConfig > /dev/null
+  dbus-send --print-reply --session --type=method_call --dest=org.freedesktop.DBus / org.freedesktop.DBus.ReloadConfig > /dev/null || return $?
   systemctl daemon-reload
 }
 
 install_services() {
   # install transient dbus services
-  mkdir -p "${XDG_RUNTIME_DIR}/dbus-1/services"
+  mkdir -p "${XDG_RUNTIME_DIR}/dbus-1/services" || return $?
   cp "${ADDONDIR}/services/org.freedesktop.Flatpak.service" \
      "${ADDONDIR}/services/org.freedesktop.portal.Flatpak.service" \
-     "${XDG_RUNTIME_DIR}/dbus-1/services"
+     "${XDG_RUNTIME_DIR}/dbus-1/services" || return $?
   cp "${ADDONDIR}/services/flatpak-session-helper.service" \
      "${ADDONDIR}/services/flatpak-portal.service" \
-     /run/systemd/system
+     /run/systemd/system || return $?
   reload_services
 }
 
 uninstall_services() {
-  rm /run/systemd/system/flatpak-session-helper.service /run/systemd/system/flatpak-portal.service
-  rm "${XDG_RUNTIME_DIR}/dbus-1/services/org.freedesktop.Flatpak.service" "${XDG_RUNTIME_DIR}/dbus-1/services/org.freedesktop.portal.Flatpak.service"
+  rm -f /run/systemd/system/flatpak-session-helper.service /run/systemd/system/flatpak-portal.service
+  rm -f "${XDG_RUNTIME_DIR}/dbus-1/services/org.freedesktop.Flatpak.service" "${XDG_RUNTIME_DIR}/dbus-1/services/org.freedesktop.portal.Flatpak.service"
   reload_services
 }
 
-install_services
+if [ "${ION_EXTERNAL_MANAGED:-0}" = "1" ]; then
+  # The private bus can activate the helper directly. Keeping its service
+  # configuration in the session directory avoids leftover global units.
+  session_dir="${ION_EXTERNAL_STATE_DIR:?Missing session directory}"
+  session_config="$session_dir/flatpak-dbus.conf"
+  service_dir="$session_dir/dbus-services"
+  mkdir -p "$service_dir" || exit 1
+  for service in org.freedesktop.Flatpak org.freedesktop.portal.Flatpak; do
+    sed '/^SystemdService=/d' "${ADDONDIR}/services/$service.service" > "$service_dir/$service.service" || exit 1
+  done
+  cat > "$session_config" <<EOF || exit 1
+<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN" "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
+<busconfig>
+  <servicedir>$service_dir</servicedir>
+  <include>/usr/share/dbus-1/session.conf</include>
+</busconfig>
+EOF
+  export XDG_DATA_DIRS="/storage/flatpak/exports/share:/storage/.local/share/flatpak/exports/share:/usr/local/share:/usr/share"
+  if [ -n "${ION_EXTERNAL_PULSE_SINK-}" ]; then
+    set -- "--env=PULSE_SINK=$ION_EXTERNAL_PULSE_SINK" "$@"
+  fi
+  # Chromium's zypak subprocesses ask the same bus for the Flatpak portal.
+  # Expose an activation error before it is obscured by a Chromium trap.
+  exec dbus-run-session --config-file="$session_config" -- sh -c '
+    app=$1
+    shift
+    case "$app" in
+      com.google.Chrome|rocks.shy.VacuumTube)
+        if ! dbus-send --session --print-reply --reply-timeout=5000 \
+             --dest=org.freedesktop.portal.Flatpak /org/freedesktop/portal/Flatpak \
+             org.freedesktop.DBus.Properties.GetAll string:org.freedesktop.portal.Flatpak; then
+          echo "$app: Flatpak portal failed on the private session bus" >&2
+          exit 1
+        fi
+        ;;
+    esac
+    exec "$@"
+  ' ion-flatpak "${ION_EXTERNAL_APP-}" "${BINDIR}/flatpak" run "$@"
+fi
+
+if [ "${ION_EXTERNAL_X11:-0}" = "1" ]; then
+  # The first argument is the installation scope used by flatpakhelper.
+  [ "${1-}" = "--system" ] || exit 2
+  for app in "$@"; do
+    case "$app" in
+      com.google.Chrome|rocks.shy.VacuumTube)
+        "${BINDIR}/flatpak" info --system "$app" || exit $?
+        break
+        ;;
+    esac
+  done
+fi
+
+trap uninstall_services EXIT
+install_services || exit $?
 
 export XDG_DATA_DIRS="/storage/flatpak/exports/share:/storage/.local/share/flatpak/exports/share:/usr/local/share:/usr/share"
 
+if [ -n "${ION_EXTERNAL_PULSE_SINK-}" ]; then
+  set -- "--env=PULSE_SINK=$ION_EXTERNAL_PULSE_SINK" "$@"
+fi
 "${BINDIR}/flatpak" run "$@"
-
-uninstall_services
 

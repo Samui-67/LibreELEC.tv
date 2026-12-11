@@ -92,9 +92,10 @@ class FlatpakGui:
             return True
 
         with self.progress_dialog(self.ls(30019).format(name=name)):
+            scope = self.flatpak.app_scope(appid)
             ok = self.flatpak.update(appid)
             if ok:
-                ok = self.flatpak.uninstall_unused()
+                ok = self.flatpak.uninstall_unused(scope)
 
         if not ok:
             self.toast_error(self.ls(30006).format(name=name))
@@ -116,9 +117,10 @@ class FlatpakGui:
         delete_data = xbmcgui.Dialog().yesno(self.addon_name, self.ls(30009).format(name=name))
 
         with self.progress_dialog(self.ls(30020).format(name=name)):
+            scope = self.flatpak.app_scope(appid)
             ok = self.flatpak.uninstall(appid, delete_data=delete_data)
             if ok:
-                ok = self.flatpak.uninstall_unused()
+                ok = self.flatpak.uninstall_unused(scope)
 
         if not ok:
             self.toast_error(self.ls(30010).format(name=name))

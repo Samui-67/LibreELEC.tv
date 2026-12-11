@@ -1,0 +1,6 @@
+[Unit]
+Description=ION Legacy external application CPU accounting
+StopWhenUnneeded=no
+
+[Slice]
+CPUAccounting=yes

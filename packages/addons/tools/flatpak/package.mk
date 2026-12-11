@@ -48,6 +48,16 @@ PKG_MESON_OPTS_TARGET="--prefix=${PKG_LE_PATH} \
                        -Dxauth=disabled \
                        -Dwayland_security_context=disabled"
 
+if [ "${DEVICE}" = "ION-legacy" ]; then
+  PKG_REV="7"
+  PKG_ADDON_VERSION="${ADDON_VERSION}.${PKG_REV}"
+  PKG_ADDON_REQUIRES="tools.gnupg:0.0.0 tools.externalhelper:${ADDON_VERSION}.18"
+  PKG_DEPENDS_TARGET+=" libseccomp libXau"
+  PKG_DEPENDS_CONFIG+=" libseccomp"
+  PKG_MESON_OPTS_TARGET="${PKG_MESON_OPTS_TARGET/-Dseccomp=disabled/-Dseccomp=enabled}"
+  PKG_MESON_OPTS_TARGET="${PKG_MESON_OPTS_TARGET/-Dxauth=disabled/-Dxauth=enabled}"
+fi
+
 pre_configure_target() {
   export TARGET_CFLAGS+=" -I$(get_install_dir gpgme)/usr/include"
   export TARGET_LDFLAGS+=" -L$(get_install_dir gpgme)/usr/lib -lcrypto -lbz2 -lz -llz4 -llzo2"
@@ -72,6 +82,10 @@ addon() {
     cp -L $(get_install_dir gpgme)/usr/lib/libgpgme.so.45 ${dest}/lib.private
     cp -L $(get_install_dir json-glib)/usr/lib/libjson-glib-1.0.so.0 ${dest}/lib.private
     cp -L $(get_install_dir ostree)/usr/lib/libostree-1.so.1 ${dest}/lib.private
+
+  if [ "${DEVICE}" = "ION-legacy" ]; then
+    cp -L $(get_install_dir libseccomp)/usr/lib/libseccomp.so.2 ${dest}/lib.private
+  fi
 
   mkdir -p ${dest}/services
     cp ${src}/lib/systemd/user/{flatpak-portal.service,flatpak-session-helper.service} ${dest}/services

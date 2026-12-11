@@ -3,6 +3,7 @@
 
 import json
 import os
+from pathlib import Path
 import subprocess
 
 import xbmc
@@ -117,6 +118,48 @@ def get_screensaver_timeout_setting() -> str | None:
         return str(config * 60)
 
 
+def is_ion_legacy():
+    try:
+        release = Path('/etc/os-release').read_text(encoding='utf-8')
+    except OSError:
+        return False
+    return any(line in ('DISTRO_DEVICE="ION-legacy"', 'DISTRO_DEVICE=ION-legacy') for line in release.splitlines())
+
+
+def ion_session_helper():
+    return Path('/usr/lib/ion-legacy/external-session')
+
+
+def ion_session_options(app, displayconfig, audiodevice, pulseaudio):
+    options = {}
+    resolution = settings.getString('ion_resolution')
+    if resolution and resolution != 'default':
+        options['KODI_DISPLAY_CONFIG'] = resolution
+    elif displayconfig in (DISPLAYCONFIG_HD, DISPLAYCONFIG_720):
+        options['KODI_DISPLAY_CONFIG'] = displayconfig
+
+    refresh = settings.getString('ion_refresh')
+    if refresh == 'auto' and app == 'org.mozilla.firefox':
+        refresh = '59.94'
+    if refresh in {'23.98', '24.00', '25.00', '29.97', '30.00', '50.00', '59.94', '60.00'}:
+        options['ION_EXTERNAL_REFRESH'] = refresh
+    if pulseaudio and settings.getBool('ion_audio_release'):
+        audio = settings.getString('ion_audio')
+        if audio == 'hdmi':
+            options['ION_EXTERNAL_ALSA'] = 'hdmi:CARD=NVidia,DEV=0'
+        elif audio == 'kodi' and (audiodevice or '').startswith('ALSA:'):
+            options['ION_EXTERNAL_ALSA'] = audiodevice[5:]
+        options['ION_EXTERNAL_RATE'] = settings.getString('ion_rate') or '48000'
+        options['ION_EXTERNAL_CHANNELS'] = settings.getString('ion_channels') or '2'
+    if settings.getString('ion_return') == 'background':
+        players = json.loads(xbmc.executeJSONRPC(
+            '{"jsonrpc":"2.0","method":"Player.GetActivePlayers","id":1}'))
+        if (players.get('result') == [] and 'ION_EXTERNAL_ALSA' not in options
+                and 'ION_EXTERNAL_REFRESH' not in options and 'KODI_DISPLAY_CONFIG' not in options):
+            options['ION_EXTERNAL_KEEP_KODI'] = '1'
+    return options
+
+
 def run_external_program(
     executable: str,
     args: list | None = None,
@@ -127,6 +170,7 @@ def run_external_program(
     pulseaudio_channels: int | None = None,
     audiodevice: str | None = None,
     displayconfig: str | None = None,
+    app: str | None = None,
 ) -> bool:
     addon = xbmcaddon.Addon(ADDON_ID)
 
@@ -146,6 +190,44 @@ def run_external_program(
     screensaver_timeout = get_screensaver_timeout_setting()
 
     environment = {}
+
+    if is_ion_legacy():
+        display = os.environ.get('DISPLAY')
+        if not display or settings.getString('ion_session') == 'wayland':
+            xbmcgui.Dialog().notification(name, addon.getLocalizedString(30303),
+                                          xbmcgui.NOTIFICATION_ERROR)
+            return False
+        helper = ion_session_helper()
+        if not helper.is_file():
+            xbmc.log('ION X11 session helper is missing', xbmc.LOGERROR)
+            return False
+        environment.update(env or {})
+        environment.update(DISPLAY=display, XDG_SESSION_TYPE='x11',
+                           KODI_EXTERNAL_SESSION='plain', ION_EXTERNAL_X11='1',
+                           ION_EXTERNAL_MANAGED='1')
+        for key in ('XAUTHORITY', 'PULSE_SERVER', 'PULSE_RUNTIME_PATH', 'HOME',
+                    'XDG_DATA_HOME', 'XDG_CONFIG_HOME', 'FLATPAK_USER_DIR'):
+            if os.environ.get(key):
+                environment[key] = os.environ[key]
+        if layout:
+            environment['KODI_KEYBOARD_LAYOUT'] = layout
+        environment.update(ion_session_options(app, displayconfig, audiodevice, pulseaudio))
+        cmd = ['systemd-run', '-u', 'kodi-run-external', '--collect',
+               '-p', 'Type=exec', '-p', 'KillMode=control-group', '-p', 'TimeoutStopSec=30s',
+               '-p', 'Slice=system-ionbrowser.slice',
+               '-p', f'ExecStopPost=/usr/bin/python3 {helper} cleanup']
+        cmd += [f'-E{key}={value}' for key, value in environment.items()]
+        cmd += ['/usr/bin/python3', str(helper), 'run',
+                os.path.join(addon.getAddonInfo('path'), 'bin', 'start-plain-session'),
+                executable, *(args or [])]
+        try:
+            subprocess.run(cmd, capture_output=True, text=True, timeout=15, check=True)
+        except (OSError, subprocess.SubprocessError) as error:
+            xbmc.log(f'ION X11 session start failed: {error}', xbmc.LOGERROR)
+            xbmcgui.Dialog().notification(name, addon.getLocalizedString(30304),
+                                          xbmcgui.NOTIFICATION_ERROR)
+            return False
+        return True
 
     if displayconfig is not None:
         environment['KODI_DISPLAY_CONFIG'] = displayconfig

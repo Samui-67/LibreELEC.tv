@@ -1,0 +1,15 @@
+--- a/src/main.c
++++ b/src/main.c
+@@ -103,8 +103,10 @@
+ 		sigaction(SIGTERM, &term, NULL);
+ 
+ 		/* sit and wait for Xorg to exit */
+-		pid = waitpid(xpid, &status, 0);
+-		if (WIFEXITED(status))
++		do {
++			pid = waitpid(xpid, &status, 0);
++		} while (pid < 0 && errno == EINTR);
++		if (pid == xpid && WIFEXITED(status))
+ 			exit(WEXITSTATUS(status));
+ 		exit(EXIT_FAILURE);
+ 	}

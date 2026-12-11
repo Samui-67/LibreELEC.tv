@@ -1,0 +1,30 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
+set -eu
+
+mark_vnsi_stop() {
+  # Record an explicit stop before signalling Kodi, even if its teardown fails.
+  invocation=${INVOCATION_ID-}
+  case "$invocation" in
+    ''|*[!0-9a-f]*) ;;
+    *)
+      witness=/run/ion-legacy/vnsi/$invocation
+      if [ "${#invocation}" = 32 ] && [ -d "$witness" ]; then
+        : > "$witness/stopping" || :
+      fi
+      ;;
+  esac
+}
+
+cgroup=$(systemctl show -p ControlGroup --value kodi.service)
+[ -n "$cgroup" ] || exit 0
+case "$cgroup" in /*) ;; *) exit 1 ;; esac
+for pid in $(cat "/sys/fs/cgroup$cgroup/cgroup.procs" 2>/dev/null); do
+  [ "$(cat "/proc/$pid/comm" 2>/dev/null || true)" = kodi.bin ] || continue
+  mark_vnsi_stop
+  kill -TERM "$pid" 2>/dev/null || true
+  while [ "$(cat "/proc/$pid/comm" 2>/dev/null || true)" = kodi.bin ]; do
+    sleep 0.1
+  done
+  break
+done

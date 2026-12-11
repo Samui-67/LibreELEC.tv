@@ -67,6 +67,147 @@
                 </setting>
             </group>
         </category>
+        <category id="ion_legacy" label="30300">
+            <group id="1" label="30300">
+                <setting id="ion_session" type="string" label="30301">
+                    <level>0</level>
+                    <default>auto</default>
+                    <constraints>
+                        <options>
+                            <option label="30302">auto</option>
+                            <option label="30330">x11</option>
+                        </options>
+                    </constraints>
+                    <control type="spinner" format="string" />
+                </setting>
+                <setting id="ion_return" type="string" label="30324">
+                    <level>0</level>
+                    <default>restart</default>
+                    <constraints>
+                        <options>
+                            <option label="30325">restart</option>
+                            <option label="30326">background</option>
+                        </options>
+                    </constraints>
+                    <control type="spinner" format="string" />
+                </setting>
+            </group>
+            <group id="2" label="30328">
+                <setting id="ion_backend" type="string" label="30308">
+                    <level>0</level>
+                    <default>auto</default>
+                    <constraints>
+                        <options>
+                            <option label="30302">auto</option>
+                            <option label="30327">ion</option>
+                            <option label="30305">native</option>
+                        </options>
+                    </constraints>
+                    <control type="spinner" format="string" />
+                </setting>
+                <setting id="ion_gpu" type="boolean" label="30309">
+                    <level>0</level>
+                    <default>true</default>
+                    <control type="toggle" />
+                </setting>
+                <setting id="ion_decode" type="string" label="30310">
+                    <level>0</level>
+                    <default>auto</default>
+                    <constraints>
+                        <options>
+                            <option label="30302">auto</option>
+                            <option label="30311">software</option>
+                        </options>
+                    </constraints>
+                    <control type="spinner" format="string" />
+                </setting>
+                <setting id="ion_resolution" type="string" label="30312">
+                    <level>0</level>
+                    <default>1920x1080</default>
+                    <constraints>
+                        <options>
+                            <option label="30307">default</option>
+                            <option label="30332">1280x720</option>
+                            <option label="30333">1920x1080</option>
+                        </options>
+                    </constraints>
+                    <control type="spinner" format="string" />
+                </setting>
+                <setting id="ion_refresh" type="string" label="30306">
+                    <level>0</level>
+                    <default>60.00</default>
+                    <constraints>
+                        <options>
+                            <option label="30302">auto</option>
+                            <option label="30307">current</option>
+                            <option label="30334">23.98</option>
+                            <option label="30335">24.00</option>
+                            <option label="30336">25.00</option>
+                            <option label="30337">29.97</option>
+                            <option label="30338">30.00</option>
+                            <option label="30339">50.00</option>
+                            <option label="30340">59.94</option>
+                            <option label="30341">60.00</option>
+                        </options>
+                    </constraints>
+                    <control type="spinner" format="string" />
+                </setting>
+            </group>
+            <group id="3" label="30329">
+                <setting id="ion_audio_release" type="boolean" label="30313">
+                    <level>0</level>
+                    <default>true</default>
+                    <control type="toggle" />
+                </setting>
+                <setting id="ion_audio" type="string" label="30314">
+                    <level>0</level>
+                    <default>hdmi</default>
+                    <constraints>
+                        <options>
+                            <option label="30315">hdmi</option>
+                            <option label="30316">kodi</option>
+                            <option label="30317">pulse</option>
+                        </options>
+                    </constraints>
+                    <control type="spinner" format="string" />
+                </setting>
+                <setting id="ion_rate" type="string" label="30318">
+                    <level>0</level>
+                    <default>48000</default>
+                    <constraints>
+                        <options>
+                            <option label="30342">44100</option>
+                            <option label="30343">48000</option>
+                        </options>
+                    </constraints>
+                    <control type="spinner" format="string" />
+                </setting>
+                <setting id="ion_channels" type="string" label="30319">
+                    <level>0</level>
+                    <default>2</default>
+                    <constraints>
+                        <options>
+                            <option label="30344">2</option>
+                            <option label="30345">6</option>
+                            <option label="30346">8</option>
+                        </options>
+                    </constraints>
+                    <control type="spinner" format="string" />
+                </setting>
+                <setting id="ion_h264" type="string" label="30320">
+                    <level>0</level>
+                    <default>default</default>
+                    <constraints>
+                        <options>
+                            <option label="30321">default</option>
+                            <option label="30322">on</option>
+                            <option label="30323">off</option>
+                        </options>
+                    </constraints>
+                    <control type="spinner" format="string" />
+                </setting>
+            </group>
+        </category>
         <category id="VNC" label="30200">
             <group id="1">
                 <setting id="WAYVNC_ENABLE" type="boolean" label="30201" help="">

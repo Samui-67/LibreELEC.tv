@@ -1,0 +1,778 @@
+#!/usr/bin/python3
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""Own the X11 and PulseAudio changes made by one external program."""
+
+import fcntl
+import grp
+import json
+import os
+import pwd
+import stat
+from pathlib import Path
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import uuid
+
+STATE = Path("/run/ion-legacy-external")
+KODI = "kodi.service"
+MODE_RECOVERY_SECONDS = 8
+PRIVATE_CHROME_UNIT = "ion-chrome-private.service"
+PRIVATE_CHROME_USER = "ion-chrome"
+PRIVATE_CHROME_UID = 61000
+PRIVATE_CHROME_HOME = Path("/storage/.ion-chrome")
+PRIVATE_CHROME_RUNTIME = Path("/run/ion-chrome-private")
+FLATPAK_WRAPPER = "/storage/.kodi/addons/tools.flatpak/bin/flatpak-run-wrapper"
+
+
+def command(*args, check=True, timeout=5):
+    return subprocess.run(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                          text=True, timeout=timeout, check=check)
+
+
+def pulse_list(kind):
+    return json.loads(command("pactl", "--format=json", "list", kind).stdout)
+
+
+def display_modes():
+    modes = []
+    output = None
+    current = None
+    for line in command("xrandr", "--current", "--verbose").stdout.splitlines():
+        if line and not line[0].isspace():
+            match = re.match(r"^(\S+) connected\b", line)
+            output = match[1] if match else None
+        match = re.match(r"^\s+(\S+) \((0x[0-9a-f]+)\).*", line, re.I)
+        if output and match:
+            current = dict(output=output, name=match[1], xid=match[2],
+                           active="*current" in line)
+        rate = re.search(r"^\s+v:.*\bclock\s+(\d+\.\d+)Hz", line)
+        if output and current and rate:
+            current["rate"] = rate[1]
+            modes.append(current)
+            current = None
+    return modes
+
+
+def change_mode(original, resolution, rate):
+    candidates = display_modes()
+    target = next((mode for mode in candidates
+                   if mode["output"] == original["output"]
+                   and mode["name"] == (resolution or original["name"])
+                   and (not rate or mode["rate"] == rate)), None)
+    if not rate and target:
+        target = next((mode for mode in candidates if mode["output"] == target["output"]
+                       and mode["name"] == target["name"] and mode["rate"] == original["rate"]), target)
+    if not target:
+        print("Requested X11 mode is unavailable, continuing with the active mode.", flush=True)
+        return
+    command("xrandr", "--output", target["output"], "--mode", target["xid"])
+    print(f'External mode {target["output"]} {target["name"]} {target["rate"]} Hz', flush=True)
+
+
+def chrome_window_args(argv):
+    """Fit the initial normal Chrome window to the active X11 HDMI output."""
+    app = "com.google.Chrome"
+    if app not in argv:
+        return argv
+    start = argv.index(app) + 1
+    options = {arg.split("=", 1)[0] for arg in argv[start:]}
+    # Do not override an explicit user window or fullscreen request.
+    if options & {"--window-size", "--window-position", "--start-fullscreen", "--kiosk"}:
+        return argv
+    # Query the actual output after the mode switch, not a fixed 1080p guess.
+    result = command("xrandr", "--current")
+    displays = re.findall(r"(?m)^(HDMI\S*) connected (?:primary )?(\d+)x(\d+)([+-]\d+)([+-]\d+)(?:\s|$)",
+                          result.stdout)
+    if len(displays) != 1:
+        return argv
+    _, width, height, x, y = displays[0]
+    return [*argv, f"--window-position={int(x)},{int(y)}", f"--window-size={width},{height}"]
+
+
+def restore_mode(original):
+    modes = display_modes()
+    saved = next((mode for mode in modes
+                  if mode["output"] == original["output"] and mode["xid"] == original["xid"]
+                  and mode["name"] == original["name"] and mode["rate"] == original["rate"]), None)
+    if not saved:
+        saved = next((mode for mode in modes if mode["output"] == original["output"]
+                      and mode["name"] == original["name"] and mode["rate"] == original["rate"]), None)
+    if not saved:
+        raise RuntimeError("The original output or timings are unavailable")
+    if not saved["active"]:
+        command("xrandr", "--output", saved["output"], "--mode", saved["xid"])
+    if not any(mode["active"] and mode["output"] == saved["output"]
+               and (mode["xid"], mode["name"], mode["rate"])
+               == (saved["xid"], saved["name"], saved["rate"]) for mode in display_modes()):
+        raise RuntimeError("Original display mode did not become active")
+
+
+def save(state):
+    temporary = STATE / "pending.json"
+    temporary.write_text(json.dumps(state), encoding="utf-8")
+    temporary.replace(STATE / "session.json")
+
+
+def owned_modules(name):
+    # PulseAudio 17 omits module IDs from the JSON listing.
+    for row in command("pactl", "list", "short", "modules").stdout.splitlines():
+        index, module, argument, *_ = row.split("\t", 3)
+        if (index.isdecimal() and module == "module-alsa-sink"
+                and f"sink_name={name}" in shlex.split(argument)):
+            yield index
+
+
+def route_audio(state, device, rate, channels):
+    args = ("pactl", "load-module", "module-alsa-sink", f"device={device}",
+            f'sink_name={state["sink"]}', f"channels={channels}", f"rate={rate}")
+    deadline = time.monotonic() + 3
+    while True:
+        result = command(*args, check=False)
+        if result.returncode == 0:
+            break
+        if time.monotonic() >= deadline:
+            raise RuntimeError(f"Could not open the external ALSA output: {result.stderr.strip()}")
+        time.sleep(0.15)
+    command("pactl", "set-default-sink", state["sink"])
+    if command("pactl", "get-default-sink").stdout.strip() != state["sink"]:
+        raise RuntimeError("PulseAudio did not select the browser HDMI sink")
+    streams = {item["index"]: item for item in pulse_list("sink-inputs")}
+    for index, client, _ in state["inputs"]:
+        if index in streams and streams[index]["client"] == client:
+            command("pactl", "move-sink-input", str(index), state["sink"], check=False)
+    print(f'External HDMI module {result.stdout.strip()} ({device}, {channels}ch, {rate}Hz)', flush=True)
+
+
+def browser_pulse_server():
+    # Give Flatpak the host socket used by pactl. It binds that socket and
+    # supplies the corresponding PULSE_SERVER itself inside the sandbox.
+    info = command("env", "LC_ALL=C", "pactl", "info").stdout
+    server = re.search(r"^Server String: (.+)$", info, re.M)
+    if server:
+        path = Path(server[1].removeprefix("unix:"))
+        if path.is_absolute() and path.is_socket():
+            return f"unix:{path}"
+    raise RuntimeError("Could not locate the native PulseAudio socket used for HDMI")
+
+
+def restore_audio(state):
+    name = state["sink"]
+    if not name:
+        return
+    # Release the PCM even if the previous output disappeared during playback.
+    # Let PulseAudio select a live default before resolving the saved routes.
+    for index in list(owned_modules(name)):
+        command("pactl", "unload-module", str(index), check=False)
+    if list(owned_modules(name)):
+        raise RuntimeError("External PulseAudio module still owns the ALSA output")
+    try:
+        restore_routing(state)
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
+        print(f"PCM released. PulseAudio will manage the remaining routes: {error}",
+              file=sys.stderr, flush=True)
+
+
+def restore_routing(state):
+    sinks = {sink["name"]: sink["index"] for sink in pulse_list("sinks")
+             if sink["name"] != state["sink"]}
+    original = state["default_sink"]
+    default = command("pactl", "get-default-sink", check=False).stdout.strip()
+    if original in sinks and default != original:
+        command("pactl", "set-default-sink", original, check=False)
+        default = command("pactl", "get-default-sink", check=False).stdout.strip()
+    if original and default != original:
+        print(f"Previous audio default {original} unavailable for restoration. "
+              f"PulseAudio default: {default if default in sinks else 'none'}",
+              file=sys.stderr, flush=True)
+
+    streams = {item["index"]: item for item in pulse_list("sink-inputs")}
+    expected = []
+    for index, client, destination in state["inputs"]:
+        item = streams.get(index)
+        if not item or item["client"] != client:
+            continue
+        if destination not in sinks:
+            destination = default
+        if destination not in sinks:
+            continue
+        if item["sink"] != sinks[destination]:
+            command("pactl", "move-sink-input", str(index), destination, check=False)
+        expected.append((index, client, destination))
+    if expected:
+        streams = {item["index"]: item for item in pulse_list("sink-inputs")}
+        for index, client, destination in expected:
+            item = streams.get(index)
+            if item and item["client"] == client and item["sink"] != sinks[destination]:
+                print(f"PulseAudio stream {index} did not return to {destination}",
+                      file=sys.stderr, flush=True)
+
+
+def private_chrome_home():
+    """Create only the dedicated profile, never change the root browser profile."""
+    try:
+        account = pwd.getpwnam(PRIVATE_CHROME_USER)
+    except KeyError as error:
+        raise RuntimeError("The ION Chrome service account is missing; update SYSTEM") from error
+    if (account.pw_uid, account.pw_gid, account.pw_dir) != (
+            PRIVATE_CHROME_UID, PRIVATE_CHROME_UID, str(PRIVATE_CHROME_HOME)):
+        raise RuntimeError("Unexpected ION Chrome account identity")
+    home = PRIVATE_CHROME_HOME
+    if home.resolve() != home:
+        raise RuntimeError("The private Chrome home is redirected")
+    try:
+        home.mkdir(mode=0o700)
+    except FileExistsError:
+        pass
+    else:
+        os.chown(home, account.pw_uid, account.pw_gid)
+    info = home.lstat()
+    if (not stat.S_ISDIR(info.st_mode) or info.st_uid != account.pw_uid
+            or info.st_gid != account.pw_gid or info.st_mode & 0o077):
+        raise RuntimeError("Unsafe ownership or permissions of the private Chrome home")
+    return home
+
+
+def check_private_chrome_args(argv):
+    if (len(argv) < 3 or argv[0] != FLATPAK_WRAPPER
+            or argv[1] != "--system" or "com.google.Chrome" not in argv):
+        raise ValueError("ION Chrome requires the system Flatpak and managed wrapper")
+    forbidden = {"--no-sandbox", "--disable-gpu-sandbox", "--disable-setuid-sandbox"}
+    if any(arg.split("=", 1)[0] in forbidden for arg in argv):
+        raise ValueError("Sandbox bypass is not allowed in the private Chrome session")
+
+
+def private_chrome_launch(argv):
+    # The outer service owns Kodi and display restoration. The inner unit
+    # owns every browser and PulseAudio process, including abnormal exits.
+    if not argv or Path(argv[0]).name != "start-plain-session":
+        raise ValueError("Unexpected external Chrome launcher")
+    argv = argv[1:]
+    check_private_chrome_args(argv)
+    options = [
+        "systemd-run", "--wait", "--collect", "--unit=" + PRIVATE_CHROME_UNIT,
+        "--expand-environment=no", "--slice=system-ionbrowser.slice",
+        "-p", "Type=exec", "-p", "User=" + PRIVATE_CHROME_USER,
+        "-p", "Group=" + PRIVATE_CHROME_USER,
+        "-p", "RuntimeDirectory=ion-chrome-private",
+        "-p", "RuntimeDirectoryMode=0700",
+        "-p", "ProtectSystem=strict", "-p", "ProtectHome=yes",
+        "-p", "PrivateTmp=yes", "-p", "NoNewPrivileges=yes",
+        "-p", "RestrictSUIDSGID=yes", "-p", "KillMode=control-group",
+        "-p", "TimeoutStopSec=15s",
+        "-p", "PartOf=kodi-run-external.service",
+        "-p", "ReadWritePaths=" + str(PRIVATE_CHROME_HOME),
+    ]
+    try:
+        grp.getgrnam("audio")
+    except KeyError:
+        pass
+    else:
+        options += ["-p", "SupplementaryGroups=audio"]
+    environment = {
+        "HOME": str(PRIVATE_CHROME_HOME),
+        "ION_EXTERNAL_MANAGED": "1",
+        "ION_EXTERNAL_APP": "com.google.Chrome",
+        "XDG_SESSION_TYPE": "x11",
+    }
+    for key in ("DISPLAY", "XAUTHORITY", "FLATPAK_GL_DRIVERS",
+                "ION_EXTERNAL_ALSA", "ION_EXTERNAL_RATE", "ION_EXTERNAL_CHANNELS",
+                "KODI_FLATPAK_PULSEAUDIO"):
+        if key in os.environ:
+            environment[key] = os.environ[key]
+    if os.environ.get("KODI_KEYBOARD_LAYOUT"):
+        environment["XKB_DEFAULT_LAYOUT"] = os.environ["KODI_KEYBOARD_LAYOUT"]
+    options.extend("--setenv=" + key + "=" + value for key, value in environment.items())
+    return subprocess.call([*options, "/usr/bin/python3", str(Path(__file__)),
+                            "private-chrome", *argv])
+
+
+def private_chrome_worker(argv):
+    check_private_chrome_args(argv)
+    if os.geteuid() != PRIVATE_CHROME_UID or os.getegid() != PRIVATE_CHROME_UID:
+        raise RuntimeError("Chrome must run as the dedicated non-root account")
+    if os.environ.get("HOME") != str(PRIVATE_CHROME_HOME):
+        raise RuntimeError("Unexpected private Chrome HOME")
+    runtime = PRIVATE_CHROME_RUNTIME / "runtime"
+    session = PRIVATE_CHROME_RUNTIME / "session"
+    runtime.mkdir(mode=0o700)
+    session.mkdir(mode=0o700)
+    os.environ.update(XDG_RUNTIME_DIR=str(runtime), ION_EXTERNAL_STATE_DIR=str(session))
+    for key in ("PULSE_SERVER", "PULSE_COOKIE", "PULSE_SINK",
+                "ION_EXTERNAL_PULSE_SINK", "DBUS_SESSION_BUS_ADDRESS"):
+        os.environ.pop(key, None)
+    audio = os.environ.get("KODI_FLATPAK_PULSEAUDIO") == "yes"
+    device = os.environ.get("ION_EXTERNAL_ALSA", "")
+    rate = os.environ.get("ION_EXTERNAL_RATE", "48000")
+    channels = os.environ.get("ION_EXTERNAL_CHANNELS", "2")
+    if audio and (not re.fullmatch(r"[a-zA-Z0-9_=:.,-]+", device)
+                  or rate not in {"44100", "48000"} or channels not in {"2", "6", "8"}):
+        raise ValueError("Chrome needs a supported dedicated ALSA output")
+    pa = None
+    try:
+        if audio:
+            pulse = runtime / "pulse"
+            pulse.mkdir(mode=0o700)
+            os.environ.update(PULSE_RUNTIME_PATH=str(pulse),
+                              PULSE_SERVER="unix:" + str(pulse / "native"),
+                              ION_EXTERNAL_PULSE_SINK="ion_hdmi")
+            pa = subprocess.Popen([
+                "pulseaudio", "--system=no", "--daemonize=no",
+                "--use-pid-file=no", "--exit-idle-time=-1", "--disable-shm",
+                "--realtime=no", "--high-priority=no", "--disallow-module-loading", "-n",
+                "-L", "module-native-protocol-unix",
+                "-L", f"module-alsa-sink device={device} sink_name=ion_hdmi rate={rate} channels={channels}",
+            ])
+            deadline = time.monotonic() + 10
+            while True:
+                if pa.poll() is not None:
+                    raise RuntimeError("Private PulseAudio exited before HDMI was ready")
+                if (pulse / "native").is_socket():
+                    ready = command("pactl", "set-default-sink", "ion_hdmi", check=False)
+                    if ready.returncode == 0:
+                        break
+                if time.monotonic() >= deadline:
+                    raise RuntimeError("Private PulseAudio did not open the HDMI sink")
+                time.sleep(0.2)
+            print("Private HDMI sink ready: " + device, flush=True)
+        else:
+            argv = [argv[0], "--nosocket=pulseaudio", *argv[1:]]
+        return subprocess.call(argv)
+    finally:
+        if pa is not None and pa.poll() is None:
+            pa.terminate()
+            try:
+                pa.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                pa.kill()
+                pa.wait()
+
+
+def stop_private_chrome():
+    result = command("systemctl", "stop", PRIVATE_CHROME_UNIT, check=False, timeout=35)
+    if result.returncode:
+        active = command("systemctl", "is-active", PRIVATE_CHROME_UNIT, check=False)
+        if active.stdout.strip() not in {"inactive", "failed", "unknown"}:
+            raise RuntimeError("Private Chrome session did not release its resources")
+
+
+def kodi_running():
+    result = command("systemctl", "is-active", KODI, check=False)
+    return result.stdout.strip() in {"active", "activating", "reloading"}
+
+
+def cleanup():
+    if not (STATE / "session.json").exists():
+        # No side effects occur before the first successful state write.
+        shutil.rmtree(STATE, ignore_errors=True)
+        return 0
+    state = json.loads((STATE / "session.json").read_text(encoding="utf-8"))
+    try:
+        if state.get("private_chrome"):
+            stop_private_chrome()
+        # ExecStopPost can run immediately after a killed pactl call. Look up
+        # server-side ownership by the pre-recorded name, never a reused index.
+        for attempt in range(3):
+            try:
+                restore_audio(state)
+                break
+            except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
+                if attempt == 2:
+                    raise
+                time.sleep(0.15)
+        state["sink"] = None
+        save(state)
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
+        print(f"Audio release failed, leaving session state for recovery: {error}", file=sys.stderr)
+        return 1
+    try:
+        restore_vacuumtube()
+        restore_retroarch()
+    except (OSError, ValueError, RuntimeError) as error:
+        print(f"Could not restore the external application profile: {error}", file=sys.stderr)
+        return 1
+    if state["mode"]:
+        try:
+            restore_mode(state["mode"])
+        except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+            now = time.monotonic()
+            deadline = state.setdefault("mode_retry_until", now + MODE_RECOVERY_SECONDS)
+            if now < deadline:
+                save(state)
+                print(f"Waiting for the previous X11 mode: {error}", file=sys.stderr)
+                return 1
+            print(f"Starting Kodi with the current X11 configuration after hotplug: {error}",
+                  file=sys.stderr)
+        state["mode"] = None
+        save(state)
+    if state["restart"]:
+        try:
+            system = command("systemctl", "is-system-running", check=False).stdout.strip()
+            if system not in {"stopping", "offline"}:
+                command("systemctl", "--no-block", "start", KODI)
+        except (OSError, subprocess.SubprocessError) as error:
+            print(f"Could not request Kodi restart, leaving it queued for recovery: {error}",
+                  file=sys.stderr)
+            return 1
+        state["restart"] = False
+        save(state)
+    shutil.rmtree(STATE)
+    return 0
+
+
+PROFILE_JOURNAL = Path("/storage/.cache/ion-legacy/vacuumtube-override.json")
+RETROARCH_JOURNAL = Path("/storage/.cache/ion-legacy/retroarch-audio-override.json")
+
+
+def write_profile(path, data):
+    text = data if isinstance(data, str) else json.dumps(data, ensure_ascii=False, indent=2)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent,
+                                     prefix=".ion-session-", delete=False) as out:
+        temporary = Path(out.name)
+        try:
+            if path.exists():
+                os.fchmod(out.fileno(), path.stat().st_mode & 0o777)
+            out.write(text)
+            out.flush()
+            os.fsync(out.fileno())
+            temporary.replace(path)
+        finally:
+            temporary.unlink(missing_ok=True)
+    sync_directory(path.parent)
+
+
+def sync_directory(path):
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def vacuumtube_profile(home):
+    home = Path(home)
+    if not home.is_absolute() or home.resolve() != home:
+        raise RuntimeError("The VacuumTube home is redirected")
+    profile = home / ".var/app/rocks.shy.VacuumTube/config/VacuumTube/config.json"
+    if profile.resolve() != profile:
+        raise RuntimeError("The VacuumTube profile path is redirected; select its codec policy in the app")
+    return profile
+
+
+def read_profile(profile):
+    values = json.loads(profile.read_text(encoding="utf-8")) if profile.is_file() else {}
+    if not isinstance(values, dict):
+        raise ValueError("Unexpected VacuumTube configuration format")
+    return values
+
+
+def restore_vacuumtube():
+    if not PROFILE_JOURNAL.is_file():
+        return
+    original = json.loads(PROFILE_JOURNAL.read_text(encoding="utf-8"))
+    profile = vacuumtube_profile(original["home"])
+    if profile.exists():
+        values = read_profile(profile)
+        if values == original.get("applied"):
+            if original["existed"]:
+                write_profile(profile, original["text"])
+            else:
+                profile.unlink()
+                sync_directory(profile.parent)
+        else:
+            changed = False
+            for key, value in original["overlay"].items():
+                if key not in values or values[key] != value:
+                    continue  # Preserve an explicit change made by the application or its user.
+                if key in original["previous"]:
+                    values[key] = original["previous"][key]
+                else:
+                    del values[key]
+                changed = True
+            if changed:
+                if values or original["existed"]:
+                    write_profile(profile, values)
+                else:
+                    profile.unlink()
+                    sync_directory(profile.parent)
+    PROFILE_JOURNAL.unlink()
+    sync_directory(PROFILE_JOURNAL.parent)
+
+
+def seed_vacuumtube():
+    # Seed only a new profile; never replace the user's preferences or legacy state.
+    profile = vacuumtube_profile(os.environ.get("HOME") or "/storage")
+    if profile.exists() or (profile.parent / "state.json").exists():
+        return
+    write_profile(profile, dict(fullscreen=True, low_memory_mode=True,
+                                hardware_decoding=True, unlock_resolution=True,
+                                remove_super_resolution=True, wayland_hdr=False, h264ify=False))
+
+
+def configure_vacuumtube():
+    wanted = os.environ.get("ION_EXTERNAL_H264")
+    if wanted not in {"on", "off"}:
+        return
+    home = os.environ.get("HOME") or "/storage"
+    profile = vacuumtube_profile(home)
+    values = read_profile(profile)
+    policy = {"h264ify": wanted == "on"}
+    if wanted == "on":
+        policy.update({f"h264ify_disable_{codec}": True for codec in ("webm", "vp8", "vp9", "av1")})
+    overlay = {key: value for key, value in policy.items() if values.get(key) != value}
+    if not overlay:
+        return
+    existed = profile.is_file()
+    applied = {**values, **overlay}
+    write_profile(PROFILE_JOURNAL, dict(home=home, existed=existed, overlay=overlay,
+                  text=profile.read_bytes().decode("utf-8") if existed else None, applied=applied,
+                  previous={key: values[key] for key in overlay if key in values}))
+    write_profile(profile, applied)
+    print(f"Session VacuumTube H.264 preference {wanted}", flush=True)
+
+
+def retroarch_profile(home):
+    home = Path(home)
+    if not home.is_absolute() or home.resolve() != home:
+        raise RuntimeError("The RetroArch home is redirected")
+    profile = home / ".var/app/org.libretro.RetroArch/config/retroarch/retroarch.cfg"
+    if profile.resolve() != profile:
+        raise RuntimeError("The RetroArch profile path is redirected")
+    return profile
+
+
+AUDIO_DEVICE = re.compile(r'^[ \t]*audio_device[ \t]*=[^\r\n]*(?:\r?\n|$)', re.M)
+GENERATED_SINK = re.compile(r'ion_external_[0-9a-f]{32}')
+
+
+def audio_device_value(line):
+    return line.split("=", 1)[1].strip().strip('"')
+
+
+def seed_retroarch():
+    # A fresh profile gets the tested ION audio and menu defaults.
+    # Do not reset a user's existing configuration.
+    profile = retroarch_profile(os.environ.get("HOME") or "/storage")
+    if profile.exists():
+        return
+    write_profile(profile, (
+        # Keep the bundled Flatpak Ozone graphics, fonts and menu sounds available.
+        'assets_directory = "/app/share/libretro/assets/"\n'
+        'audio_enable = "true"\n'
+        'audio_driver = "pulse"\n'
+        'audio_out_rate = "48000"\n'
+        'audio_latency = "64"\n'
+        'audio_resampler = "sinc"\n'
+        'audio_resampler_quality = "3"\n'
+        'audio_mute_enable = "false"\n'
+        'audio_mixer_mute_enable = "false"\n'
+        'audio_enable_menu = "true"\n'
+        'audio_enable_menu_ok = "true"\n'
+        'audio_enable_menu_cancel = "true"\n'
+        'audio_enable_menu_scroll = "true"\n'
+    ))
+
+
+def configure_retroarch(sink):
+    if not sink:
+        return
+    if not GENERATED_SINK.fullmatch(sink):
+        raise ValueError("Invalid managed RetroArch audio sink")
+    home = os.environ.get("HOME") or "/storage"
+    profile = retroarch_profile(home)
+    original = profile.read_text(encoding="utf-8") if profile.is_file() else ""
+    old = AUDIO_DEVICE.findall(original)
+    # Never restore an obsolete transient sink from an earlier session.
+    previous = [line for line in old if not GENERATED_SINK.fullmatch(audio_device_value(line))]
+    write_profile(RETROARCH_JOURNAL, dict(home=home, sink=sink, previous=previous,
+                                        existed=profile.exists()))
+    updated = AUDIO_DEVICE.sub("", original)
+    if updated and not updated.endswith("\n"):
+        updated += "\n"
+    write_profile(profile, updated + f'audio_device = "{sink}"\n')
+
+
+def restore_retroarch():
+    if not RETROARCH_JOURNAL.is_file():
+        return
+    journal = json.loads(RETROARCH_JOURNAL.read_text(encoding="utf-8"))
+    profile = retroarch_profile(journal["home"])
+    if profile.is_file():
+        original = profile.read_text(encoding="utf-8")
+        current = AUDIO_DEVICE.findall(original)
+        # Preserve a device choice made by the user during the session.
+        if current and all(audio_device_value(line) == journal["sink"] for line in current):
+            previous = "".join(journal["previous"])
+            if previous and not previous.endswith("\n"):
+                previous += "\n"
+            updated = AUDIO_DEVICE.sub("", original) + previous
+            if updated or journal["existed"]:
+                write_profile(profile, updated)
+            else:
+                profile.unlink()
+                sync_directory(profile.parent)
+    RETROARCH_JOURNAL.unlink()
+    sync_directory(RETROARCH_JOURNAL.parent)
+
+
+def preflight_browser():
+    flatpak = os.environ.get("ION_EXTERNAL_FLATPAK")
+    app = os.environ.get("ION_EXTERNAL_APP")
+    if not (flatpak and app):
+        return
+    if not Path(flatpak).is_file() or app not in {
+            "com.google.Chrome", "org.mozilla.firefox", "rocks.shy.VacuumTube", "org.libretro.RetroArch"}:
+        raise ValueError("Invalid ION Flatpak launcher")
+    scope = os.environ.get("ION_EXTERNAL_FLATPAK_SCOPE", "--system")
+    if scope not in {"--user", "--system"}:
+        raise ValueError("Invalid Flatpak installation scope")
+    runtime = command(flatpak, "info", scope, "--show-runtime", app).stdout.strip()
+    print(f"{app}: installed runtime {runtime}", flush=True)
+    if os.environ.get("ION_EXTERNAL_GPU") == "1":
+        extension = "org.freedesktop.Platform.GL.nvidia-340-108//1.4"
+        command(flatpak, "info", extension)
+    if app == "org.mozilla.firefox":
+        locale_name = "org.mozilla.firefox.Locale/x86_64/stable"
+        locale = command(flatpak, "info", scope, "--show-ref", locale_name, check=False)
+        if locale.returncode:
+            print(f"Firefox Locale ref is absent from the {scope} Flatpak installation", flush=True)
+
+
+def start(argv):
+    if not argv:
+        raise ValueError("Missing external command")
+    if STATE.exists() and cleanup():
+        raise RuntimeError("The previous external session could not be restored")
+    if not os.environ.get("DISPLAY"):
+        raise RuntimeError("No accessible ION X11 display")
+    restore_vacuumtube()
+    restore_retroarch()
+    preflight_browser()
+    os.environ["ION_EXTERNAL_STATE_DIR"] = str(STATE)
+    modes = display_modes()
+    resolution = os.environ.get("KODI_DISPLAY_CONFIG", "")
+    if resolution == "default":
+        resolution = ""
+    refresh = os.environ.get("ION_EXTERNAL_REFRESH", "")
+    mode = next((item for item in modes if item["active"] and item["output"].startswith("HDMI")), None)
+    if (resolution or refresh) and not mode:
+        raise RuntimeError("No active HDMI output for the selected mode")
+
+    device = os.environ.get("ION_EXTERNAL_ALSA", "")
+    rate = os.environ.get("ION_EXTERNAL_RATE", "48000")
+    channels = os.environ.get("ION_EXTERNAL_CHANNELS", "2")
+    if device and (not re.fullmatch(r"[a-zA-Z0-9_=:.,-]+", device)
+                   or rate not in {"44100", "48000"} or channels not in {"2", "6", "8"}):
+        raise ValueError("Unsupported external ALSA profile")
+    private_chrome = os.environ.get("ION_EXTERNAL_APP") == "com.google.Chrome"
+    if private_chrome:
+        if not argv or Path(argv[0]).name != "start-plain-session":
+            raise ValueError("Unexpected external Chrome launcher")
+        check_private_chrome_args(argv[1:])
+        if os.environ.get("KODI_FLATPAK_PULSEAUDIO") == "yes" and not device:
+            raise ValueError("Enable external audio release and select an ALSA output for Chrome")
+        private_chrome_home()
+    shared_device = device if not private_chrome else ""
+    if shared_device and os.environ.get("ION_EXTERNAL_APP"):
+        os.environ["PULSE_SERVER"] = browser_pulse_server()
+
+    default_sink = command("pactl", "get-default-sink", check=False).stdout.strip() if shared_device else ""
+    inputs = []
+    if shared_device:
+        command("pactl", "list", "short", "modules")
+        sink_names = {sink["index"]: sink["name"] for sink in pulse_list("sinks")}
+        inputs = [(item["index"], item["client"], sink_names[item["sink"]])
+                  for item in pulse_list("sink-inputs") if item["sink"] in sink_names]
+    keep_kodi = os.environ.get("ION_EXTERNAL_KEEP_KODI") == "1"
+    if keep_kodi and (private_chrome or device or resolution or refresh):
+        raise ValueError("Kodi can stay open only when the external session shares audio and display")
+    state = dict(mode=None if keep_kodi else mode,
+                 sink=f"ion_external_{uuid.uuid4().hex}" if shared_device else None,
+                 default_sink=default_sink, inputs=inputs, restart=not keep_kodi and kodi_running())
+    if private_chrome:
+        state["private_chrome"] = True
+    STATE.mkdir(mode=0o700)
+    save(state)
+
+    if state["restart"]:
+        stopped_at = time.monotonic()
+        # Wait until Kodi's cgroup has stopped before opening the same PCM.
+        command("systemctl", "stop", KODI, timeout=40)
+        if kodi_running() or command("pidof", "kodi.bin", check=False).returncode == 0:
+            raise RuntimeError("Kodi is still running")
+        print(f"Kodi stopped in {time.monotonic() - stopped_at:.2f} seconds", flush=True)
+    if shared_device:
+        route_audio(state, shared_device, rate, channels)
+        os.environ["ION_EXTERNAL_PULSE_SINK"] = state["sink"]
+    if state["mode"] and (resolution or refresh):
+        change_mode(mode, resolution, refresh)
+    if os.environ.get("ION_EXTERNAL_APP") == "rocks.shy.VacuumTube":
+        seed_vacuumtube()
+        configure_vacuumtube()
+    elif os.environ.get("ION_EXTERNAL_APP") == "org.libretro.RetroArch":
+        seed_retroarch()
+        configure_retroarch(state["sink"])
+    if os.environ.get("ION_EXTERNAL_APP") == "com.google.Chrome":
+        argv = chrome_window_args(argv)
+    status = private_chrome_launch(argv) if private_chrome else subprocess.call(argv)
+    print(f"External application exited with status {status}", flush=True)
+    return status
+
+
+def recover_later():
+    status = command("systemctl", "is-system-running", check=False).stdout.strip()
+    if status in {"stopping", "offline"}:
+        return
+    args = ["systemd-run", "--unit=ion-external-recovery", "--collect",
+            "--on-active=2s", "--on-unit-inactive=20s", "--timer-property=AccuracySec=1s"]
+    for key in ("DISPLAY", "XAUTHORITY", "PULSE_SERVER", "PULSE_RUNTIME_PATH", "HOME",
+                "XDG_DATA_HOME", "XDG_CONFIG_HOME", "FLATPAK_USER_DIR"):
+        if key in os.environ:
+            args.append(f"-E{key}={os.environ[key]}")
+    command(*args, "/usr/bin/python3", str(Path(__file__)), "recover")
+
+
+def recover():
+    for _ in range(10):
+        with STATE.with_suffix(".lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            if not cleanup():
+                command("systemctl", "--no-block", "stop", "ion-external-recovery.timer", check=False)
+                return 0
+        time.sleep(2)
+    return 1
+
+
+def main():
+    os.umask(0o077)
+    try:
+        if sys.argv[1:2] == ["private-chrome"]:
+            return private_chrome_worker(sys.argv[2:])
+        if sys.argv[1:] == ["recover"]:
+            return recover()
+        if sys.argv[1:] == ["profile-restore"]:
+            restore_vacuumtube()
+            restore_retroarch()
+            return 0
+        with STATE.with_suffix(".lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            if sys.argv[1:] == ["cleanup"]:
+                status = cleanup()
+                if status:
+                    recover_later()
+                return status
+            if sys.argv[1:2] == ["run"]:
+                return start(sys.argv[2:])
+        raise ValueError("Expected run, cleanup or recover")
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
+        print(f"ION external session: {error}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

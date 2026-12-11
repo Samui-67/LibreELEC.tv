@@ -216,6 +216,19 @@ if [ -n "${DEVICE}" ] && [ -d "${PROJECT_DIR}/${PROJECT}/devices/${DEVICE}/files
   done
 fi
 
+# Provide a dedicated, locked account for the ION Chrome session.
+if [ "${DEVICE}" = "ION-legacy" ]; then
+  awk -F: '$1 == "ion-chrome" || $3 == 61000 { bad=1 } END { exit bad }' "${INSTALL}/etc/passwd" ||
+    die "ION Chrome user name or UID already in use"
+  awk -F: '$1 == "ion-chrome" || $3 == 61000 { bad=1 } END { exit bad }' "${INSTALL}/etc/group" ||
+    die "ION Chrome group name or GID already in use"
+
+  add_group ion-chrome 61000
+  add_user ion-chrome x 61000 61000 "ION Chrome service" "/storage/.ion-chrome" "/bin/false"
+
+  chmod 0755 "${INSTALL}/usr/lib/ion-legacy" "${INSTALL}/usr/lib/ion-legacy/external-session"
+fi
+
 # Replace placeholders with values in install script to eMMC
 if [ -f ${INSTALL}/usr/bin/install2emmc ]; then
   sed -e "s%@SYSTEM_SIZE@%${SYSTEM_SIZE}%g" \

@@ -21,7 +21,9 @@ PKG_ADDON_REQUIRES="tools.flatpak:0.0.0"
 
 PKG_IS_FLATPAK_ADDON="yes"
 PKG_FLATPAK_APPID="rocks.shy.VacuumTube"
-PKG_FLATPAK_START_ARGS="'--no-sandbox'"
+if [ "${DEVICE}" != "ION-legacy" ]; then
+  PKG_FLATPAK_START_ARGS="'--no-sandbox'"
+fi
 PKG_FLATPAK_AUDIO_SETTINGS="yes"
 
 addon() {
