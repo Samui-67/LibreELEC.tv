@@ -1,0 +1,9 @@
+--- a/libretro-common/formats/flac/rflac.c
++++ b/libretro-common/formats/flac/rflac.c
+@@ -1299,3 +1299,5 @@
+-#if defined(RFLAC_HAS_LZCNT_INTRINSIC)
++/* ION Bonnell has no LZCNT. Retain the software CLZ fallback. */
++/* Keep the remaining SIMD optimizations unchanged. */
++#if 0
+ #define RFLAC_IMPLEMENT_CLZ_LZCNT
+ #endif

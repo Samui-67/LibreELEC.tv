@@ -27,4 +27,13 @@ addon() {
     cp -p $(get_install_dir libwebsockets)/usr/lib/libwebsockets.so.23 ${ADDON_BUILD}/${PKG_ADDON_ID}/lib.private
     cp -p $(get_install_dir libwebsockets)/usr/lib/libwebsockets-evlib_uv.so ${ADDON_BUILD}/${PKG_ADDON_ID}/lib.private
     cp -p $(get_install_dir libuv)/usr/lib/libuv.so.1 ${ADDON_BUILD}/${PKG_ADDON_ID}/lib.private
+
+  if [ "${DEVICE}" = "ION-legacy" ]; then
+    # The private libraries must also be resolvable by the ELF loader without
+    # relying on ttyd.start or on RUNPATH inheritance for indirect dependencies.
+    patchelf --set-rpath '${ORIGIN}/../lib.private' ${ADDON_BUILD}/${PKG_ADDON_ID}/bin/ttyd
+    for library in ${ADDON_BUILD}/${PKG_ADDON_ID}/lib.private/*.so*; do
+      patchelf --set-rpath '${ORIGIN}' "${library}"
+    done
+  fi
 }

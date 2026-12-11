@@ -1,0 +1,13 @@
+--- a/Make.rules
++++ b/Make.rules
+@@ -26,8 +26,10 @@
+ .PHONY: clean install
+ 
+ ifneq ($(enable_static),no)
++ifneq ($(ION_DYNAMIC_LIBC),yes)
+ LDFLAGS += -static
+ endif
++endif
+ 
+ prefix ?= /usr
+ 
