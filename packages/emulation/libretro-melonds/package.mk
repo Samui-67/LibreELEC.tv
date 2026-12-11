@@ -21,16 +21,21 @@ if build_with_debug; then
   PKG_MAKE_OPTS_TARGET+=" DEBUG=1"
 fi
 
-if [ "${OPENGL_SUPPORT}" = "yes" ]; then
+if [ "${DEVICE}" != "ION-legacy" ] && [ "${OPENGL_SUPPORT}" = "yes" ]; then
   PKG_DEPENDS_TARGET+=" ${OPENGL}"
 fi
 
 pre_make_target() {
+  if [ "${DEVICE}" = "ION-legacy" ]; then
+    # Keep x86-64 baseline ISA, tune code generation for the original Atom.
+    export CFLAGS="${CFLAGS} -mtune=bonnell"
+    export CXXFLAGS="${CXXFLAGS} -mtune=bonnell"
+  fi
   export LDFLAGS="${LDFLAGS} -Wl,-z,noexecstack"
 }
 
 make_target() {
-  if [ "${OPENGL_SUPPORT}" = "yes" ]; then
+  if [ "${DEVICE}" != "ION-legacy" ] && [ "${OPENGL_SUPPORT}" = "yes" ]; then
     make ${PKG_MAKE_OPTS_TARGET} HAVE_OPENGL=1 LIBS="-lm -lpthread -lrt -lOpenGL"
   else
     make ${PKG_MAKE_OPTS_TARGET} DISABLE_OPENGL=1

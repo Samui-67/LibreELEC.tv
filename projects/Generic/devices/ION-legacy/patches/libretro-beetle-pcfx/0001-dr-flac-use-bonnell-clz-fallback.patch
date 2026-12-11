@@ -1,0 +1,9 @@
+--- a/deps/libchdr/include/dr_libs/dr_flac.h
++++ b/deps/libchdr/include/dr_libs/dr_flac.h
+@@ -2405,3 +2405,5 @@
+-#if defined(DRFLAC_HAS_LZCNT_INTRINSIC)
++/* ION Bonnell has no LZCNT. Keep the existing software CLZ fallback. */
++/* This device-only patch does not change SSE or other SIMD dispatch. */
++#if 0
+ #define DRFLAC_IMPLEMENT_CLZ_LZCNT
+ #endif

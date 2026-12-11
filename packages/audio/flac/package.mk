@@ -25,6 +25,12 @@ PKG_CONFIGURE_OPTS_TARGET="--enable-static \
                            --with-ogg=${SYSROOT_PREFIX}/usr \
                            --with-gnu-ld"
 
+# Bonnell cannot execute AVX or AVX2. Keep the upstream SSE/CPU dispatch
+# and lossless FLAC codec, but omit the unsupported AVX implementations.
+if [ "${DEVICE}" = "ION-legacy" ]; then
+  PKG_CONFIGURE_OPTS_TARGET+=" --disable-avx"
+fi
+
 post_makeinstall_target() {
   rm -rf ${INSTALL}/usr/bin
 }

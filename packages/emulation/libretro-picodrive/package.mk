@@ -29,6 +29,11 @@ makeinstall_host() {
 }
 
 pre_make_target() {
+  if [ "${DEVICE}" = "ION-legacy" ]; then
+    # Keep baseline x86-64 ISA and avoid optional instructions on Bonnell.
+    export CFLAGS="${CFLAGS} -mtune=bonnell -DDYNAMIC_BMI2=0"
+    export CXXFLAGS="${CXXFLAGS} -mtune=bonnell -DDYNAMIC_BMI2=0"
+  fi
   MAKEFLAGS+=" GIT_REVISION=-${PKG_VERSION:0:7}"
   CFLAGS+=" -I./"
 }
