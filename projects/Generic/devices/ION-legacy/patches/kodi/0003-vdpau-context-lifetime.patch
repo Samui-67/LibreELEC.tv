@@ -1,0 +1,328 @@
+--- a/xbmc/cores/VideoPlayer/DVDCodecs/Video/DVDVideoCodecFFmpeg.cpp
++++ b/xbmc/cores/VideoPlayer/DVDCodecs/Video/DVDVideoCodecFFmpeg.cpp
+@@ -296,6 +296,17 @@
+ 
+   ctx->m_processInfo.SetVideoDimensions(avctx->coded_width, avctx->coded_height);
+ 
++  // FFmpeg has already uninitialized the previous acceleration context.
++  // Detach its borrowed pointer before releasing the owning hardware decoder.
++  if (ctx->HasHardware())
++  {
++    avctx->hwaccel_context = nullptr;
++    ctx->SetHardware(nullptr);
++    avctx->get_buffer2 = avcodec_default_get_buffer2;
++    avctx->slice_flags = 0;
++    av_buffer_unref(&avctx->hw_frames_ctx);
++  }
++
+   // if frame threading is enabled hw accel is not allowed
+   // 2nd condition:
+   // fix an ffmpeg issue here, it calls us with an invalid profile
+@@ -311,25 +322,6 @@
+     ctx->m_processInfo.SetVideoPixelFormat(pixFmtName ? pixFmtName : "");
+     ctx->m_processInfo.SetSwDeinterlacingMethods();
+     return defaultFmt;
+-  }
+-
+-  // FFmpeg asks again on every SPS change, even if the decoder could carry on
+-  if (ctx->HasHardware())
+-  {
+-    for (const AVPixelFormat* cur = fmt; *cur != AV_PIX_FMT_NONE; cur++)
+-    {
+-      if (ctx->m_pHardware->Reuse(avctx, *cur))
+-        return *cur;
+-    }
+-  }
+-
+-  // hardware decoder de-selected, restore standard ffmpeg
+-  if (ctx->HasHardware())
+-  {
+-    ctx->SetHardware(nullptr);
+-    avctx->get_buffer2 = avcodec_default_get_buffer2;
+-    avctx->slice_flags = 0;
+-    av_buffer_unref(&avctx->hw_frames_ctx);
+   }
+ 
+   const AVPixelFormat * cur = fmt;
+--- a/xbmc/cores/VideoPlayer/DVDCodecs/Video/VDPAU.cpp
++++ b/xbmc/cores/VideoPlayer/DVDCodecs/Video/VDPAU.cpp
+@@ -561,11 +561,8 @@
+   m_presentPicture = 0;
+ 
+   {
+-    VdpDecoderProfile profile = 0;
+-
+-    // convert FFMPEG codec ID to VDPAU profile.
+-    ReadFormatOf(avctx->codec_id, profile, m_vdpauConfig.vdpChromaType);
+-    if(profile)
++    const auto profile = ReadFormatOf(avctx->codec_id);
++    if (profile)
+     {
+       VdpStatus vdp_st;
+       VdpBool is_supported = false;
+@@ -573,13 +570,19 @@
+ 
+       // query device capabilities to ensure that VDPAU can handle the requested codec
+       vdp_st = m_vdpauConfig.context->GetProcs().vdp_decoder_query_caps(m_vdpauConfig.context->GetDevice(),
+-               profile, &is_supported, &max_level, &max_macroblocks, &max_width, &max_height);
++               *profile, &is_supported, &max_level, &max_macroblocks, &max_width, &max_height);
+ 
+       // test to make sure there is a possibility the codec will work
+       if (CheckStatus(vdp_st, __LINE__))
+       {
+         CLog::Log(LOGERROR, "VDPAU::Open: error {}({}) checking for decoder support",
+                   m_vdpauConfig.context->GetProcs().vdp_get_error_string(vdp_st), vdp_st);
++        return false;
++      }
++
++      if (is_supported != VDP_TRUE)
++      {
++        CLog::Log(LOGINFO, "VDPAU::Open: decoder profile {} is unsupported", *profile);
+         return false;
+       }
+ 
+@@ -597,7 +600,7 @@
+                   avctx->width);
+ 
+       // attempt to create a decoder with this width/height, some sizes are not supported by hw
+-      vdp_st = m_vdpauConfig.context->GetProcs().vdp_decoder_create(m_vdpauConfig.context->GetDevice(), profile, avctx->coded_width, avctx->coded_height, 5, &m_vdpauConfig.vdpDecoder);
++      vdp_st = m_vdpauConfig.context->GetProcs().vdp_decoder_create(m_vdpauConfig.context->GetDevice(), *profile, avctx->coded_width, avctx->coded_height, 5, &m_vdpauConfig.vdpDecoder);
+ 
+       if (CheckStatus(vdp_st, __LINE__))
+       {
+@@ -606,15 +609,28 @@
+         return false;
+       }
+ 
+-      m_vdpauConfig.context->GetProcs().vdp_decoder_destroy(m_vdpauConfig.vdpDecoder);
+-      CheckStatus(vdp_st, __LINE__);
+-
+-      // finally setup ffmpeg
+-      memset(&m_hwContext, 0, sizeof(AVVDPAUContext));
+-      m_hwContext.render2 = CDecoder::Render;
++      vdp_st = m_vdpauConfig.context->GetProcs().vdp_decoder_destroy(m_vdpauConfig.vdpDecoder);
++      if (CheckStatus(vdp_st, __LINE__))
++        return false;
++      m_vdpauConfig.vdpDecoder = VDP_INVALID_HANDLE;
++      m_vdpauConfig.vdpChromaType = VDP_CHROMA_TYPE_420;
++
++      // FFmpeg allocates the public context together with its private state.
++      if (avctx->hwaccel_context ||
++          av_vdpau_bind_context(avctx, m_vdpauConfig.context->GetDevice(),
++                               m_vdpauConfig.context->GetProcs().vdp_get_proc_address, 0) < 0)
++      {
++        CLog::Log(LOGERROR, "VDPAU::Open: could not bind the FFmpeg hardware context");
++        return false;
++      }
++      m_hwContext.reset(static_cast<AVVDPAUContext*>(avctx->hwaccel_context));
++
++      // Kodi creates the decoder lazily in Render(). Use the legacy caller-owned
++      // decoder path so FFmpeg forwards bitstreams to that callback.
++      m_hwContext->decoder = 0;
++      m_hwContext->render2 = CDecoder::Render;
+       avctx->get_buffer2 = CDecoder::FFGetBuffer;
+-      avctx->slice_flags = SLICE_FLAG_CODED_ORDER|SLICE_FLAG_ALLOW_FIELD;
+-      avctx->hwaccel_context = &m_hwContext;
++      avctx->slice_flags = SLICE_FLAG_CODED_ORDER | SLICE_FLAG_ALLOW_FIELD;
+ 
+       CServiceBroker::GetWinSystem()->Register(this);
+       return true;
+@@ -840,61 +856,44 @@
+   m_videoSurfaces.Reset();
+ }
+ 
+-void CDecoder::ReadFormatOf( AVCodecID codec
+-                           , VdpDecoderProfile &vdp_decoder_profile
+-                           , VdpChromaType     &vdp_chroma_type)
++std::optional<VdpDecoderProfile> CDecoder::ReadFormatOf(AVCodecID codec)
+ {
+   switch (codec)
+   {
+     case AV_CODEC_ID_MPEG1VIDEO:
+-      vdp_decoder_profile = VDP_DECODER_PROFILE_MPEG1;
+-      vdp_chroma_type     = VDP_CHROMA_TYPE_420;
+-      break;
++      return VDP_DECODER_PROFILE_MPEG1;
+     case AV_CODEC_ID_MPEG2VIDEO:
+-      vdp_decoder_profile = VDP_DECODER_PROFILE_MPEG2_MAIN;
+-      vdp_chroma_type     = VDP_CHROMA_TYPE_420;
+-      break;
++      return VDP_DECODER_PROFILE_MPEG2_MAIN;
+     case AV_CODEC_ID_H264:
+-      vdp_decoder_profile = VDP_DECODER_PROFILE_H264_HIGH;
+-      vdp_chroma_type     = VDP_CHROMA_TYPE_420;
+-      break;
++      return VDP_DECODER_PROFILE_H264_HIGH;
+ #ifdef VDP_DECODER_PROFILE_HEVC_MAIN
+     case AV_CODEC_ID_HEVC:
+-      vdp_decoder_profile = VDP_DECODER_PROFILE_HEVC_MAIN;
+-      vdp_chroma_type     = VDP_CHROMA_TYPE_420;
+-      break;
++      return VDP_DECODER_PROFILE_HEVC_MAIN;
+ #endif
+ #ifdef VDP_DECODER_PROFILE_VP9_PROFILE_0
+     case AV_CODEC_ID_VP9:
+-    vdp_decoder_profile = VDP_DECODER_PROFILE_VP9_PROFILE_0;
+-    vdp_chroma_type = VDP_CHROMA_TYPE_420;
+-    break;
++      return VDP_DECODER_PROFILE_VP9_PROFILE_0;
+ #endif
+     case AV_CODEC_ID_WMV3:
+-      vdp_decoder_profile = VDP_DECODER_PROFILE_VC1_MAIN;
+-      vdp_chroma_type     = VDP_CHROMA_TYPE_420;
+-      break;
++      return VDP_DECODER_PROFILE_VC1_MAIN;
+     case AV_CODEC_ID_VC1:
+-      vdp_decoder_profile = VDP_DECODER_PROFILE_VC1_ADVANCED;
+-      vdp_chroma_type     = VDP_CHROMA_TYPE_420;
+-      break;
++      return VDP_DECODER_PROFILE_VC1_ADVANCED;
+     case AV_CODEC_ID_MPEG4:
+-      vdp_decoder_profile = VDP_DECODER_PROFILE_MPEG4_PART2_ASP;
+-      vdp_chroma_type     = VDP_CHROMA_TYPE_420;
+-      break;
++      return VDP_DECODER_PROFILE_MPEG4_PART2_ASP;
+     default:
+-      vdp_decoder_profile = 0;
+-      vdp_chroma_type     = 0;
+-      break;
++      return std::nullopt;
+   }
+ }
+ 
+ bool CDecoder::ConfigVDPAU(AVCodecContext* avctx, int ref_frames)
+ {
++  const auto profile = ReadFormatOf(avctx->codec_id);
++  if (!profile)
++    return false;
++
+   FiniVDPAUOutput();
+ 
+   VdpStatus vdp_st;
+-  VdpDecoderProfile vdp_decoder_profile;
+ 
+   m_vdpauConfig.vidWidth = avctx->width;
+   m_vdpauConfig.vidHeight = avctx->height;
+@@ -908,8 +907,6 @@
+   CLog::Log(LOGINFO, " (VDPAU) screenHeight:{} vidHeight:{} surfaceHeight:{}",
+             m_vdpauConfig.outHeight, m_vdpauConfig.vidHeight, m_vdpauConfig.surfaceHeight);
+ 
+-  ReadFormatOf(avctx->codec_id, vdp_decoder_profile, m_vdpauConfig.vdpChromaType);
+-
+   if (avctx->codec_id == AV_CODEC_ID_H264)
+   {
+     m_vdpauConfig.maxReferences = ref_frames;
+@@ -933,7 +930,7 @@
+     m_vdpauConfig.maxReferences = 2;
+ 
+   vdp_st = m_vdpauConfig.context->GetProcs().vdp_decoder_create(m_vdpauConfig.context->GetDevice(),
+-                              vdp_decoder_profile,
++                              *profile,
+                               m_vdpauConfig.surfaceWidth,
+                               m_vdpauConfig.surfaceHeight,
+                               m_vdpauConfig.maxReferences,
+@@ -995,9 +992,6 @@
+   if (surf == VDP_INVALID_HANDLE)
+   {
+     // create a new surface
+-    VdpDecoderProfile profile;
+-    ReadFormatOf(avctx->codec_id, profile, vdp->m_vdpauConfig.vdpChromaType);
+-
+     vdp_st = vdp->m_vdpauConfig.context->GetProcs().vdp_video_surface_create(vdp->m_vdpauConfig.context->GetDevice(),
+                                          vdp->m_vdpauConfig.vdpChromaType,
+                                          avctx->coded_width,
+@@ -1012,16 +1006,20 @@
+     vdp->m_videoSurfaces.AddSurface(surf);
+   }
+ 
+-  pic->data[1] = pic->data[2] = NULL;
+-  pic->data[0] = (uint8_t*)(uintptr_t)surf;
+-  pic->data[3] = (uint8_t*)(uintptr_t)surf;
+-  pic->linesize[0] = pic->linesize[1] =  pic->linesize[2] = 0;
+-  AVBufferRef *buffer = av_buffer_create(pic->data[3], 0, FFReleaseBuffer, vdp, 0);
++  auto* surfaceData = reinterpret_cast<uint8_t*>(static_cast<uintptr_t>(surf));
++  AVBufferRef* buffer = av_buffer_create(surfaceData, 0, FFReleaseBuffer, vdp, 0);
+   if (!buffer)
+   {
++    vdp->m_videoSurfaces.ClearReference(surf);
+     CLog::Log(LOGERROR, "CVDPAU::{} - error creating buffer", __FUNCTION__);
+-    return -1;
+-  }
++    return AVERROR(ENOMEM);
++  }
++  // FFmpeg can retain this buffer across get_format() and decoder replacement.
++  vdp->Acquire();
++
++  pic->data[0] = pic->data[3] = surfaceData;
++  pic->data[1] = pic->data[2] = nullptr;
++  pic->linesize[0] = pic->linesize[1] = pic->linesize[2] = 0;
+   pic->buf[0] = buffer;
+ 
+ #if LIBAVCODEC_VERSION_MAJOR < 60
+@@ -1033,15 +1031,14 @@
+ 
+ void CDecoder::FFReleaseBuffer(void *opaque, uint8_t *data)
+ {
+-  CDecoder *vdp = static_cast<CDecoder*>(opaque);
+-
+-  VdpVideoSurface surf;
+-
+-  std::unique_lock lock(vdp->m_DecoderSection);
+-
+-  surf = (VdpVideoSurface)(uintptr_t)data;
+-
+-  vdp->m_videoSurfaces.ClearReference(surf);
++  auto* vdp = static_cast<CDecoder*>(opaque);
++  const auto surface = static_cast<VdpVideoSurface>(reinterpret_cast<uintptr_t>(data));
++
++  {
++    std::unique_lock lock(vdp->m_DecoderSection);
++    vdp->m_videoSurfaces.ClearReference(surface);
++  }
++  vdp->ReleasePicReference();
+ }
+ 
+ int CDecoder::Render(struct AVCodecContext *s, struct AVFrame *src,
+--- a/xbmc/cores/VideoPlayer/DVDCodecs/Video/VDPAU.h
++++ b/xbmc/cores/VideoPlayer/DVDCodecs/Video/VDPAU.h
+@@ -40,7 +40,9 @@
+ #include <deque>
+ #include <list>
+ #include <map>
++#include <memory>
+ #include <mutex>
++#include <optional>
+ #include <utility>
+ #include <vector>
+ 
+@@ -48,8 +50,9 @@
+ #include <X11/Xutil.h>
+ 
+ extern "C" {
++#include <libavcodec/vdpau.h>
+ #include <libavutil/avutil.h>
+-#include <libavcodec/vdpau.h>
++#include <libavutil/mem.h>
+ }
+ 
+ class CProcessInfo;
+@@ -623,9 +626,7 @@
+   void ReturnRenderPicture(CVdpauRenderPicture *renderPic);
+   long ReleasePicReference();
+ 
+-  static void ReadFormatOf( AVCodecID codec
+-                          , VdpDecoderProfile &decoder_profile
+-                          , VdpChromaType &chroma_type);
++  static std::optional<VdpDecoderProfile> ReadFormatOf(AVCodecID codec);
+ 
+   // OnLostDevice triggers transition from all states to LOST
+   // internal errors trigger transition from OPEN to RESET
+@@ -643,7 +644,7 @@
+   bool m_vdpauConfigured;
+   CVdpauConfig m_vdpauConfig;
+   CVideoSurfaces m_videoSurfaces;
+-  AVVDPAUContext m_hwContext;
++  std::unique_ptr<AVVDPAUContext, decltype(&av_free)> m_hwContext{nullptr, av_free};
+ 
+   COutput m_vdpauOutput;
+   CVdpauBufferStats m_bufferStats;

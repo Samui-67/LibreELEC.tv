@@ -53,6 +53,9 @@ configure_package() {
     PKG_DEPENDS_TARGET+=" libX11 libXext libdrm libXrandr"
     KODI_PLATFORM="-DCORE_PLATFORM_NAME=x11 \
                    -DAPP_RENDER_SYSTEM=gl"
+    if [ "${DEVICE}" = "ION-legacy" ]; then
+      KODI_PLATFORM+=" -DENABLE_EGL=OFF -DENABLE_GLX=ON -DENABLE_OPENGL=ON"
+    fi
   elif [ "${DISPLAYSERVER}" = "wl" ]; then
     PKG_DEPENDS_TARGET+=" wayland waylandpp"
     PKG_PATCH_DIRS+=" wayland"
@@ -227,6 +230,12 @@ configure_package() {
     KODI_VAAPI="-DENABLE_VAAPI=OFF"
   fi
 
+  KODI_VDPAU=""
+  if [ "${VDPAU_SUPPORT}" = "yes" ] && [ "${DISPLAYSERVER}" = "x11" ]; then
+    PKG_DEPENDS_TARGET+=" libvdpau"
+    KODI_VDPAU="-DENABLE_VDPAU=ON"
+  fi
+
   if [ "${TARGET_ARCH}" = "x86_64" ]; then
     KODI_ARCH="-DWITH_CPU=${TARGET_ARCH}"
   else
@@ -284,6 +293,7 @@ configure_package() {
                          ${KODI_ARCH} \
                          ${KODI_NEON} \
                          ${KODI_VAAPI} \
+                         ${KODI_VDPAU} \
                          ${KODI_CEC} \
                          ${KODI_PLATFORM} \
                          ${KODI_SAMBA} \
@@ -351,6 +361,9 @@ post_makeinstall_target() {
 
   mkdir -p ${INSTALL}/usr/lib/kodi
   cp ${PKG_DIR}/scripts/kodi-config ${INSTALL}/usr/lib/kodi
+  if [ "${DEVICE}" = "ION-legacy" ]; then
+    sed -i 's/^KODI_ARGS=""$/KODI_ARGS="--gl-interface=glx"/' "${INSTALL}/usr/lib/kodi/kodi-config"
+  fi
   cp ${PKG_DIR}/scripts/kodi-safe-mode ${INSTALL}/usr/lib/kodi
   cp ${PKG_DIR}/scripts/kodi.sh ${INSTALL}/usr/lib/kodi
 
