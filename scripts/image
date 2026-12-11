@@ -280,6 +280,16 @@ if [ "${DEVICE}" = "ION-legacy" ]; then
     die "ION starter staging failed"
 fi
 
+# Verify both original ION boot images before SYSTEM packaging.
+if [ "${DEVICE}" = "ION-legacy" ]; then
+  (cd "${PROJECT_DIR}/${PROJECT}/devices/${DEVICE}/branding" && sha256sum --strict -c SHA256SUMS) ||
+    die "Invalid ION boot artwork"
+
+  cmp -s "${PROJECT_DIR}/${PROJECT}/devices/${DEVICE}/branding/ION-Legacy.png" \
+    "${INSTALL}/usr/share/kodi/media/splash.png" ||
+    die "ION SYSTEM Kodi splash mismatch"
+fi
+
 # Set mksquashfs options for each compression method
 if [ -z "${SQUASHFS_COMPRESSION_OPTION}" ]; then
   if [ "${SQUASHFS_COMPRESSION:-gzip}" = "gzip" ]; then

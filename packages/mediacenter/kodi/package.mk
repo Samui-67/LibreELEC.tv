@@ -14,6 +14,11 @@ PKG_DEPENDS_HOST="toolchain"
 PKG_LONGDESC="A free and open source cross-platform media player."
 PKG_BUILD_FLAGS="+speed"
 
+if [ "${DEVICE}" = "ION-legacy" ]; then
+  PKG_NEED_UNPACK+=" ${PROJECT_DIR}/${PROJECT}/devices/${DEVICE}/branding"
+  PKG_NEED_UNPACK+=" ${PROJECT_DIR}/${PROJECT}/devices/${DEVICE}/splash"
+fi
+
 if [ "${TARGET_ARCH}" = "arm" ]; then
   PKG_BUILD_FLAGS+=" -gold"
 fi
@@ -358,6 +363,17 @@ pre_configure_target() {
 }
 
 post_makeinstall_target() {
+  if [ "${DEVICE}" = "ION-legacy" ]; then
+    local branding="${PROJECT_DIR}/${PROJECT}/devices/${DEVICE}/branding"
+
+    (cd "${branding}" && sha256sum --strict -c SHA256SUMS) || die "Invalid ION boot artwork"
+
+    rm -f "${INSTALL}/usr/share/kodi/media/splash.png"
+    rm -f "${INSTALL}/usr/share/kodi/media/splash.jpg"
+
+    install -Dm644 "${branding}/ION-Legacy.png" "${INSTALL}/usr/share/kodi/media/splash.png"
+  fi
+
   mkdir -p ${INSTALL}/.noinstall
   mv ${INSTALL}/usr/share/kodi/addons/skin.estuary \
      ${INSTALL}/usr/share/kodi/addons/service.xbmc.versioncheck \
