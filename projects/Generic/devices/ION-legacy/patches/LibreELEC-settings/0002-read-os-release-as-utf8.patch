@@ -1,0 +1,11 @@
+--- a/resources/lib/oe.py
++++ b/resources/lib/oe.py
+@@ -742,7 +742,7 @@
+     os_release_fields = re.compile(r'(?!#)(?P<key>.+)=(?P<quote>[\'\"]?)(?P<value>.+)(?P=quote)$')
+     os_release_unescape = re.compile(r'\\(?P<escaped>[\'\"\\])')
+     try:
+-        with open('/etc/os-release') as f:
++        with open('/etc/os-release', encoding='utf-8') as f:
+             info = {}
+             for line in f:
+                 m = re.match(os_release_fields, line)
