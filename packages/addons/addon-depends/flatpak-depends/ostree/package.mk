@@ -43,6 +43,9 @@ post_makeinstall_target() {
   # ION: remove build-only ELF search paths from target packages.
   if [ "${DEVICE}" = "ION-legacy" ]; then
     local elf dynamic rpath entry before after
+    local gpgme_lib
+    gpgme_lib="$(get_install_dir gpgme)/usr/lib"
+    test -d "${gpgme_lib}" || return 1
     local -a entries
 
     while IFS= read -r -d '' elf; do
@@ -70,7 +73,7 @@ post_makeinstall_target() {
         case "$entry" in
           */build.LibreELEC-ION-legacy.*/toolchain/lib|\
           */build.LibreELEC-ION-legacy.*/toolchain/x86_64-libreelec-linux-gnu/sysroot/usr/lib|\
-          */build.LibreELEC-ION-legacy.*/install_pkg/gpgme-2.2.0/usr/lib)
+          "${gpgme_lib}")
             ;;
           *)
             echo "Unexpected mixed RPATH: $elf: $entry" >&2
