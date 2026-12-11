@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: GPL-2.0-only
+
+. "${PROJECT_DIR}/${PROJECT}/devices/x11/options"
+
+TARGET_CPU="x86-64"
+GRAPHIC_DRIVERS="nvidia-legacy"
+
+ROOT_PASSWORD="x"
+ADDON_URL="file:///usr/share/ion-legacy/addons"
+
+DRIVER_ADDONS_SUPPORT="no"
+ADDITIONAL_DRIVERS=""
+
+UDEVIL="yes"
+SWAP_SUPPORT="yes"
+SWAP_ENABLED_DEFAULT="no"
