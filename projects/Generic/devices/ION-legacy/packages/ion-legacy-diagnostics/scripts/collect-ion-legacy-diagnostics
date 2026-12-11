@@ -1,0 +1,42 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+
+umask 077
+storage=/storage/diagnostics
+boot_report=$storage/boot.txt
+playback_report=$storage/playback.txt
+diagnose=/usr/bin/ion-legacy-diagnose.sh
+boot_id=$(cat /proc/sys/kernel/random/boot_id) || exit 1
+
+mkdir -p "$storage" || exit 1
+scratch=$(mktemp /run/ion-diagnostics.XXXXXX) || exit 1
+pending=
+trap 'rm -f "$scratch" "${pending:-$scratch}"' 0
+trap 'exit 1' HUP INT TERM
+
+boot_line="Boot ID: $boot_id"
+publish() {
+  report=$1
+  cmp -s "$scratch" "$report" && return 0
+  pending=$(mktemp "$storage/.report.XXXXXX") || return 1
+  cp "$scratch" "$pending" || return 1
+  if [ -f "$report" ] && ! grep -Fxq "$boot_line" "$report"; then
+    cp "$report" "${report%.txt}.previous.txt" || return 1
+  fi
+  mv -f "$pending" "$report" || return 1
+  pending=
+}
+
+if [ ! -f "$boot_report" ] || ! grep -Fxq "$boot_line" "$boot_report"; then
+  {
+    printf '%s\n' "$boot_line"
+    "$diagnose"
+  } 2>&1 | head -c 262144 > "$scratch"
+  publish "$boot_report" || exit 1
+fi
+
+{
+  printf '%s\n' "$boot_line"
+  "$diagnose" --playback-only
+} 2>&1 | head -c 65536 > "$scratch"
+publish "$playback_report"

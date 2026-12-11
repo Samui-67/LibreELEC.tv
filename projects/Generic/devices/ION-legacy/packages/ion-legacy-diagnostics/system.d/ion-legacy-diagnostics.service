@@ -1,0 +1,13 @@
+[Unit]
+Description=Collect local ION Legacy diagnostics
+After=xorg.service
+RequiresMountsFor=/storage
+ConditionKernelCommandLine=!installer
+ConditionPathExists=/storage/.config/ion-legacy-diagnostics.enabled
+
+[Service]
+Type=oneshot
+Environment=DISPLAY=:0 HOME=/storage
+ExecStart=/usr/lib/ion-legacy/collect-diagnostics
+TimeoutStartSec=3min
+Nice=10

@@ -1,0 +1,66 @@
+--- a/VDPDeviceImpl.h
++++ b/VDPDeviceImpl.h
+@@ -1,6 +1,7 @@
+ #ifndef H_VDPDeviceImpl
+ #define H_VDPDeviceImpl
+-#include <assert.h>
++#include <cstdio>
++#include <cstdlib>
+ struct VDPDeviceImpl {
+     VDPDeviceImpl(VdpDevice device, VdpGetProcAddress *get_proc_address);
+     VdpDevice device;
+@@ -68,7 +69,15 @@
+     VdpPresentationQueueTargetCreateX11 *PresentationQueueTargetCreateX11;
+ };
+ #define GETADDR(device, function_id, function_pointer) \
+-    assert(get_proc_address(device, function_id, function_pointer) == VDP_STATUS_OK)
++    do { \
++        *function_pointer = nullptr; \
++        VdpStatus status = get_proc_address(device, function_id, function_pointer); \
++        if (status != VDP_STATUS_OK || !*function_pointer) { \
++            std::fprintf(stderr, "Cannot resolve VDPAU function %s: %u\n", \
++                         #function_id, static_cast<unsigned>(status)); \
++            std::exit(EXIT_FAILURE); \
++        } \
++    } while (false)
+ VDPDeviceImpl::VDPDeviceImpl(VdpDevice device, VdpGetProcAddress *get_proc_address):
+     device(device)
+ {
+--- a/vdpauinfo.cpp
++++ b/vdpauinfo.cpp
+@@ -480,6 +480,12 @@
+ 
+ int main(int argc, char **argv)
+ {
++    setvbuf(stdout, nullptr, _IOLBF, 0);
++    if (!XInitThreads())
++    {
++        fprintf(stderr, "Cannot initialize X11 threads\n");
++        return EXIT_FAILURE;
++    }
+     /* Parse options */
+     struct Options o = parse_options(argc, argv);
+ 
+@@ -510,6 +516,12 @@
+         exit(-1);
+     }
+ 
++    if (!get_proc_address)
++    {
++        fprintf(stderr, "VDPAU device returned no function dispatcher\n");
++        XCloseDisplay(display);
++        return EXIT_FAILURE;
++    }
+     VDPDeviceImpl *impl = new VDPDeviceImpl(device, get_proc_address);
+ 
+     queryBaseInfo(impl);
+@@ -518,6 +530,9 @@
+     queryOutputSurface(impl);
+     queryBitmapSurface(impl);
+     queryVideoMixer(impl);
++    impl->DeviceDestroy(device);
++    delete impl;
++    XCloseDisplay(display);
+ 
+     printf("\n");
+ }
