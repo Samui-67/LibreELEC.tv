@@ -11,6 +11,9 @@ PKG_NEED_UNPACK="${LINUX_DEPENDS} $(get_pkg_directory initramfs) $(get_pkg_varia
 PKG_LONGDESC="This package contains a precompiled kernel image and the modules."
 PKG_IS_KERNEL_PKG="yes"
 PKG_STAMP="${KERNEL_TARGET} ${KERNEL_MAKE_EXTRACMD}"
+if [ "${DEVICE}" = "ION-legacy" ]; then
+  PKG_STAMP+=" swap=${SWAP_SUPPORT}"
+fi
 
 PKG_PATCH_DIRS="${LINUX}"
 
@@ -42,6 +45,13 @@ case "${LINUX}" in
     PKG_URL="https://git.kernel.org/torvalds/t/linux-${PKG_VERSION}.tar.gz"
     PKG_PATCH_DIRS="default"
     case ${DEVICE} in
+      ION-legacy)
+        PKG_VERSION="6.6.71"
+        PKG_SHA256="219715ba2dcfa6539fba09ad3f9212772f3507189eb60d77f8e89b06c32e724e"
+        PKG_URL="https://www.kernel.org/pub/linux/kernel/v6.x/linux-${PKG_VERSION}.tar.xz"
+        PKG_PATCH_DIRS=""
+        PKG_BUILD_PERF="no"
+        ;;
       RK3288|RK3328|RK3399)
         PKG_PATCH_DIRS+=" rockchip-old"
         ;;
@@ -65,7 +75,10 @@ fi
 
 if [ "${TARGET_ARCH}" = "x86_64" ]; then
   PKG_DEPENDS_TARGET+=" elfutils:host pciutils"
-  PKG_DEPENDS_UNPACK+=" intel-ucode kernel-firmware"
+  PKG_DEPENDS_UNPACK+=" intel-ucode"
+  if [ "${DEVICE}" != "ION-legacy" ]; then
+    PKG_DEPENDS_UNPACK+=" kernel-firmware"
+  fi
 elif [ "${TARGET_ARCH}" = "arm" -a "${DEVICE}" = "iMX6" ]; then
   PKG_DEPENDS_UNPACK+=" firmware-imx"
 fi
@@ -172,7 +185,14 @@ pre_make_target() {
     ${PKG_BUILD}/scripts/config --enable CONFIG_MMC # SD
   fi
 
-  if [ "${TARGET_ARCH}" = "x86_64" ]; then
+  if [ "${DEVICE}" = "ION-legacy" ]; then
+    mkdir -p "${PKG_BUILD}/external-firmware"
+    cp -a "$(get_build_dir intel-ucode)/intel-ucode" "${PKG_BUILD}/external-firmware"
+
+    FW_LIST="$(find "${PKG_BUILD}/external-firmware/intel-ucode" -type f | sed 's|.*external-firmware/||' | sort | xargs)"
+    "${PKG_BUILD}/scripts/config" --set-str CONFIG_EXTRA_FIRMWARE "${FW_LIST}"
+    "${PKG_BUILD}/scripts/config" --set-str CONFIG_EXTRA_FIRMWARE_DIR "external-firmware"
+  elif [ "${TARGET_ARCH}" = "x86_64" ]; then
     # copy some extra firmware to linux tree
     mkdir -p ${PKG_BUILD}/external-firmware
       cp -a $(get_build_dir kernel-firmware)/.copied-firmware/{amdgpu,amd-ucode,i915,radeon,e100,rtl_nic} ${PKG_BUILD}/external-firmware
