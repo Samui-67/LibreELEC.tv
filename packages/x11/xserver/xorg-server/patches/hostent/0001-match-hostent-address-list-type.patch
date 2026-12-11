@@ -1,0 +1,16 @@
+Subject: [PATCH] Match the hostent address-list type
+
+Use char ** for h_addr_list, as in xorg-server 21.1.24.
+GCC 14 and newer reject the old incompatible pointer assignment.
+
+--- a/os/access.c
++++ b/os/access.c
+@@ -1860,7 +1860,7 @@
+         char hostname[SI_HOSTNAME_MAXLEN];
+         int f, hostaddrlen;
+         void *hostaddr;
+-        const char **addrlist;
++        char **addrlist;
+ 
+         if (siAddrLen >= sizeof(hostname))
+             return FALSE;
