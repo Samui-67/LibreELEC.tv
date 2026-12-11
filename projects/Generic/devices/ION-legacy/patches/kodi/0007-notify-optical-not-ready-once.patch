@@ -1,0 +1,22 @@
+diff --git a/xbmc/storage/DetectDVDType.cpp b/xbmc/storage/DetectDVDType.cpp
+index 2155f15cd1d00c97bc5ba72bd02a3832d2427a53..3e5edf0bd15014bcd87552f6feecfb7a314fb8e8 100644
+--- a/xbmc/storage/DetectDVDType.cpp
++++ b/xbmc/storage/DetectDVDType.cpp
+@@ -171,11 +171,14 @@ void CDetectDVDMedia::UpdateDvdrom()
+       break;
+       case DriveState::NOT_READY:
+       {
+-        // Drive is not ready (closing, opening)
++        // A persistent libcdio error can otherwise refresh both File Manager
++        // panes on every poll even though neither the drive nor its media changed.
++        if (m_DriveState == DriveState::NOT_READY)
++          return;
++
+         SetNewDVDShareUrl(CServiceBroker::GetMediaManager().TranslateDevicePath(""), false,
+                           CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(503));
+-        if (m_DriveState != DriveState::NOT_READY)
+-          CLog::LogF(LOGINFO, "Optical drive is not ready");
++        CLog::LogF(LOGINFO, "Optical drive is not ready");
+         m_DriveState = DriveState::NOT_READY;
+         // DVD-ROM in undefined state - discard the details of the old disc
+         Clear();

@@ -29,13 +29,25 @@ post_makeinstall_target() {
   mkdir -p ${INSTALL}/usr/bin
     cp -PR src/udevil ${INSTALL}/usr/bin
 
-  if [ "${PROJECT}" = "RPi" ]; then
+  if [ "${PROJECT}" = "RPi" ] || [ "${DEVICE}" = "ION-legacy" ]; then
     mkdir -p ${INSTALL}/usr/sbin
     echo -e '#!/bin/sh\nexec /usr/bin/mount -t ntfs3 "$@"' >${INSTALL}/usr/sbin/mount.ntfs
     chmod 755 ${INSTALL}/usr/sbin/mount.ntfs
   fi
+
+  if [ "${DEVICE}" = "ION-legacy" ]; then
+    install -Dm755 "${PKG_DIR}/ion-legacy/removable-media" "${INSTALL}/usr/lib/ion-legacy/removable-media"
+    # /proc/filesystems does not list drivers before their modules are loaded.
+    sed -i 's/^allowed_types = .*/allowed_types = ntfs, ntfs3, exfat, vfat, ext4, iso9660, udf/' \
+      "${INSTALL}/etc/udevil/udevil.conf"
+    printf '\nallowed_options_ext4 = nosuid, noexec, nodev, noatime, ro, noload\n' >>"${INSTALL}/etc/udevil/udevil.conf"
+  fi
 }
 
 post_install() {
+  if [ "${DEVICE}" = "ION-legacy" ]; then
+    install -m644 "${PKG_DIR}/ion-legacy/95-udevil-mount.rules" "${INSTALL}/usr/lib/udev/rules.d/"
+    install -m644 "${PKG_DIR}/ion-legacy/udevil-mount@.service" "${INSTALL}/usr/lib/systemd/system/"
+  fi
   enable_service udevil-mount@.service
 }

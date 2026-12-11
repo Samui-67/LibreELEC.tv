@@ -1,0 +1,22 @@
+Subject: [PATCH] udev: refresh ION sources after a completed automount
+
+Kodi can handle the block add before the systemd mount job finishes.
+Refresh mounted sources when the mount job sends its marked change event.
+
+--- a/xbmc/platform/linux/storage/UDevProvider.cpp
++++ b/xbmc/platform/linux/storage/UDevProvider.cpp
+@@ -289,7 +289,13 @@
+           callback->OnStorageSafelyRemoved(storageDevice);
+         changed = true;
+       }
+-      if (strcmp(action, "change") == 0)
++      const char* mounted = udev_device_get_property_value(dev, "SYNTH_ARG_IONMOUNT");
++      if (strcmp(action, "change") == 0 && mounted && strcmp(mounted, "1") == 0)
++      {
++        if (mountpoint)
++          changed = true;
++      }
++      else if (strcmp(action, "change") == 0)
+       {
+         const char *optical = udev_device_get_property_value(dev, "ID_CDROM");
+         const bool isOptical = optical && (strcmp(optical, "1") == 0);
