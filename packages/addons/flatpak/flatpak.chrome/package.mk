@@ -21,7 +21,9 @@ PKG_ADDON_REQUIRES="tools.flatpak:0.0.0"
 
 PKG_IS_FLATPAK_ADDON="yes"
 PKG_FLATPAK_APPID="com.google.Chrome"
-if [ "${DEVICE}" != "ION-legacy" ]; then
+if [ "${DEVICE}" = "ION-legacy" ]; then
+  PKG_REV="3"
+else
   PKG_FLATPAK_START_ARGS="'--no-sandbox'"
 fi
 
