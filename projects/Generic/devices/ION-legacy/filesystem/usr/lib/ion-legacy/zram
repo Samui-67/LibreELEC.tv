@@ -1,0 +1,222 @@
+#!/usr/bin/python3
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""Manage one opt-in ION zram swap device. Never initialize physical storage."""
+
+import argparse
+import fcntl
+import json
+import os
+from pathlib import Path
+import stat
+import subprocess
+import tempfile
+import time
+
+
+class Zram:
+    device = "/dev/zram0"
+    base_priority = 100
+    maximum_priority = 32767
+
+    def __init__(self, root=Path("/")):
+        self.config = root / "storage/.config/ion-legacy/zram.conf"
+        self.runtime = root / "run/ion-legacy/zram"
+        self.owner = self.runtime / "owned"
+        self.pending = self.runtime / "initializing"
+        self.block = root / "sys/block"
+        self.virtual = root / "sys/devices/virtual/block/zram0"
+        self.sysfs = self.block / "zram0"
+        self.devnode = root / self.device.lstrip("/")
+        self.meminfo = root / "proc/meminfo"
+        self.swaps = root / "proc/swaps"
+
+    def configured(self):
+        try:
+            value = self.config.read_text(encoding="ascii").strip()
+        except FileNotFoundError:
+            return False
+        if value not in {"enabled=yes", "enabled=no"}:
+            raise ValueError(f"{self.config} must contain enabled=yes or enabled=no")
+        return value == "enabled=yes"
+
+    def persist(self, enabled):
+        directory = self.config.parent
+        directory.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(dir=directory, mode="w", encoding="ascii", delete=False) as record:
+            pending = Path(record.name)
+            try:
+                record.write("enabled=yes\n" if enabled else "enabled=no\n")
+                record.flush()
+                os.fsync(record.fileno())
+                pending.replace(self.config)
+            finally:
+                pending.unlink(missing_ok=True)
+        for parent in (directory, directory.parent):
+            descriptor = os.open(parent, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                os.fsync(descriptor)
+            finally:
+                os.close(descriptor)
+
+    def active(self):
+        active = {}
+        for record in self.swaps.read_text(encoding="ascii").splitlines()[1:]:
+            path, _, _, used, priority = record.rsplit(maxsplit=4)
+            active[path] = (int(used) * 1024, int(priority))
+        return active
+
+    def memory(self):
+        result = {}
+        for line in self.meminfo.read_text(encoding="ascii").splitlines():
+            field, _, value = line.partition(":")
+            if field in {"MemTotal", "MemAvailable"}:
+                count, unit = value.split()
+                if unit != "kB":
+                    raise ValueError("unexpected meminfo units")
+                result[field] = int(count) * 1024
+        if result.get("MemTotal", 0) <= 0 or "MemAvailable" not in result:
+            raise ValueError("required memory statistics are missing")
+        return result
+
+    def identity(self):
+        if self.sysfs.resolve(strict=True) != self.virtual:
+            raise ValueError("zram0 is not a virtual kernel block device")
+        device = self.devnode.lstat()
+        if not stat.S_ISBLK(device.st_mode):
+            raise ValueError("zram0 is not a block node")
+        identity = f"{os.major(device.st_rdev)}:{os.minor(device.st_rdev)}"
+        if identity != self.read("dev"):
+            raise ValueError("zram0 device identity differs from sysfs")
+        return identity
+
+    def read(self, field):
+        return (self.sysfs / field).read_text(encoding="ascii").strip()
+
+    def write(self, field, value):
+        (self.sysfs / field).write_text(f"{value}\n", encoding="ascii")
+
+    def kernel_devices(self):
+        return sorted(device.name for device in self.block.glob("zram*"))
+
+    def owns_device(self):
+        try:
+            return self.owner.read_text(encoding="ascii").strip() == self.identity()
+        except FileNotFoundError:
+            return False
+
+    def run(self, *args):
+        subprocess.run(args, check=True)
+
+    def priority(self, active):
+        priority = max(self.base_priority, 1 + max((p for _, p in active.values()), default=-1))
+        if priority > self.maximum_priority:
+            raise ValueError("an active swap already has the maximum kernel priority")
+        return priority
+
+    def acquire(self):
+        devices = self.kernel_devices()
+        if devices:
+            if devices != ["zram0"] or not self.owns_device():
+                raise ValueError("pre-existing zram devices are managed independently")
+            return
+        self.run("modprobe", "zram", "num_devices=1")
+        for _ in range(10):
+            if self.devnode.exists() and self.sysfs.exists():
+                break
+            time.sleep(0.1)
+        if self.kernel_devices() != ["zram0"]:
+            raise ValueError("the module did not create exactly one zram device")
+        self.owner.write_text(self.identity() + "\n", encoding="ascii")
+
+    def start(self):
+        if not self.configured():
+            return "ZRAM disabled in persistent settings"
+        active = self.active()
+        if self.device in active and self.owns_device():
+            self.pending.unlink(missing_ok=True)
+            return "ZRAM already active"
+        if any(path.startswith("/dev/zram") for path in active):
+            raise ValueError("existing ZRAM swap is managed independently")
+        memory = self.memory()["MemTotal"]
+        page_size = os.sysconf("SC_PAGE_SIZE")
+        size = memory // (2 * page_size) * page_size
+        priority = self.priority(active)
+        self.acquire()
+        if int(self.read("disksize")):
+            if not self.pending.is_file() or self.device in self.active():
+                raise ValueError("zram0 is already initialized by another operation")
+            self.write("reset", 1)  # Previous setup was interrupted before activating swap.
+        if (self.sysfs / "backing_dev").exists():
+            raise ValueError("writeback must be absent in the ION kernel")
+        if "lz4" not in self.read("comp_algorithm").replace("[", "").replace("]", "").split():
+            raise ValueError("LZ4 is unavailable in the ZRAM driver")
+        self.read("mm_stat")
+        self.pending.touch()
+        try:
+            self.write("comp_algorithm", "lz4")
+            self.write("disksize", size)
+            self.identity()
+            self.run("mkswap", self.device)
+            self.run("swapon", "-p", str(priority), self.device)
+            if self.active().get(self.device, (None, None))[1] != priority:
+                raise ValueError("could not verify the active swap and its priority")
+        except (OSError, ValueError, subprocess.SubprocessError):
+            if self.device not in self.active() and self.owns_device():
+                if int(self.read("disksize")):
+                    self.write("reset", 1)
+                self.pending.unlink(missing_ok=True)
+            raise
+        self.pending.unlink(missing_ok=True)
+        return f"ZRAM enabled with LZ4, {size} logical bytes, priority {priority}"
+
+    def stop(self):
+        if not self.owns_device():
+            return "No ION-managed ZRAM device to stop"
+        active = self.active()
+        if self.device in active:
+            used, _ = active[self.device]
+            if used:
+                memory = self.memory()
+                reserve = max(64 * 1024**2, memory["MemTotal"] // 16)
+                if memory["MemAvailable"] < used + reserve:
+                    return "ZRAM remains active until reboot: insufficient memory for safe swapoff"
+            self.run("swapoff", self.device)
+            if self.device in self.active():
+                raise ValueError("zram0 still active after swapoff")
+        if int(self.read("disksize")):
+            self.write("reset", 1)
+        self.pending.unlink(missing_ok=True)
+        return "ION-managed ZRAM inactive"
+
+    def status(self):
+        result = {"enabled_at_boot": self.configured(), "memory_bytes": self.memory(),
+                  "swap_used_bytes_and_priority": self.active()}
+        if self.sysfs.is_dir():
+            for field in ("comp_algorithm", "disksize", "mm_stat", "io_stat", "stat"):
+                result[field] = self.read(field)
+        return json.dumps(result, indent=2)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("action", choices=("start", "enable", "disable", "status"))
+    args = parser.parse_args()
+    controller = Zram()
+    try:
+        if args.action == "status":
+            print(controller.status())
+            return
+        if args.action == "start" and not controller.configured():
+            return
+        controller.runtime.mkdir(parents=True, exist_ok=True)
+        with (controller.runtime / "lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            if args.action in {"enable", "disable"}:
+                controller.persist(args.action == "enable")
+            print(controller.stop() if args.action == "disable" else controller.start())
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        parser.exit(1, f"ION ZRAM: {error}\n")
+
+
+if __name__ == "__main__":
+    main()

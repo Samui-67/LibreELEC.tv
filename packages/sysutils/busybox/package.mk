@@ -40,6 +40,12 @@ configure_target() {
     find_file_path config/busybox-target.conf
     cp ${FOUND_PATH} .config
 
+    if [ "${DEVICE}" = "ION-legacy" ]; then
+      sed -i -e 's/^# CONFIG_TIMEOUT is not set$/CONFIG_TIMEOUT=y/' \
+             -e 's/^# CONFIG_BLOCKDEV is not set$/CONFIG_BLOCKDEV=y/' \
+             -e 's/^# CONFIG_CMP is not set$/CONFIG_CMP=y/' .config
+    fi
+
     # set install dir
     sed -i -e "s|^CONFIG_PREFIX=.*$|CONFIG_PREFIX=\"${INSTALL}/usr\"|" .config
 
