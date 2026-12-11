@@ -17,6 +17,11 @@ if [ "${TARGET_ARCH}" = "arm" ]; then
   PKG_PATCH_DIRS="widevine-arm"
 fi
 
+GLIBC_MIN_KERNEL="6.18.0"
+if [ "${DEVICE}" = "ION-legacy" ]; then
+  GLIBC_MIN_KERNEL="6.6.0"
+fi
+
 PKG_CONFIGURE_OPTS_TARGET="BASH_SHELL=/bin/sh \
                            ac_cv_path_PERL=no \
                            ac_cv_prog_MAKEINFO= \
@@ -31,7 +36,7 @@ PKG_CONFIGURE_OPTS_TARGET="BASH_SHELL=/bin/sh \
                            --with-__thread \
                            --with-binutils=${BUILD}/toolchain/bin \
                            --with-headers=${SYSROOT_PREFIX}/usr/include \
-                           --enable-kernel=6.18.0 \
+                           --enable-kernel=${GLIBC_MIN_KERNEL} \
                            --without-cvs \
                            --without-gd \
                            --disable-build-nscd \
