@@ -1,0 +1,19 @@
+--- a/xbmc/platform/linux/CPUInfoLinux.cpp
++++ b/xbmc/platform/linux/CPUInfoLinux.cpp
+@@ -97,6 +97,16 @@
+   if (freqPath.Exists())
+     m_freqPath = freqStr;
+ 
++  // p4-clockmod reports a duty cycle as kHz. For system information use
++  // the nominal frequency. The current policy remains visible in sysfs.
++  const std::string policyPath{"/sys/devices/system/cpu/cpu0/cpufreq/"};
++  if (CSysfsPath{policyPath + "scaling_driver"}.Get<std::string>().value_or("") == "p4-clockmod")
++  {
++    CSysfsPath nominal{policyPath + "cpuinfo_max_freq"};
++    if (nominal.Exists())
++      m_freqPath = policyPath + "cpuinfo_max_freq";
++  }
++
+   // A hwmon device backed by a device tree thermal zone takes its name from the
+   // zone type with hyphens replaced by underscores. Listed in preference order:
+   // a platform can expose several of these, e.g. i.MX8MP has both cpu_thermal
