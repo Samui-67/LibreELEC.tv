@@ -4,7 +4,7 @@
 
 TARGET_CPU="x86-64"
 GRAPHIC_DRIVERS="nvidia-legacy"
-ADDITIONAL_PACKAGES+=" ion-legacy-diagnostics mesa-demos vdpauinfo"
+ADDITIONAL_PACKAGES+=" ion-legacy-diagnostics mesa-demos vdpauinfo bdj-runtime"
 ADDON_PROJECT="ION-legacy"
 
 ROOT_PASSWORD="x"

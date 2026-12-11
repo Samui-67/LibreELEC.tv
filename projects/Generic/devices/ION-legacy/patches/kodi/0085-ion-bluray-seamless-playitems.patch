@@ -1,0 +1,213 @@
+Subject: [PATCH] Continue compatible SDR Blu-ray play items on ION
+
+Adapted from the CB1 seamless-playitems policy (CroqueMr/CB1 and SamuriHL/CoreELEC), retaining Kodi and libbluray event handling. GPL-2.0-or-later.
+
+diff --git a/xbmc/cores/VideoPlayer/DVDInputStreams/DVDInputStreamBluray.cpp b/xbmc/cores/VideoPlayer/DVDInputStreams/DVDInputStreamBluray.cpp
+index 2bae7f0..2b33c70 100644
+--- a/xbmc/cores/VideoPlayer/DVDInputStreams/DVDInputStreamBluray.cpp
++++ b/xbmc/cores/VideoPlayer/DVDInputStreams/DVDInputStreamBluray.cpp
+@@ -16,6 +16,8 @@
+ #include "URL.h"
+ #include "filesystem/BlurayCallback.h"
+ #include "filesystem/SpecialProtocol.h"
++#include "filesystem/bluray/MPLSParser.h"
++#include "filesystem/bluray/PlaylistStructure.h"
+ #include "settings/Settings.h"
+ #include "settings/SettingsComponent.h"
+ #include "utils/Geometry.h"
+@@ -27,7 +29,9 @@
+ #include "video/VideoFileItemClassify.h"
+ #include "video/VideoInfoTag.h"
+ 
++#include <algorithm>
+ #include <chrono>
++#include <map>
+ #include <cstring>
+ #include <limits>
+ #include <memory>
+@@ -182,6 +186,7 @@ bool CDVDInputStreamBluray::Open()
+           return false;
+ 
+         openStream = true;
++        m_ionPlaylistRoot = item.GetDynPath();
+       }
+     }
+   }
+@@ -191,6 +196,7 @@ bool CDVDInputStreamBluray::Open()
+       return false;
+ 
+     openStream = true;
++    m_ionPlaylistRoot = m_item.GetDynPath();
+   }
+   else if (VIDEO::IsProtectedBlurayDisc(m_item))
+   {
+@@ -221,6 +227,16 @@ bool CDVDInputStreamBluray::Open()
+     filename = URIUtils::GetFileName(m_item.GetDynPath());
+   }
+ 
++  // Keep the VFS root for Kodi's MPLS reader; do not change libbluray's open path.
++  if (openStream && !m_ionPlaylistRoot.empty())
++  {
++    CURL udfUrl("udf://");
++    udfUrl.SetHostName(m_ionPlaylistRoot);
++    m_ionPlaylistRoot = udfUrl.Get();
++  }
++  else if (!openStream)
++    m_ionPlaylistRoot = root;
++
+   // root should not have trailing slash
+   URIUtils::RemoveSlashAtEnd(root);
+ 
+@@ -429,6 +445,7 @@ void CDVDInputStreamBluray::Close()
+   m_bd = nullptr;
+   m_pstream.reset();
+   m_rootPath.clear();
++  m_ionPlaylistRoot.clear();
+ 
+ #if defined(HAS_UDFREAD)
+   // Released last, as the files opened from the volume are closed above
+@@ -443,6 +460,7 @@ void CDVDInputStreamBluray::FreeTitleInfo()
+ 
+   m_titleInfo = nullptr;
+   m_clip = nullptr;
++  m_ionPlaylistConnections.clear();
+   FreeClipInfo();
+ }
+ 
+@@ -603,6 +621,7 @@ void CDVDInputStreamBluray::ProcessEvent() {
+     m_playlist = m_event.param;
+     FreeTitleInfo();
+     m_titleInfo = bd_get_playlist_info(m_bd, m_playlist, m_angle);
++    UpdateIonPlaylistConnections();
+     break;
+ 
+   case BD_EVENT_PLAYITEM:
+@@ -705,15 +724,104 @@ void CDVDInputStreamBluray::ProcessEvent() {
+   m_event.event = BD_EVENT_NONE;
+ }
+ 
++// Port the CB1 seamless continuation policy to the native SDR/GLX player.
++// A missing or ambiguous playlist always retains Kodi's normal reopen path.
++void CDVDInputStreamBluray::UpdateIonPlaylistConnections()
++{
++  m_ionPlaylistConnections.clear();
++  if (!m_navmode || !m_titleInfo || m_ionPlaylistRoot.empty() ||
++      m_playlist > MAX_PLAYLIST_ID || m_titleInfo->angle_count != 1)
++    return;
++
++  const auto* disc = bd_get_disc_info(m_bd);
++  if (!disc || disc->content_exist_3D)
++    return;
++
++  CURL url;
++  url.SetProtocol("bluray");
++  url.SetHostName(m_ionPlaylistRoot);
++  XFILE::BlurayPlaylistInformation playlist;
++  std::map<unsigned int, XFILE::ClipInformation> clipCache;
++  if (!XFILE::CMPLSParser::ReadMPLS(url, m_playlist, playlist, clipCache,
++                                    XFILE::StreamDetails::DEFER) ||
++      playlist.playItems.size() != m_titleInfo->clip_count ||
++      !playlist.extensionSubPlayItems.empty())
++    return;
++
++  for (const auto& item : playlist.playItems)
++    m_ionPlaylistConnections.push_back(static_cast<unsigned int>(item.connectionCondition));
++}
++
++bool CDVDInputStreamBluray::CanContinueIonPlayItem(uint32_t next) const
++{
++  if (!m_navmode || !m_titleInfo || !m_titleInfo->clips || !m_clip || next == 0 ||
++      next >= m_titleInfo->clip_count || next >= m_ionPlaylistConnections.size() ||
++      m_clip != &m_titleInfo->clips[next - 1])
++    return false;
++
++  const auto connection = m_ionPlaylistConnections[next];
++  if (connection != 5 && connection != 6)
++    return false;
++
++  const auto& current = *m_clip;
++  const auto& incoming = m_titleInfo->clips[next];
++  if (current.still_mode || incoming.still_mode || current.dv_stream_count ||
++      incoming.dv_stream_count || current.sec_audio_stream_count ||
++      incoming.sec_audio_stream_count || current.sec_video_stream_count ||
++      incoming.sec_video_stream_count || !current.video_stream_count ||
++      !current.video_streams || !incoming.video_streams)
++    return false;
++
++  const auto sdrVideo = [](const BLURAY_STREAM_INFO* streams, unsigned count) {
++    return std::all_of(streams, streams + count, [](const BLURAY_STREAM_INFO& stream) {
++      return stream.dynamic_range_type == BLURAY_DYNAMIC_RANGE_SDR &&
++             stream.format != BLURAY_VIDEO_FORMAT_2160P;
++    });
++  };
++  if (!sdrVideo(current.video_streams, current.video_stream_count) ||
++      !sdrVideo(incoming.video_streams, incoming.video_stream_count))
++    return false;
++
++  const auto sameStreams = [](const BLURAY_STREAM_INFO* left, unsigned leftCount,
++                              const BLURAY_STREAM_INFO* right, unsigned rightCount) {
++    if (leftCount != rightCount)
++      return false;
++    if (!leftCount)
++      return true;
++    return left && right &&
++           std::equal(left, left + leftCount, right,
++                      [](const BLURAY_STREAM_INFO& a, const BLURAY_STREAM_INFO& b) {
++                        return a.pid == b.pid && a.coding_type == b.coding_type &&
++                               a.format == b.format && a.rate == b.rate && a.aspect == b.aspect &&
++                               a.subpath_id == b.subpath_id && a.char_code == b.char_code &&
++                               a.dynamic_range_type == b.dynamic_range_type &&
++                               a.color_space == b.color_space && a.cr_flag == b.cr_flag &&
++                               a.hdr_plus_flag == b.hdr_plus_flag &&
++                               std::memcmp(a.lang, b.lang, sizeof(a.lang)) == 0;
++                      });
++  };
++  return sameStreams(current.video_streams, current.video_stream_count,
++                     incoming.video_streams, incoming.video_stream_count) &&
++         sameStreams(current.audio_streams, current.audio_stream_count,
++                     incoming.audio_streams, incoming.audio_stream_count) &&
++         sameStreams(current.pg_streams, current.pg_stream_count,
++                     incoming.pg_streams, incoming.pg_stream_count) &&
++         sameStreams(current.ig_streams, current.ig_stream_count,
++                     incoming.ig_streams, incoming.ig_stream_count);
++}
++
+ bool CDVDInputStreamBluray::IsHoldingEvent()
+ {
+   switch (m_event.event)
+   {
++    case BD_EVENT_PLAYITEM:
++      if (m_hold == HOLD_NONE && CanContinueIonPlayItem(m_event.param))
++        return false;
++      [[fallthrough]];
+     case BD_EVENT_SEEK:
+     case BD_EVENT_TITLE:
+     case BD_EVENT_ANGLE:
+     case BD_EVENT_PLAYLIST:
+-    case BD_EVENT_PLAYITEM:
+       if (m_hold != HOLD_DATA)
+       {
+         m_hold = HOLD_HELD;
+diff --git a/xbmc/cores/VideoPlayer/DVDInputStreams/DVDInputStreamBluray.h b/xbmc/cores/VideoPlayer/DVDInputStreams/DVDInputStreamBluray.h
+index b9fadbb..acfd601 100644
+--- a/xbmc/cores/VideoPlayer/DVDInputStreams/DVDInputStreamBluray.h
++++ b/xbmc/cores/VideoPlayer/DVDInputStreams/DVDInputStreamBluray.h
+@@ -23,6 +23,7 @@
+ #include <mutex>
+ #include <optional>
+ #include <string>
++#include <vector>
+ 
+ extern "C"
+ {
+@@ -202,6 +203,10 @@ protected:
+   std::atomic_bool m_hasOverlay{false};
+   bool m_navmode = false;
+   bool IsHoldingEvent();
++  void UpdateIonPlaylistConnections();
++  bool CanContinueIonPlayItem(uint32_t next) const;
++  std::string m_ionPlaylistRoot;
++  std::vector<unsigned int> m_ionPlaylistConnections;
+ #if defined(BD_BDJ_PRESENTATION_TIMING)
+   bool IsBdjTitle() const;
+   void StampBdjPending();

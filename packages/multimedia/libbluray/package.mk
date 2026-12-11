@@ -30,3 +30,46 @@ PKG_MESON_OPTS_TARGET="-Ddefault_library=shared \
                        -Dfontconfig=enabled \
                        -Dfreetype=enabled \
                        -Dlibxml2=enabled"
+
+CB1_BLURAY_SOURCE_REPOSITORY="https://github.com/CroqueMr/libbluray-cb1"
+CB1_BLURAY_SOURCE_COMMIT="3ecc836cc69cf9358e34fb516984ecc6fc4e8975"
+CB1_BLURAY_SOURCE_SHA256="472b593eaa631d6ef231215a53efa8556b331f9f124a45a70ef0b3c2ed3a9726"
+
+if [ "${PROJECT}" = "Generic" ] && [ "${TARGET_ARCH}" = "x86_64" ] && [ "${DEVICE}" = "ION-legacy" ]; then
+  PKG_VERSION="1.5.1"
+  PKG_URL="${CB1_BLURAY_SOURCE_REPOSITORY}/archive/${CB1_BLURAY_SOURCE_COMMIT}.tar.gz"
+  PKG_SOURCE_NAME="${PKG_NAME}-${CB1_BLURAY_SOURCE_COMMIT}.tar.gz"
+  PKG_SOURCE_DIR="libbluray-cb1-${CB1_BLURAY_SOURCE_COMMIT}"
+  PKG_SHA256="${CB1_BLURAY_SOURCE_SHA256}"
+  PKG_SKIP_PATCHES="yes"
+  PKG_DEPENDS_UNPACK+=" jdk-${MACHINE_HARDWARE_NAME}-zulu cb1-udfread-source"
+fi
+
+post_unpack() {
+  if [ "${PROJECT}" = "Generic" ] && [ "${TARGET_ARCH}" = "x86_64" ] && [ "${DEVICE}" = "ION-legacy" ]; then
+    # Source archives do not include Git submodules. Keep the original vendored revision.
+    cp -a "$(get_build_dir cb1-udfread-source)/." "${PKG_BUILD}/contrib/libudfread/"
+  fi
+}
+
+configure_package() {
+  if [ "${PROJECT}" = "Generic" ] && [ "${TARGET_ARCH}" = "x86_64" ] && [ "${DEVICE}" = "ION-legacy" ]; then
+    PKG_DEPENDS_TARGET+=" apache-ant:host"
+    PKG_MESON_OPTS_TARGET="${PKG_MESON_OPTS_TARGET/bdj_jar=disabled/bdj_jar=enabled}"
+  fi
+}
+
+pre_configure_target() {
+  if [ "${PROJECT}" = "Generic" ] && [ "${TARGET_ARCH}" = "x86_64" ] && [ "${DEVICE}" = "ION-legacy" ]; then
+    export JAVA_HOME="$(get_build_dir jdk-${MACHINE_HARDWARE_NAME}-zulu)"
+    export PATH+=":${JAVA_HOME}/bin"
+    PKG_MESON_OPTS_TARGET+=" -Djdk_home=${JAVA_HOME}"
+  fi
+}
+
+post_makeinstall_target() {
+  if [ "${PROJECT}" = "Generic" ] && [ "${TARGET_ARCH}" = "x86_64" ] && [ "${DEVICE}" = "ION-legacy" ]; then
+    test -s "${INSTALL}/usr/share/java/libbluray-j2se-${PKG_VERSION}.jar"
+    test -s "${INSTALL}/usr/share/java/libbluray-awt-j2se-${PKG_VERSION}.jar"
+  fi
+}

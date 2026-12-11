@@ -1,0 +1,242 @@
+Subject: [PATCH] ION: preserve SDR disc overlay pages and synchronize disc flushes
+
+Adapt the CB1 017 SDR overlay and flush fixes for Kodi 4c614489bb7c.
+Preserve upstream IsDiscMenu and ClearSubtitles APIs. Based on CB1 overlay
+work by CroqueMR, Team Kodi and avdvplus contributors (see original
+kodi-9995-cb1-bluray-overlay.patch), and playlist fix from 78andyp and Team Kodi.
+GPL-2.0-or-later; existing source notices retained.
+
+--- a/xbmc/cores/VideoPlayer/DVDCodecs/Overlay/DVDOverlay.h
++++ b/xbmc/cores/VideoPlayer/DVDCodecs/Overlay/DVDOverlay.h
+@@ -71,7 +71,8 @@
+     return std::abs(iPTSStartTime - other.iPTSStartTime) < epsilon &&
+            std::abs(iPTSStopTime - other.iPTSStopTime) < epsilon && bForced == other.bForced &&
+            replace == other.replace &&
+-           m_overlayContainerFlushable == other.m_overlayContainerFlushable;
++           m_overlayContainerFlushable == other.m_overlayContainerFlushable &&
++           m_discMenu == other.m_discMenu;
+   }
+ 
+   bool IsOverlayType(DVDOverlayType type) const { return (m_type == type); }
+--- a/xbmc/cores/VideoPlayer/DVDInputStreams/DVDInputStreamBluray.cpp
++++ b/xbmc/cores/VideoPlayer/DVDInputStreams/DVDInputStreamBluray.cpp
+@@ -806,8 +806,11 @@
+ void CDVDInputStreamBluray::OverlayClose()
+ {
+ #if(BD_OVERLAY_INTERFACE_VERSION >= 2)
+-  for(SPlane& plane : m_planes)
++  for (SPlane& plane : m_planes)
++  {
+     plane.o.clear();
++    plane.committed.clear();
++  }
+   auto group = std::make_shared<CDVDOverlayGroup>();
+   group->bForced = true;
+   group->SetDiscMenu(true);
+@@ -865,7 +868,7 @@
+ #endif
+ }
+ 
+-void CDVDInputStreamBluray::OverlayFlush(int64_t pts)
++void CDVDInputStreamBluray::OverlayFlush(SPlane& plane, int64_t pts)
+ {
+ #if(BD_OVERLAY_INTERFACE_VERSION >= 2)
+   auto group = std::make_shared<CDVDOverlayGroup>();
+@@ -875,20 +878,23 @@
+   group->SetDiscMenu(true);
+   group->SetOverlayContainerFlushable(false);
+ 
+-  for(SPlane& plane : m_planes)
+-  {
+-    for(SOverlays::iterator it = plane.o.begin(); it != plane.o.end(); ++it)
+-      group->m_overlays.push_back(*it);
++  // Only FLUSH publishes changes to the originating plane.
++  plane.committed = plane.o;
++  for (const SPlane& layer : m_planes)
++  {
++    for (const auto& overlay : layer.committed)
++      group->m_overlays.push_back(overlay);
+   }
+ 
+   m_player->OnDiscNavResult(static_cast<void*>(&group), BD_EVENT_MENU_OVERLAY);
+-  m_hasOverlay = true;
++  m_hasOverlay = !group->m_overlays.empty();
+ #endif
+ }
+ 
+ void CDVDInputStreamBluray::OverlayCallback(const BD_OVERLAY * const ov)
+ {
+ #if(BD_OVERLAY_INTERFACE_VERSION >= 2)
++  std::lock_guard lock(m_overlayMutex);
+   if(ov == nullptr || ov->cmd == BD_OVERLAY_CLOSE)
+   {
+     OverlayClose();
+@@ -903,7 +909,7 @@
+ 
+   SPlane& plane(m_planes[ov->plane]);
+ 
+-  if (ov->cmd == BD_OVERLAY_CLEAR)
++  if (ov->cmd == BD_OVERLAY_CLEAR || ov->cmd == BD_OVERLAY_HIDE)
+   {
+     plane.o.clear();
+     return;
+@@ -912,6 +918,28 @@
+   if (ov->cmd == BD_OVERLAY_INIT)
+   {
+     OverlayInit(plane, ov->w, ov->h);
++    return;
++  }
++
++  // Palette-only updates must not erase the indexed staging bitmap or
++  // mutate a page already queued for presentation.
++  if (ov->cmd == BD_OVERLAY_DRAW && ov->palette_update_flag && !ov->img)
++  {
++    if (ov->palette)
++    {
++      std::vector<uint32_t> palette(256);
++      for (unsigned i = 0; i < 256; ++i)
++        palette[i] = build_rgba(ov->palette[i]);
++      for (SOverlay& overlay : plane.o)
++      {
++        if (overlay->palette.empty())
++          continue;
++        auto copy = std::make_shared<CDVDOverlayImage>(
++            *overlay, overlay->x, overlay->y, overlay->width, overlay->height);
++        copy->palette = palette;
++        overlay = copy;
++      }
++    }
+     return;
+   }
+ 
+@@ -951,13 +979,14 @@
+   }
+ 
+   if (ov->cmd == BD_OVERLAY_FLUSH)
+-    OverlayFlush(ov->pts);
++    OverlayFlush(plane, ov->pts);
+ #endif
+ }
+ 
+ #ifdef HAVE_LIBBLURAY_BDJ
+ void CDVDInputStreamBluray::OverlayCallbackARGB(const struct bd_argb_overlay_s * const ov)
+ {
++  std::lock_guard lock(m_overlayMutex);
+   if(ov == nullptr || ov->cmd == BD_ARGB_OVERLAY_CLOSE)
+   {
+     OverlayClose();
+@@ -1005,7 +1034,7 @@
+   }
+ 
+   if(ov->cmd == BD_ARGB_OVERLAY_FLUSH)
+-    OverlayFlush(ov->pts);
++    OverlayFlush(plane, ov->pts);
+ }
+ #endif
+ 
+--- a/xbmc/cores/VideoPlayer/DVDInputStreams/DVDInputStreamBluray.h
++++ b/xbmc/cores/VideoPlayer/DVDInputStreams/DVDInputStreamBluray.h
+@@ -15,9 +15,11 @@
+ #include "filesystem/UDFContext.h"
+ #endif
+ 
++#include <atomic>
+ #include <chrono>
+ #include <list>
+ #include <memory>
++#include <mutex>
+ #include <optional>
+ #include <string>
+ 
+@@ -158,7 +160,7 @@
+ protected:
+   struct SPlane;
+ 
+-  void OverlayFlush(int64_t pts);
++  void OverlayFlush(SPlane& plane, int64_t pts);
+   void OverlayClose();
+   static void OverlayClear(SPlane& plane, int x, int y, int w, int h);
+   static void OverlayInit (SPlane& plane, int w, int h);
+@@ -176,7 +178,7 @@
+   uint32_t m_angle = 0;
+   bool m_menu = false;
+   bool m_isInMainMenu = false;
+-  bool m_hasOverlay = false;
++  std::atomic_bool m_hasOverlay{false};
+   bool m_navmode = false;
+   int m_dispTimeBeforeRead = 0;
+ 
+@@ -186,10 +188,12 @@
+   struct SPlane
+   {
+     SOverlays o;
++    SOverlays committed;
+     int w = 0;
+     int h = 0;
+   };
+ 
++  std::mutex m_overlayMutex;
+   SPlane m_planes[2];
+   enum EHoldState
+   {
+--- a/xbmc/cores/VideoPlayer/VideoPlayer.cpp
++++ b/xbmc/cores/VideoPlayer/VideoPlayer.cpp
+@@ -1678,6 +1678,11 @@
+         OpenDefaultStreams();
+ 
+       UpdatePlayState(0);
++
++      // Finish a queued disc navigation flush before reading new packets.
++      if (m_pInputStream->IsStreamType(DVDSTREAM_TYPE_BLURAY) &&
++          m_messenger.GetPacketCount(CDVDMsg::GENERAL_FLUSH) > 0)
++        continue;
+     }
+ 
+     // handle eventual seeks due to playspeed
+@@ -4953,10 +4958,20 @@
+       m_processInfo->IsTempoAllowed(static_cast<float>(m_playSpeed) / DVD_PLAYSPEED_NORMAL))
+   {
+     // make sure players are properly flushed, should put them in stalled state
+-    auto msg = std::make_shared<CDVDMsgGeneralSynchronize>(1s, SYNCSOURCE_AUDIO | SYNCSOURCE_VIDEO);
+-    m_VideoPlayerAudio->SendMessage(msg, 1);
+-    m_VideoPlayerVideo->SendMessage(msg, 1);
+-    msg->Wait(m_bStop, 0);
++    const bool bluray = m_pInputStream && m_pInputStream->IsStreamType(DVDSTREAM_TYPE_BLURAY);
++    const bool audioReady = !bluray || m_VideoPlayerAudio->IsInited();
++    const bool videoReady = !bluray || m_VideoPlayerVideo->IsInited();
++    const unsigned int sources = (audioReady ? SYNCSOURCE_AUDIO : 0) |
++                                 (videoReady ? SYNCSOURCE_VIDEO : 0);
++    if (sources)
++    {
++      auto msg = std::make_shared<CDVDMsgGeneralSynchronize>(1s, sources);
++      if (audioReady)
++        m_VideoPlayerAudio->SendMessage(msg, 1);
++      if (videoReady)
++        m_VideoPlayerVideo->SendMessage(msg, 1);
++      msg->Wait(m_bStop, 0);
++    }
+ 
+     // purge any pending PLAYER_STARTED messages
+     m_messenger.Flush(CDVDMsg::PLAYER_STARTED);
+--- a/xbmc/cores/VideoPlayer/VideoPlayerSubtitle.h
++++ b/xbmc/cores/VideoPlayer/VideoPlayerSubtitle.h
+@@ -45,7 +45,7 @@
+   void CloseStream(bool bWaitForBuffers) override;
+ 
+   bool IsInited() const override { return true; }
+-  bool IsStalled() const override { return m_pOverlayContainer->GetSize() == 0; }
++  bool IsStalled() const override { return m_pOverlayContainer->GetSubtitleSize() == 0; }
+ private:
+   CDVDOverlayContainer* m_pOverlayContainer;
+ 
+--- a/xbmc/filesystem/BlurayDirectory.cpp
++++ b/xbmc/filesystem/BlurayDirectory.cpp
+@@ -185,7 +185,7 @@
+ 
+   // Get information on all playlists
+   // Anchored, as the folder can hold other files named after a playlist (eg. 00000.mpls.hash)
+-  CRegExp pl{true, CRegExp::autoUtf8, R"(^(\d{5})\.mpls$)"};
++  CRegExp pl{true, CRegExp::autoUtf8, R"(\A(\d{5})\.mpls\z)"};
+   for (const auto& title : allTitles)
+   {
+     const CURL url3{title->GetPath()};

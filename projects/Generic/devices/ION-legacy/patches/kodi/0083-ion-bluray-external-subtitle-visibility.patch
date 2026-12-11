@@ -1,0 +1,103 @@
+Subject: [PATCH] ION: Keep disc subtitle visibility separate from external tracks
+
+Adapt the ION 017 visibility fix (derived from matthane CoreELEC commit 4dd52e69fb695a969dd1c5aab83910c4170fdd8b, Hades patch 9554) to current Kodi. This change only restores renderer visibility; direct disc subtitle selection is not added.
+
+diff --git a/xbmc/cores/VideoPlayer/DVDInputStreams/DVDInputStreamBluray.h b/xbmc/cores/VideoPlayer/DVDInputStreams/DVDInputStreamBluray.h
+index 3089b14..db98e07 100644
+--- a/xbmc/cores/VideoPlayer/DVDInputStreams/DVDInputStreamBluray.h
++++ b/xbmc/cores/VideoPlayer/DVDInputStreams/DVDInputStreamBluray.h
+@@ -107,6 +107,7 @@ public:
+    * \return The supported menu type
+   */
+   MenuType GetSupportedMenuType() override;
++  bool IsNavigationPlayback() const { return m_navmode; }
+ 
+   bool IsInMenu() override;
+   bool OnMouseMove(const CPoint &point) override  { return MouseMove(point); }
+diff --git a/xbmc/cores/VideoPlayer/VideoPlayer.cpp b/xbmc/cores/VideoPlayer/VideoPlayer.cpp
+index 725c2d9..53c60dc 100644
+--- a/xbmc/cores/VideoPlayer/VideoPlayer.cpp
++++ b/xbmc/cores/VideoPlayer/VideoPlayer.cpp
+@@ -103,6 +103,14 @@ bool IsKnownLanguage(const CLanguageTag& language)
+ {
+   return !language.IsUndetermined();
+ }
++
++#if defined(HAVE_LIBBLURAY)
++bool IsExternalSubtitleSource(int source)
++{
++  const int type = STREAM_SOURCE_MASK(source);
++  return type == STREAM_SOURCE_TEXT || type == STREAM_SOURCE_DEMUX_SUB;
++}
++#endif
+ } // unnamed namespace
+ 
+ class PredicateSubtitleFilter
+@@ -950,6 +958,7 @@ bool CVideoPlayer::OpenInputStream()
+     return false;
+   }
+ 
++  m_bluraySubtitleVisible.reset();
+   if (!m_pInputStream->Open())
+   {
+     CLog::Log(LOGERROR, "CVideoPlayer::OpenInputStream - error opening [{}]",
+@@ -3646,8 +3655,19 @@ void CVideoPlayer::HandleMessages()
+         }
+         else if (!st.IsCurrent(m_CurrentSubtitle) || m_CurrentSubtitle.demuxDisabled)
+         {
++#if defined(HAVE_LIBBLURAY)
++          const bool restoreDiscVisibility =
++              m_pInputStream && m_pInputStream->IsStreamType(DVDSTREAM_TYPE_BLURAY) &&
++              static_cast<CDVDInputStreamBluray&>(*m_pInputStream).IsNavigationPlayback() &&
++              STREAM_SOURCE_MASK(st.source) == STREAM_SOURCE_DEMUX &&
++              IsExternalSubtitleSource(m_CurrentSubtitle.source);
++#endif
+           // a stream disabled in the demuxer is only enabled again by a reopen
+           ReopenSubtitleStream(st);
++#if defined(HAVE_LIBBLURAY)
++          if (restoreDiscVisibility && st.IsCurrent(m_CurrentSubtitle) && m_bluraySubtitleVisible)
++            SetSubtitleVisibleInternal(*m_bluraySubtitleVisible);
++#endif
+         }
+       }
+     }
+@@ -3677,6 +3697,13 @@ void CVideoPlayer::HandleMessages()
+ 
+       SetSubtitleVisibleInternal(isVisible);
+ 
++#if defined(HAVE_LIBBLURAY)
++      if (m_pInputStream && m_pInputStream->IsStreamType(DVDSTREAM_TYPE_BLURAY) &&
++          static_cast<CDVDInputStreamBluray&>(*m_pInputStream).IsNavigationPlayback() &&
++          !IsExternalSubtitleSource(ss.source))
++        m_bluraySubtitleVisible = isVisible;
++#endif
++
+       // Image type subtitles (e.g. VOBSUB) can support "forced" flag on overlays (images)
+       // so you need to keep the stream open to parse "forced" flag on each image
+       // since we leave the stream open by default, it is necessary to close it
+@@ -5190,8 +5217,11 @@ int CVideoPlayer::OnDiscNavResult(void* pData, int iMessage)
+       break;
+     case BD_EVENT_PG_TEXTST:
+     {
+-      bool enable = (*static_cast<int*>(pData) != 0);
+-      m_VideoPlayerVideo->EnableSubtitle(enable);
++      const bool enable = *static_cast<int*>(pData) != 0;
++      m_bluraySubtitleVisible = enable;
++      // Disc navigation controls the built-in subtitle, not an external track.
++      if (!IsExternalSubtitleSource(m_CurrentSubtitle.source))
++        m_VideoPlayerVideo->EnableSubtitle(enable);
+     }
+     break;
+     case BD_EVENT_STILL_TIME:
+diff --git a/xbmc/cores/VideoPlayer/VideoPlayer.h b/xbmc/cores/VideoPlayer/VideoPlayer.h
+index 0387204..23384d6 100644
+--- a/xbmc/cores/VideoPlayer/VideoPlayer.h
++++ b/xbmc/cores/VideoPlayer/VideoPlayer.h
+@@ -689,6 +689,7 @@ protected:
+     int iSelectedAudioStream; // mpeg stream id, or -1 if disabled
+     int iSelectedVideoStream; // mpeg stream id or angle, -1 if disabled
+   } m_dvd;
++  std::optional<bool> m_bluraySubtitleVisible;
+ 
+   SPlayerState m_State;
+   double m_stateClock{0.0}; // GetCaughtUpClock() when m_State.time was set

@@ -150,6 +150,9 @@ configure_package() {
   if [ "${KODI_BLURAY_SUPPORT}" = yes ]; then
     PKG_DEPENDS_TARGET+=" libbluray"
     KODI_BLURAY="-DENABLE_BLURAY=ON"
+    if [ "${DEVICE}" = "ION-legacy" ]; then
+      KODI_BLURAY+=" -DENABLE_INTERNAL_BLURAY=OFF"
+    fi
   else
     KODI_BLURAY="-DENABLE_BLURAY=OFF"
   fi
@@ -337,6 +340,17 @@ makeinstall_host() {
 }
 
 pre_configure_target() {
+  if [ "${DEVICE}" = "ION-legacy" ] && [ "${KODI_BLURAY_SUPPORT}" = "yes" ]; then
+    local bluray_version="$(get_pkg_version libbluray)"
+    local bdj_dir="$(get_install_dir libbluray)/usr/share/java"
+
+    test "${bluray_version}" = "1.5.1" || die "Unexpected ION libbluray version"
+    test -s "${bdj_dir}/libbluray-j2se-${bluray_version}.jar" || die "Missing ION BDJ jar"
+    test -s "${bdj_dir}/libbluray-awt-j2se-${bluray_version}.jar" || die "Missing ION BDJ AWT jar"
+
+    PKG_CMAKE_OPTS_TARGET+=" -DBDJ_HOME=${bdj_dir}"
+  fi
+
   export LIBS="${LIBS} -lncurses"
   if [ "${TARGET_ARCH}" = "arm" ]; then
     LDFLAGS+=" -Wl,--allow-shlib-undefined"
