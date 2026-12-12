@@ -63,6 +63,19 @@ makeinstall_target() {
   # rename to not conflicting with Mesa libGL.so
     cp -P libGL.so* ${INSTALL}/usr/lib/libGL_nvidia-legacy.so.1
 
+  # Native NVIDIA GLES runtime for official Generic binary add-ons.
+  # Preserve desktop OpenGL, GLX and the existing EGL configuration.
+    install -m755 "libGLESv2.so.${PKG_VERSION}" "${INSTALL}/usr/lib/"
+    ln -sf "libGLESv2.so.${PKG_VERSION}" "${INSTALL}/usr/lib/libGLESv2.so.2"
+    ln -sf libGLESv2.so.2 "${INSTALL}/usr/lib/libGLESv2.so"
+
+    install -m755 "libGLESv1_CM.so.${PKG_VERSION}" "${INSTALL}/usr/lib/"
+    ln -sf "libGLESv1_CM.so.${PKG_VERSION}" "${INSTALL}/usr/lib/libGLESv1_CM.so.1"
+    ln -sf libGLESv1_CM.so.1 "${INSTALL}/usr/lib/libGLESv1_CM.so"
+
+    cmp -s "libGLESv2.so.${PKG_VERSION}" "${INSTALL}/usr/lib/libGLESv2.so.${PKG_VERSION}" || return 1
+    cmp -s "libGLESv1_CM.so.${PKG_VERSION}" "${INSTALL}/usr/lib/libGLESv1_CM.so.${PKG_VERSION}" || return 1
+
   mkdir -p ${INSTALL}/$(get_full_module_dir)/nvidia
     cp kernel/nvidia.ko ${INSTALL}/$(get_full_module_dir)/nvidia/nvidia.ko
 
