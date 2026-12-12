@@ -137,6 +137,11 @@ sync
 if [ "${BOOTLOADER}" = "syslinux" ]; then
   # create bootloader configuration
   echo "image: creating bootloader configuration..."
+  ION_SYSLINUX_ARGS=""
+  if [ "${DEVICE}" = "ION-legacy" ]; then
+    ION_SYSLINUX_ARGS=" ${SYSLINUX_PARAMETERS}"
+  fi
+
   cat <<EOF >"${IMG_TMP}/syslinux.cfg"
 SAY Wait for installer mode to start automatically in 5 seconds...
 SAY
@@ -160,7 +165,7 @@ LABEL live
 
 LABEL run
   KERNEL /${KERNEL_NAME}
-  APPEND boot=UUID=${UUID_SYSTEM} disk=UUID=${UUID_STORAGE} portable quiet
+  APPEND boot=UUID=${UUID_SYSTEM} disk=UUID=${UUID_STORAGE} portable quiet${ION_SYSLINUX_ARGS}
 EOF
 
   cat <<EOF >"${IMG_TMP}/grub.cfg"

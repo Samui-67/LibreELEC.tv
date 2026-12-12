@@ -17,3 +17,6 @@ ADDITIONAL_DRIVERS=""
 UDEVIL="yes"
 SWAP_SUPPORT="yes"
 SWAP_ENABLED_DEFAULT="no"
+
+# Initialize the BIOS framebuffer for the early ION splash.
+SYSLINUX_PARAMETERS="vga=0x318 fbcon=map:1 vt.global_cursor_default=0"
