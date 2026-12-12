@@ -97,6 +97,27 @@ Based directly on the upstream LibreELEC source tree,
 with individual, traceable commits and device-specific
 changes wherever possible.
 
+## Building ION Legacy
+
+ION Legacy is integrated into the standard LibreELEC build
+system as a dedicated Generic device.
+
+After installing the standard LibreELEC build dependencies:
+
+git clone -b ion-legacy https://github.com/Samui-67/LibreELEC.tv.git
+cd LibreELEC.tv
+PROJECT=Generic DEVICE=ION-legacy ARCH=x86_64 make image
+
+The goal is to build from the published source tree without
+private build environments or privately prepared binary
+components from this project.
+
+Independent clean-build reproducibility and source availability
+remain part of the final validation process.
+
+Standard build documentation:
+https://wiki.libreelec.tv/development/build-basics
+
 ## Linux kernel strategy
 
 The current ION-legacy device configuration explicitly selects
