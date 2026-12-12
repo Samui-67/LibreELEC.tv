@@ -105,7 +105,9 @@ system as a dedicated Generic device.
 After installing the standard LibreELEC build dependencies:
 
 git clone -b ion-legacy https://github.com/Samui-67/LibreELEC.tv.git
+
 cd LibreELEC.tv
+
 PROJECT=Generic DEVICE=ION-legacy ARCH=x86_64 make image
 
 The goal is to build from the published source tree without
