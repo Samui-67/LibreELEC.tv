@@ -30,7 +30,6 @@ Kodi as the primary user interface.
 
 - Google Chrome and Mozilla Firefox
 - VacuumTube for a dedicated YouTube experience
-- MakeMKV for extended optical media support
 - RetroArch integration for retro gaming
 - Dedicated application launchers accessible from Kodi
 - Managed X11 application sessions
