@@ -20,7 +20,7 @@ NVIDIA ION hardware within the current LibreELEC build system.
   as part of hardware validation
 - HDMI audio and Blu-ray playback support
 - Flatpak applications and RetroArch
-- A complete, compatible online add-on repository
+- Access to the original Kodi and LibreELEC add-on repositories
 
 ## Extended functionality through Flatpak
 
@@ -76,20 +76,23 @@ are introduced only where technically necessary.
 
 ## Add-on repository strategy
 
-The base operating system remains lightweight. Optional add-ons
-are not bundled as a complete ZIP catalogue inside SYSTEM.
+ION Legacy uses the original Kodi and LibreELEC Generic
+online add-on repositories.
 
-The goal is to make all compatible add-ons visible, selectable
-and installable on demand through Kodi's add-on manager,
-without requiring manual ZIP installation.
+- No independently hosted add-on repository.
+- No custom online package catalogue.
+- No optional ZIP catalogue bundled inside SYSTEM.
+- Add-ons are installed on demand through Kodi.
+- ION-specific starters retain their automatic build integration
+  and dedicated application settings.
+- Locally built add-on packages are retained for development
+  and compatibility testing.
 
-- Prefer the original Kodi repository.
-- Reuse compatible upstream LibreELEC packages wherever possible.
-- Provide ION-specific packages only where technically necessary.
-- Validate CPU, ABI, graphics and runtime compatibility.
-- Retain optional components outside the base SYSTEM.
+Compatibility of official binary add-ons with legacy ION hardware
+remains subject to hardware validation.
 
-Complete repository availability remains under validation.
+ION-specific binary packages that are not available upstream
+require coordination with the upstream maintainers.
 
 ## Development approach
 
