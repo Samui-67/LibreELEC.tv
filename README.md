@@ -13,7 +13,11 @@ NVIDIA ION hardware within the current LibreELEC build system.
 - Native NVIDIA 340.108 graphics support
 - Hardware-accelerated VDPAU video decoding
 - Native X11 and OpenGL rendering
-- Intel Atom Bonnell CPU compatibility
+- Intel Atom Bonnell CPU compatibility, including Atom 330
+- NVIDIA MCP79 first-generation ION graphics
+- Full HD (1080p) hardware-accelerated video playback
+- Side-by-side 3D playback and compatible TV detection
+  as part of hardware validation
 - HDMI audio and Blu-ray playback support
 - Flatpak applications and RetroArch
 - A complete, compatible online add-on repository
@@ -70,11 +74,84 @@ redistribution compliance.
 Compatible upstream packages are preferred. Custom packages
 are introduced only where technically necessary.
 
+## Add-on repository strategy
+
+The base operating system remains lightweight. Optional add-ons
+are not bundled as a complete ZIP catalogue inside SYSTEM.
+
+The goal is to make all compatible add-ons visible, selectable
+and installable on demand through Kodi's add-on manager,
+without requiring manual ZIP installation.
+
+- Prefer the original Kodi repository.
+- Reuse compatible upstream LibreELEC packages wherever possible.
+- Provide ION-specific packages only where technically necessary.
+- Validate CPU, ABI, graphics and runtime compatibility.
+- Retain optional components outside the base SYSTEM.
+
+Complete repository availability remains under validation.
+
 ## Development approach
 
 Based directly on the upstream LibreELEC source tree,
 with individual, traceable commits and device-specific
 changes wherever possible.
+
+## Linux kernel strategy
+
+The current ION-legacy device configuration explicitly selects
+Linux 6.6.71 for use with NVIDIA 340.108.
+
+The upstream LibreELEC default kernel is currently Linux 7.4-rc6.
+The ION-specific kernel selection is a deliberate compatibility
+measure for the current development and validation cycle.
+
+The immediate priority is to complete the existing working
+configuration and its compatible online add-on repository.
+
+Linux 7.x compatibility may be investigated in a separate
+development branch after the current configuration is complete.
+Such a migration is not intended to replace the working
+configuration before successful regression testing.
+
+A future kernel migration must preserve:
+
+- Native NVIDIA hardware acceleration
+- X11, OpenGL and VDPAU
+- Kodi playback and Blu-ray functionality
+- Flatpak applications and managed application sessions
+- RetroArch integration
+- Automatic HDMI audio handover
+- SATA and USB device handling
+- ACPI shutdown and reboot functionality
+- Compatible add-on availability
+
+Existing source improvements should be retained wherever
+technically compatible.
+
+Linux 7.x is not currently a validated ION configuration.
+
+## Licensing and redistribution
+
+Public binary releases are conditional on compliance with
+all applicable software licenses, including the NVIDIA
+340.108 proprietary driver license.
+
+Modified proprietary NVIDIA binaries must not be redistributed
+where prohibited by their license.
+
+Source code availability does not automatically establish
+permission to redistribute proprietary binary components.
+
+## ION-specific support
+
+Questions and issues specific to ION Legacy should be directed
+to the maintainer of this development fork:
+
+https://github.com/Samui-67/LibreELEC.tv
+
+ION Legacy is an independent development effort and should
+not be treated as an officially supported LibreELEC release.
 
 ## Acknowledgements
 
