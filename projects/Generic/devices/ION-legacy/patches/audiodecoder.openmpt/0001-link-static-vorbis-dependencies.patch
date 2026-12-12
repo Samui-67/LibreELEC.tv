@@ -1,0 +1,18 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -17,5 +17,14 @@
+ set(DEPLIBS ${OPENMPT_LIBRARIES} ${ZLIB_LIBRARIES})
+ 
++# Link the dependencies of the static libopenmpt library.
++find_library(ION_VORBISFILE_LIBRARY NAMES vorbisfile)
++find_library(ION_VORBIS_LIBRARY NAMES vorbis)
++find_library(ION_OGG_LIBRARY NAMES ogg)
++if(NOT ION_VORBISFILE_LIBRARY OR NOT ION_VORBIS_LIBRARY OR NOT ION_OGG_LIBRARY)
++  message(FATAL_ERROR "Missing static libopenmpt dependencies")
++endif()
++list(APPEND DEPLIBS ${ION_VORBISFILE_LIBRARY} ${ION_VORBIS_LIBRARY} ${ION_OGG_LIBRARY})
++
+ build_addon(audiodecoder.openmpt OPENMPT DEPLIBS)
+ 
+ include(CPack)
