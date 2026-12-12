@@ -76,26 +76,9 @@ To use password-based SSH access:
 After a fresh installation, verify the new SSH host key before
 accepting it in your SSH client.
 
-## Optional ZRAM
+## ZRAM
 
-ION Legacy includes optional compressed RAM swap using LZ4.
-ZRAM is disabled by default and can be enabled via SSH:
-
-```bash
-/usr/lib/ion-legacy/zram enable
-/usr/lib/ion-legacy/zram status
-```
-
-The logical swap capacity is 50% of the RAM available to Linux.
-Once enabled, ZRAM starts automatically on subsequent boots.
-To disable it:
-
-```bash
-/usr/lib/ion-legacy/zram disable
-```
-
-ZRAM may help under memory pressure when running Flatpak applications.
-It does not guarantee shorter video buffering times.
+ZRAM with LZ4 compression is enabled by default on ION Legacy.
 
 ## Development status
 

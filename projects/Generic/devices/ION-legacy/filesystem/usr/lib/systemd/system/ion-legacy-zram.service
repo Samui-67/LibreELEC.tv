@@ -1,9 +1,8 @@
 [Unit]
-Description=ION Legacy opt-in compressed RAM swap
+Description=ION Legacy compressed RAM swap
 RequiresMountsFor=/storage
 After=systemd-modules-load.service
 ConditionPathIsMountPoint=/storage
-ConditionPathExists=/storage/.config/ion-legacy/zram.conf
 
 [Service]
 Type=oneshot

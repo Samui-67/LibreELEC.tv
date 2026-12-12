@@ -1,6 +1,6 @@
 #!/usr/bin/python3
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Manage one opt-in ION zram swap device. Never initialize physical storage."""
+"""Manage one ION zram swap device. Never initialize physical storage."""
 
 import argparse
 import fcntl
@@ -34,7 +34,7 @@ class Zram:
         try:
             value = self.config.read_text(encoding="ascii").strip()
         except FileNotFoundError:
-            return False
+            return True
         if value not in {"enabled=yes", "enabled=no"}:
             raise ValueError(f"{self.config} must contain enabled=yes or enabled=no")
         return value == "enabled=yes"
