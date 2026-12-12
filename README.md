@@ -59,6 +59,44 @@ when required, keeping the base operating system lightweight.
 
 RetroArch integration is not limited to Flatpak.
 
+## SSH access
+
+SSH password authentication is disabled by default for security.
+SSH public-key authentication remains available when SSH is enabled
+and an authorized key has been configured.
+
+To use password-based SSH access:
+
+1. Open **Settings > LibreELEC > Services** in Kodi.
+2. Enable SSH if it is not already enabled.
+3. Turn off **Disable SSH Password**.
+4. Set a new SSH password when prompted.
+5. Connect as `root` using the device's IP address and the new password.
+
+After a fresh installation, verify the new SSH host key before
+accepting it in your SSH client.
+
+## Optional ZRAM
+
+ION Legacy includes optional compressed RAM swap using LZ4.
+ZRAM is disabled by default and can be enabled via SSH:
+
+```bash
+/usr/lib/ion-legacy/zram enable
+/usr/lib/ion-legacy/zram status
+```
+
+The logical swap capacity is 50% of the RAM available to Linux.
+Once enabled, ZRAM starts automatically on subsequent boots.
+To disable it:
+
+```bash
+/usr/lib/ion-legacy/zram disable
+```
+
+ZRAM may help under memory pressure when running Flatpak applications.
+It does not guarantee shorter video buffering times.
+
 ## Development status
 
 **Work in progress – not yet a production release.**
