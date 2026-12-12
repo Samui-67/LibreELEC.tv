@@ -8,8 +8,8 @@ ADDITIONAL_PACKAGES+=" ion-legacy-diagnostics mesa-demos vdpauinfo bdj-runtime"
 ADDON_PROJECT="ION-legacy"
 
 ROOT_PASSWORD="x"
-# ION uses a separately validated online repository.
-# Do not install the unfiltered LibreELEC repository.
+# Use the official LibreELEC Generic addon repository.
+ADDON_URL="${ADDON_SERVER_URL}/${ADDON_VERSION}/Generic/${TARGET_ARCH}"
 
 DRIVER_ADDONS_SUPPORT="no"
 ADDITIONAL_DRIVERS=""
