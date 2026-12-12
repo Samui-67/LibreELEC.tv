@@ -6,6 +6,42 @@
 
 unset _CACHE_PACKAGE_LOCAL _CACHE_PACKAGE_GLOBAL _DEBUG_DEPENDS_LIST _DEBUG_PACKAGE_LIST
 
+# Build and verify ION starters before image configuration.
+# Keep the add-on and image build environments separate.
+if [ "${PROJECT:-}" = "Generic" ] &&
+   [ "${DEVICE:-}" = "ION-legacy" ] &&
+   [ "${ARCH:-}" = "x86_64" ] &&
+   [ -z "${ION_STARTER_RUN:-}" ]; then
+
+  echo "Preparing required ION starter packages..."
+
+  ion_result=$(mktemp) || exit 1
+
+  if ! ./tools/ion-legacy-build-starters.sh --build "${ion_result}"; then
+    rm -f "${ion_result}"
+    echo "ION starter build failed" >&2
+    exit 1
+  fi
+
+  if ! IFS= read -r ION_STARTER_RUN < "${ion_result}"; then
+    rm -f "${ion_result}"
+    echo "Missing ION starter build result" >&2
+    exit 1
+  fi
+
+  rm -f "${ion_result}"
+
+  if [ -z "${ION_STARTER_RUN}" ] ||
+     [ ! -f "${ION_STARTER_RUN}/starters-complete" ] ||
+     [ ! -f "${ION_STARTER_RUN}/source-commit.txt" ] ||
+     [ "$(cat "${ION_STARTER_RUN}/source-commit.txt")" != "$(git rev-parse HEAD)" ]; then
+    echo "Invalid ION starter build provenance" >&2
+    exit 1
+  fi
+
+  export ION_STARTER_RUN
+fi
+
 . config/options ""
 . config/multithread
 . config/show_config

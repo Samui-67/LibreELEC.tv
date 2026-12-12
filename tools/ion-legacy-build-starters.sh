@@ -25,9 +25,11 @@ case "${1:-}" in
         exit 0
         ;;
     --build)
+        test "$#" -le 2
+        RESULT_FILE="${2:-}"
         ;;
     *)
-        echo "Usage: $0 --plan | --build" >&2
+        echo "Usage: $0 --plan | --build [result-file]" >&2
         exit 1
         ;;
 esac
@@ -161,6 +163,11 @@ PY
 )
 
 touch "$RUN/starters-complete"
+
+# Return the verified run directory to the image builder.
+if [ -n "${RESULT_FILE}" ]; then
+    printf '%s\n' "$RUN" > "$RESULT_FILE"
+fi
 
 echo "=== STARTER BUILD PASS ==="
 echo "Directory: $RUN"
