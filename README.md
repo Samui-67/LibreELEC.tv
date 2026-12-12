@@ -2,7 +2,7 @@
 
 **Preserve. Repair. Improve. Reuse.**
 
-![ION Legacy](projects/Generic/devices/ION-legacy/splash/splash-boot.png)
+![ION Legacy](docs/ion-legacy/ION-Legacy.png)
 
 An independent development branch restoring support for legacy
 NVIDIA ION hardware within the current LibreELEC build system.
