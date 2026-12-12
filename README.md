@@ -204,9 +204,6 @@ not be treated as an officially supported LibreELEC release.
 Thanks to the LibreELEC and Kodi developers and contributors
 who make this project possible.
 
-Special thanks to chewitt for his technical guidance
-and recommendations.
-
 ## Source and development history
 
 - [Development commits](https://github.com/Samui-67/LibreELEC.tv/commits/ion-legacy/)
