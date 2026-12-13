@@ -1,3 +1,11 @@
+Subject: [PATCH] ALSA: prefer basic stereo PCM on identified MCP79 HDMI
+
+For the HDMI device identified by the ION boot helper, prefer supported 16-bit stereo PCM at standard basic-audio rates. Keep passthrough and other ALSA outputs on their normal negotiation path.
+
+Integration: Samui-67 (ION Legacy)
+Origin: https://github.com/Samui-67/LibreELEC.tv/commit/40f76889813c8ca79f818fbacd86501241fe7efc
+
+diff --git a/xbmc/cores/AudioEngine/Sinks/AESinkALSA.cpp b/xbmc/cores/AudioEngine/Sinks/AESinkALSA.cpp
 --- a/xbmc/cores/AudioEngine/Sinks/AESinkALSA.cpp
 +++ b/xbmc/cores/AudioEngine/Sinks/AESinkALSA.cpp
 @@ -21,6 +21,7 @@

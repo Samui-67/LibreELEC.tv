@@ -1,3 +1,10 @@
+Subject: [PATCH] VideoPlayer: drain PCM at natural BD-J playlist boundaries
+
+Distinguish a pending navigation selection from natural playlist continuation, and drain the existing PCM output before a compatible BD-J playlist handoff. This records the ION integration, not original authorship of the underlying BD-J work.
+
+Integration: Samui-67 (ION Legacy)
+Origin: https://github.com/Samui-67/LibreELEC.tv/commit/4a02bdbc28726ce9c44402ab8959e8bf7c86476e
+
 diff --git a/xbmc/cores/VideoPlayer/DVDInputStreams/DVDInputStreamBluray.cpp b/xbmc/cores/VideoPlayer/DVDInputStreams/DVDInputStreamBluray.cpp
 index 6d6e3f0..c153211 100644
 --- a/xbmc/cores/VideoPlayer/DVDInputStreams/DVDInputStreamBluray.cpp

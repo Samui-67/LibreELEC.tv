@@ -1,3 +1,10 @@
+Subject: [PATCH] Storage: merge duplicate ION SATA media sources
+
+Recognize aliases of local SATA media paths and merge duplicate configured and detected sources while retaining the configured share information.
+
+Integration: Samui-67 (ION Legacy)
+Origin: https://github.com/Samui-67/LibreELEC.tv/commit/f2ede51da64b4a195d694562fb99275e40c4165d
+
 diff --git a/xbmc/platform/linux/storage/UDevProvider.cpp b/xbmc/platform/linux/storage/UDevProvider.cpp
 index 7284244e32e8505af6117151208203d6e184d748..94c909f1e4375e4b31527b269bbe2cb0fa077488 100644
 --- a/xbmc/platform/linux/storage/UDevProvider.cpp

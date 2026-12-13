@@ -1,5 +1,10 @@
 Subject: [PATCH] Validate ACPI responses and own notifier lifetimes
 
+Validate ACPI response handling and track notifier context ownership and retirement. Retain the existing ION ACPI compatibility work and document its integration separately from original driver authorship.
+
+Integration: Samui-67 (ION Legacy)
+Origin: https://github.com/Samui-67/LibreELEC.tv/commit/c9647f101c1166263e7039a7228a03002ca36861
+
 diff --git a/kernel/nv-acpi.c b/kernel/nv-acpi.c
 index 4ec8931..e024b48 100644
 --- a/kernel/nv-acpi.c
@@ -953,6 +958,7 @@ index 4ec8931..e024b48 100644
  void NV_API_CALL nv_acpi_methods_init(NvU32 *handlePresent)
  {
      *handlePresent = 0;
+diff --git a/kernel/nv.c b/kernel/nv.c
 --- a/kernel/nv.c
 +++ b/kernel/nv.c
 @@ -1430,8 +1430,10 @@
@@ -966,6 +972,7 @@ index 4ec8931..e024b48 100644
              if (!(nv->flags & NV_FLAG_PERSISTENT_SW_STATE))
              {
                  tasklet_kill(&nvl->tasklet);
+diff --git a/kernel/nv-linux.h b/kernel/nv-linux.h
 --- a/kernel/nv-linux.h
 +++ b/kernel/nv-linux.h
 @@ -1907,6 +1907,7 @@
@@ -976,6 +983,7 @@ index 4ec8931..e024b48 100644
      }
  
  /*
+diff --git a/kernel/nv.h b/kernel/nv.h
 --- a/kernel/nv.h
 +++ b/kernel/nv.h
 @@ -599,6 +599,7 @@

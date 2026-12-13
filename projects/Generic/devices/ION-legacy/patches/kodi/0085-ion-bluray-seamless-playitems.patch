@@ -2,6 +2,9 @@ Subject: [PATCH] Continue compatible SDR Blu-ray play items on ION
 
 Adapted from the CB1 seamless-playitems policy (CroqueMr/CB1 and SamuriHL/CoreELEC), retaining Kodi and libbluray event handling. GPL-2.0-or-later.
 
+Integration: Samui-67 (ION Legacy)
+Origin: https://github.com/Samui-67/LibreELEC.tv/commit/4a02bdbc28726ce9c44402ab8959e8bf7c86476e
+
 diff --git a/xbmc/cores/VideoPlayer/DVDInputStreams/DVDInputStreamBluray.cpp b/xbmc/cores/VideoPlayer/DVDInputStreams/DVDInputStreamBluray.cpp
 index 2bae7f0..2b33c70 100644
 --- a/xbmc/cores/VideoPlayer/DVDInputStreams/DVDInputStreamBluray.cpp

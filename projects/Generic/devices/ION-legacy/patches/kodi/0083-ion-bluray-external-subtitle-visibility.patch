@@ -2,6 +2,9 @@ Subject: [PATCH] ION: Keep disc subtitle visibility separate from external track
 
 Adapt the ION 017 visibility fix (derived from matthane CoreELEC commit 4dd52e69fb695a969dd1c5aab83910c4170fdd8b, Hades patch 9554) to current Kodi. This change only restores renderer visibility; direct disc subtitle selection is not added.
 
+Integration: Samui-67 (ION Legacy)
+Origin: https://github.com/Samui-67/LibreELEC.tv/commit/4a02bdbc28726ce9c44402ab8959e8bf7c86476e
+
 diff --git a/xbmc/cores/VideoPlayer/DVDInputStreams/DVDInputStreamBluray.h b/xbmc/cores/VideoPlayer/DVDInputStreams/DVDInputStreamBluray.h
 index 3089b14..db98e07 100644
 --- a/xbmc/cores/VideoPlayer/DVDInputStreams/DVDInputStreamBluray.h

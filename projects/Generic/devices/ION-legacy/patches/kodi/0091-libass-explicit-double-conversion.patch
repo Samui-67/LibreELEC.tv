@@ -1,3 +1,11 @@
+Subject: [PATCH] VideoPlayer: convert libass pixel aspect explicitly to double
+
+Convert the positive float pixel-aspect value explicitly before dividing by it for libass, preserving the existing fallback and ratio.
+
+Integration: Samui-67 (ION Legacy)
+Origin: https://github.com/Samui-67/LibreELEC.tv/commit/d33df8f547a9bb2dde745028bccad3ec85dbd558
+
+diff --git a/xbmc/cores/VideoPlayer/DVDSubtitles/DVDSubtitlesLibass.cpp b/xbmc/cores/VideoPlayer/DVDSubtitles/DVDSubtitlesLibass.cpp
 --- a/xbmc/cores/VideoPlayer/DVDSubtitles/DVDSubtitlesLibass.cpp
 +++ b/xbmc/cores/VideoPlayer/DVDSubtitles/DVDSubtitlesLibass.cpp
 @@ -352,7 +352,7 @@

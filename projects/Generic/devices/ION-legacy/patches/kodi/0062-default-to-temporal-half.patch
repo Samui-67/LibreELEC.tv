@@ -3,6 +3,10 @@ Subject: [PATCH] vdpau: select temporal half on ION when supported
 The MCP79 can sustain one temporal mixer output per input picture on the target.
 Keep explicit methods selectable and use one default for mixer setup and output.
 
+Integration: Samui-67 (ION Legacy)
+Origin: https://github.com/Samui-67/LibreELEC.tv/commit/bbb5bb376cf6aa3cf7e0c6fe45037c3c85b68e84
+
+diff --git a/xbmc/cores/VideoPlayer/DVDCodecs/Video/VDPAU.cpp b/xbmc/cores/VideoPlayer/DVDCodecs/Video/VDPAU.cpp
 --- a/xbmc/cores/VideoPlayer/DVDCodecs/Video/VDPAU.cpp
 +++ b/xbmc/cores/VideoPlayer/DVDCodecs/Video/VDPAU.cpp
 @@ -2222,8 +2222,8 @@

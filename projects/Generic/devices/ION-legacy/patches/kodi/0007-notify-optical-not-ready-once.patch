@@ -1,3 +1,10 @@
+Subject: [PATCH] Storage: notify optical not-ready state only once
+
+Avoid repeatedly refreshing the file manager during a persistent optical-drive not-ready state. Notify on the transition instead of every polling cycle.
+
+Integration: Samui-67 (ION Legacy)
+Origin: https://github.com/Samui-67/LibreELEC.tv/commit/f5fa479f8659dea634ca9464de1303ca46dd1a1c
+
 diff --git a/xbmc/storage/DetectDVDType.cpp b/xbmc/storage/DetectDVDType.cpp
 index 2155f15cd1d00c97bc5ba72bd02a3832d2427a53..3e5edf0bd15014bcd87552f6feecfb7a314fb8e8 100644
 --- a/xbmc/storage/DetectDVDType.cpp

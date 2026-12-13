@@ -1,6 +1,11 @@
 From: ION Legacy contributors
 Subject: [PATCH] Offer exclusive VFS directory creation to FFmpeg Direct
 
+Provide an exclusive directory-creation interface for inputstream.ffmpegdirect so a Timeshift session can reserve its own buffer path without accepting an existing directory. Retain the normal create behavior for other callers.
+
+Integration: Samui-67 (ION Legacy)
+Origin: https://github.com/Samui-67/LibreELEC.tv/commit/a82b48886ceb80e76a9c7ca0546bc2f924f079ae
+
 diff --git a/xbmc/addons/interfaces/AddonBase.cpp b/xbmc/addons/interfaces/AddonBase.cpp
 --- a/xbmc/addons/interfaces/AddonBase.cpp
 +++ b/xbmc/addons/interfaces/AddonBase.cpp

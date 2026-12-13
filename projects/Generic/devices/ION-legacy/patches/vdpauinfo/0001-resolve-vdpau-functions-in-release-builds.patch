@@ -1,3 +1,11 @@
+Subject: [PATCH] vdpauinfo: resolve VDPAU functions in release builds
+
+Resolve and validate VDPAU function pointers outside assert expressions so release builds still initialize them. Report initialization failures and clean up the VDPAU device and X11 display.
+
+Integration: Samui-67 (ION Legacy)
+Origin: https://github.com/Samui-67/LibreELEC.tv/commit/d47267a4f3d3d7d2f88de4aa37780358e57ae47d
+
+diff --git a/VDPDeviceImpl.h b/VDPDeviceImpl.h
 --- a/VDPDeviceImpl.h
 +++ b/VDPDeviceImpl.h
 @@ -1,6 +1,7 @@
@@ -26,6 +34,7 @@
  VDPDeviceImpl::VDPDeviceImpl(VdpDevice device, VdpGetProcAddress *get_proc_address):
      device(device)
  {
+diff --git a/vdpauinfo.cpp b/vdpauinfo.cpp
 --- a/vdpauinfo.cpp
 +++ b/vdpauinfo.cpp
 @@ -480,6 +480,12 @@

@@ -1,3 +1,11 @@
+Subject: [PATCH] xorg-launch-helper: retry interrupted waits for Xorg
+
+Retry waitpid when interrupted by a signal and only interpret the exit status after the expected Xorg child has been reaped.
+
+Integration: Samui-67 (ION Legacy)
+Origin: https://github.com/Samui-67/LibreELEC.tv/commit/2e49fbcb38069e5565d85d9be6fb6646aa0563e0
+
+diff --git a/src/main.c b/src/main.c
 --- a/src/main.c
 +++ b/src/main.c
 @@ -103,8 +103,10 @@

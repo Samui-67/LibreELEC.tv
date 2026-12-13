@@ -1,6 +1,11 @@
 From: ION Legacy contributors
 Subject: [PATCH] Reserve owned Timeshift paths before opening the index
 
+Reserve a distinct owned directory for each Timeshift session before opening its index. Track the session path and release its own files and state rather than sharing a stream-derived buffer path.
+
+Integration: Samui-67 (ION Legacy)
+Origin: https://github.com/Samui-67/LibreELEC.tv/commit/a82b48886ceb80e76a9c7ca0546bc2f924f079ae
+
 diff --git a/src/stream/TimeshiftBuffer.cpp b/src/stream/TimeshiftBuffer.cpp
 --- a/src/stream/TimeshiftBuffer.cpp
 +++ b/src/stream/TimeshiftBuffer.cpp

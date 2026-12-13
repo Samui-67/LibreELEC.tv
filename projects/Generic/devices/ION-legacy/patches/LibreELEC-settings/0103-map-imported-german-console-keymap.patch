@@ -1,5 +1,11 @@
 Subject: [PATCH] Settings: translate the inherited German console layout to XKB
 
+Translate an inherited de-latin1-nodeadkeys console layout to the corresponding XKB layout and variant, and prefer XKB settings when setxkbmap is available.
+
+Integration: Samui-67 (ION Legacy)
+Origin: https://github.com/Samui-67/LibreELEC.tv/commit/8797a02f9f94b632cc9ddfa4c55ec10795cb151e
+
+diff --git a/resources/lib/modules/system.py b/resources/lib/modules/system.py
 --- a/resources/lib/modules/system.py
 +++ b/resources/lib/modules/system.py
 @@ -307,7 +307,15 @@

@@ -4,6 +4,9 @@ Adapt the ION 017 disc selection behavior to the current Kodi player. Preserve
 libbluray return semantics and existing renderer selection. Do not select disc
 streams for external subtitles or non-navigation playback.
 
+Integration: Samui-67 (ION Legacy)
+Origin: https://github.com/Samui-67/LibreELEC.tv/commit/4a02bdbc28726ce9c44402ab8959e8bf7c86476e
+
 diff --git a/xbmc/cores/VideoPlayer/DVDInputStreams/DVDInputStreamBluray.cpp b/xbmc/cores/VideoPlayer/DVDInputStreams/DVDInputStreamBluray.cpp
 index c153211..2bae7f0 100644
 --- a/xbmc/cores/VideoPlayer/DVDInputStreams/DVDInputStreamBluray.cpp

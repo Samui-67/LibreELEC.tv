@@ -4,6 +4,9 @@ Subject: [PATCH] Declare the Kodi Python API used by the cleanup service
 The InputStream binary's generated dependencies describe its native
 APIs. resources/lib/runner.py also needs the Kodi Python API.
 
+Integration: Samui-67 (ION Legacy)
+Origin: https://github.com/Samui-67/LibreELEC.tv/commit/a82b48886ceb80e76a9c7ca0546bc2f924f079ae
+
 diff --git a/inputstream.ffmpegdirect/addon.xml.in b/inputstream.ffmpegdirect/addon.xml.in
 --- a/inputstream.ffmpegdirect/addon.xml.in
 +++ b/inputstream.ffmpegdirect/addon.xml.in

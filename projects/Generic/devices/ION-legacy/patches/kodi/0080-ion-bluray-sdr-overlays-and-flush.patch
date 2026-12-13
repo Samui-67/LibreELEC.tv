@@ -6,6 +6,10 @@ work by CroqueMR, Team Kodi and avdvplus contributors (see original
 kodi-9995-cb1-bluray-overlay.patch), and playlist fix from 78andyp and Team Kodi.
 GPL-2.0-or-later; existing source notices retained.
 
+Integration: Samui-67 (ION Legacy)
+Origin: https://github.com/Samui-67/LibreELEC.tv/commit/4a02bdbc28726ce9c44402ab8959e8bf7c86476e
+
+diff --git a/xbmc/cores/VideoPlayer/DVDCodecs/Overlay/DVDOverlay.h b/xbmc/cores/VideoPlayer/DVDCodecs/Overlay/DVDOverlay.h
 --- a/xbmc/cores/VideoPlayer/DVDCodecs/Overlay/DVDOverlay.h
 +++ b/xbmc/cores/VideoPlayer/DVDCodecs/Overlay/DVDOverlay.h
 @@ -71,7 +71,8 @@
@@ -18,6 +22,7 @@ GPL-2.0-or-later; existing source notices retained.
    }
  
    bool IsOverlayType(DVDOverlayType type) const { return (m_type == type); }
+diff --git a/xbmc/cores/VideoPlayer/DVDInputStreams/DVDInputStreamBluray.cpp b/xbmc/cores/VideoPlayer/DVDInputStreams/DVDInputStreamBluray.cpp
 --- a/xbmc/cores/VideoPlayer/DVDInputStreams/DVDInputStreamBluray.cpp
 +++ b/xbmc/cores/VideoPlayer/DVDInputStreams/DVDInputStreamBluray.cpp
 @@ -806,8 +806,11 @@
@@ -134,6 +139,7 @@ GPL-2.0-or-later; existing source notices retained.
  }
  #endif
  
+diff --git a/xbmc/cores/VideoPlayer/DVDInputStreams/DVDInputStreamBluray.h b/xbmc/cores/VideoPlayer/DVDInputStreams/DVDInputStreamBluray.h
 --- a/xbmc/cores/VideoPlayer/DVDInputStreams/DVDInputStreamBluray.h
 +++ b/xbmc/cores/VideoPlayer/DVDInputStreams/DVDInputStreamBluray.h
 @@ -15,9 +15,11 @@
@@ -179,6 +185,7 @@ GPL-2.0-or-later; existing source notices retained.
    SPlane m_planes[2];
    enum EHoldState
    {
+diff --git a/xbmc/cores/VideoPlayer/VideoPlayer.cpp b/xbmc/cores/VideoPlayer/VideoPlayer.cpp
 --- a/xbmc/cores/VideoPlayer/VideoPlayer.cpp
 +++ b/xbmc/cores/VideoPlayer/VideoPlayer.cpp
 @@ -1678,6 +1678,11 @@
@@ -218,6 +225,7 @@ GPL-2.0-or-later; existing source notices retained.
  
      // purge any pending PLAYER_STARTED messages
      m_messenger.Flush(CDVDMsg::PLAYER_STARTED);
+diff --git a/xbmc/cores/VideoPlayer/VideoPlayerSubtitle.h b/xbmc/cores/VideoPlayer/VideoPlayerSubtitle.h
 --- a/xbmc/cores/VideoPlayer/VideoPlayerSubtitle.h
 +++ b/xbmc/cores/VideoPlayer/VideoPlayerSubtitle.h
 @@ -45,7 +45,7 @@
@@ -229,6 +237,7 @@ GPL-2.0-or-later; existing source notices retained.
  private:
    CDVDOverlayContainer* m_pOverlayContainer;
  
+diff --git a/xbmc/filesystem/BlurayDirectory.cpp b/xbmc/filesystem/BlurayDirectory.cpp
 --- a/xbmc/filesystem/BlurayDirectory.cpp
 +++ b/xbmc/filesystem/BlurayDirectory.cpp
 @@ -185,7 +185,7 @@

@@ -1,3 +1,11 @@
+Subject: [PATCH] Xorg: avoid the C23 bool keyword in the option union
+
+Rename the boolean union member and its references to avoid using bool as an identifier with newer C compilers.
+
+Integration: Samui-67 (ION Legacy)
+Origin: https://github.com/Samui-67/LibreELEC.tv/commit/05543ba112a11a6a9412ad9d941f7516a5b03585
+
+diff --git a/hw/xfree86/common/xf86Opt.h b/hw/xfree86/common/xf86Opt.h
 --- a/hw/xfree86/common/xf86Opt.h
 +++ b/hw/xfree86/common/xf86Opt.h
 @@ -41,7 +41,7 @@
@@ -9,6 +17,7 @@
      OptFrequency freq;
  } ValueUnion;
  
+diff --git a/hw/xfree86/common/xf86Option.c b/hw/xfree86/common/xf86Option.c
 --- a/hw/xfree86/common/xf86Option.c
 +++ b/hw/xfree86/common/xf86Option.c
 @@ -213,7 +213,7 @@
