@@ -1,5 +1,12 @@
 # LibreELEC 13 – ION Legacy
 
+> **Nouveau-Legacy experiment (6.6.71):** This branch contains a separate
+> source-level candidate device based on the Nouveau work linked in the
+> [integration notes](docs/ion-legacy/nouveau-reference/README.md).
+> No Nouveau image has been built or hardware-tested yet. The existing
+> ION-legacy device continues to use NVIDIA 340.108. See the integration
+> notes for the distinct experimental device and its limitations.
+
 **Preserve. Repair. Improve. Reuse.**
 
 ![ION Legacy](docs/ion-legacy/ION-Legacy.png)
