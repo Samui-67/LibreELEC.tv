@@ -188,9 +188,12 @@ The separate [ion-legacy-kernel7](https://github.com/Samui-67/LibreELEC.tv/tree/
 branch now contains a Linux 7.4-rc6 / NVIDIA 340.108 compatibility
 candidate. On 13 December 2026 a complete private image was built
 and its integrity verified. Initial ASRock ION 330 hardware tests
-report working boot, VDR, SSH and hardware acceleration.
+report working boot, VDR, SSH and hardware acceleration. ZRAM with LZ4
+is active, and Chrome, Firefox, VacuumTube and RetroArch have been
+installed and reported working. Detailed hardware video decoding and
+regression checks remain open.
 
-Further application tests, performance measurements and independent
+Further validation, performance measurements and independent
 standard-build reproducibility remain pending. The linked NVIDIA object
 has not passed objtool validation; the experimental package still
 requires explicit opt-in. The experimental branch is available as
