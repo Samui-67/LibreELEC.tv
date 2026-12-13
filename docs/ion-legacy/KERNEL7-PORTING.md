@@ -141,3 +141,29 @@ has been changed. No complete module, final modpost or runtime result exists.
 The remaining task is to establish a validation-preserving compatibility
 approach with upstream expertise. Keep the experimental source checkpoint
 separate from the working Linux 6.6 reference. No public binary release.
+
+## Isolated NVIDIA module link milestone — 2026-12-13
+
+Current status supersedes earlier statements that no final module exists.
+Source checkpoint: `615a5ea4fd` (patches 0003–0010). An isolated local
+compile-only experiment used the documented module-specific Debian objtool
+exception for the linked NVIDIA object. The normal kernel and reference
+configuration were not changed. The exception is not in the source branch.
+The proprietary RM object remains unchanged.
+
+- NVIDIA build exit 0; modpost and final module link completed.
+- Driver 340.108, license NVIDIA, vermagic `7.4.0-rc6 SMP preempt mod_unload`.
+- ELF64 x86-64 relocatable module, 14,471,032 bytes (unstripped).
+- SHA256: `cf343760a0a2b1ec6077be07dfabd2b11df602a66214b1e1a9b20a00dc05a3aa`.
+- Build ID: `d528807e4891f1bc85fa5b354657d77e468aceb1`.
+- 191 final imports; zero unresolved and zero GPL-only imports in the
+  comparison with the built kernel Module.symvers.
+- Modpost warning: missing MODULE_DESCRIPTION(); nonfatal.
+- All six kernel artifact hashes and module checksum passed again.
+- Evidence: local logs Kernel7-31 through Kernel7-33.
+
+Objtool validation of the linked NVIDIA object was NOT performed. K7-018
+remains a validation blocker. The symbol inventory does not establish ABI,
+control-flow, runtime, or hardware correctness. VMA lifetime, GEM/PRIME
+ownership and ACPI behavior remain unvalidated. No module installed, loaded,
+or included in an image by this checkpoint. No binary distribution.
