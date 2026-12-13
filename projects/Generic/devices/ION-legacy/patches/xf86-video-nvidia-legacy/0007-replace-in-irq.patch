@@ -1,0 +1,38 @@
+Subject: nvidia: replace obsolete in_irq alias
+
+Use in_hardirq() to preserve the existing hard IRQ context test after removal of in_irq().
+
+Reference: Linux treewide removal of in_irq(), 2025-10-24
+https://lists.openwall.net/linux-kernel/2025/10/24/1440
+
+ION Legacy incident: K7-015
+
+--- a/kernel/os-interface.c
++++ b/kernel/os-interface.c
+@@ -220,7 +220,7 @@
+ 
+ BOOL NV_API_CALL os_is_isr(void)
+ {
+-    return (in_irq());
++    return (in_hardirq());
+ }
+ 
+ // return TRUE if the caller is the super-user
+@@ -480,7 +480,7 @@
+     nv_gettimeofday(&tm1);
+ #endif
+ 
+-    if (in_irq() && (MicroSeconds > NV_MAX_ISR_DELAY_US))
++    if (in_hardirq() && (MicroSeconds > NV_MAX_ISR_DELAY_US))
+         return RM_ERROR;
+     
+     mdelay_safe_msec = MicroSeconds / 1000;
+@@ -525,7 +525,7 @@
+     tm_start = tm_aux;
+ #endif
+ 
+-    if (in_irq() && (MilliSeconds > NV_MAX_ISR_DELAY_MS))
++    if (in_hardirq() && (MilliSeconds > NV_MAX_ISR_DELAY_MS))
+         return RM_ERROR;
+ 
+     if (!NV_MAY_SLEEP()) 

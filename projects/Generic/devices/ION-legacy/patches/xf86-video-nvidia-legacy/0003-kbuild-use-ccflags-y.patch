@@ -1,0 +1,108 @@
+Subject: kbuild: use ccflags-y for NVIDIA 340.108
+
+Linux removed support for EXTRA_CFLAGS.
+Preserve the existing NVIDIA compiler flags by using ccflags-y.
+
+Reference: Masahiro Yamada, 2025-02-05,
+kbuild: remove EXTRA_*FLAGS support
+https://lkml.iu.edu/hypermail/linux/kernel/2502.0/05254.html
+
+ION Legacy incident: K7-009
+
+--- a/kernel/Makefile
++++ b/kernel/Makefile
+@@ -164,16 +164,16 @@
+ #
+ 
+ ifdef NV_BUILD_MODULE_INSTANCES
+- EXTRA_CFLAGS += -DNV_BUILD_MODULE_INSTANCES=1
++ ccflags-y += -DNV_BUILD_MODULE_INSTANCES=1
+  ifneq ($(NV_MODULE_SUFFIX),frontend)
+- EXTRA_CFLAGS += -DNV_MODULE_INSTANCE=$(NV_MODULE_SUFFIX)
++ ccflags-y += -DNV_MODULE_INSTANCE=$(NV_MODULE_SUFFIX)
+  endif
+ else
+- EXTRA_CFLAGS += -DNV_MODULE_INSTANCE=0
+- EXTRA_CFLAGS += -DNV_BUILD_MODULE_INSTANCES=0
+-endif
+-
+-EXTRA_CFLAGS += -UDEBUG -U_DEBUG -DNDEBUG
++ ccflags-y += -DNV_MODULE_INSTANCE=0
++ ccflags-y += -DNV_BUILD_MODULE_INSTANCES=0
++endif
++
++ccflags-y += -UDEBUG -U_DEBUG -DNDEBUG
+ 
+ #
+ # Include common definitions; we rely on the definition of the source path to
+--- a/kernel/nvidia-modules-common.mk
++++ b/kernel/nvidia-modules-common.mk
+@@ -37,8 +37,8 @@
+ # warning types that are of little interest to us.
+ #
+ 
+-EXTRA_CFLAGS += -I$(src)
+-EXTRA_CFLAGS += -Wall -MD $(DEFINES) $(INCLUDES) -Wsign-compare -Wno-cast-qual -Wno-error
++ccflags-y += -I$(src)
++ccflags-y += -Wall -MD $(DEFINES) $(INCLUDES) -Wsign-compare -Wno-cast-qual -Wno-error
+ 
+ #
+ # Output directory for the build; default to the source directory if not set.
+@@ -116,13 +116,13 @@
+ # NVIDIA specific CFLAGS and #define's.
+ #
+ 
+-EXTRA_CFLAGS += -D__KERNEL__ -DMODULE -DNVRM -DNV_VERSION_STRING=\"340.108\" -Wno-unused-function -Wuninitialized -fno-strict-aliasing -mno-red-zone -mcmodel=kernel -DNV_UVM_ENABLE -D__linux__ -DNV_DEV_NAME=\"$(MODULE_NAME)\"
++ccflags-y += -D__KERNEL__ -DMODULE -DNVRM -DNV_VERSION_STRING=\"340.108\" -Wno-unused-function -Wuninitialized -fno-strict-aliasing -mno-red-zone -mcmodel=kernel -DNV_UVM_ENABLE -D__linux__ -DNV_DEV_NAME=\"$(MODULE_NAME)\"
+ 
+ #
+ # Detect SGI UV systems and apply system-specific optimizations.
+ #
+ ifneq ($(wildcard /proc/sgi_uv),)
+- EXTRA_CFLAGS += -DNV_CONFIG_X86_UV
++ ccflags-y += -DNV_CONFIG_X86_UV
+ endif
+ 
+ #
+--- a/kernel/uvm/Makefile
++++ b/kernel/uvm/Makefile
+@@ -47,14 +47,14 @@
+ UVM_BUILD_TYPE ?= release
+ 
+ ifeq ($(UVM_BUILD_TYPE),debug)
+-  EXTRA_CFLAGS += -DDEBUG -O0 -g
++  ccflags-y += -DDEBUG -O0 -g
+ else
+     ifeq ($(UVM_BUILD_TYPE),develop)
+ 	  # -DDEBUG is required, in order to allow pr_devel() print statements to
+ 	  # work:
+-      EXTRA_CFLAGS += -DDEBUG -O2
++      ccflags-y += -DDEBUG -O2
+ 	else
+-      EXTRA_CFLAGS += -O2
++      ccflags-y += -O2
+     endif
+ endif
+ 
+@@ -201,9 +201,9 @@
+     NV_DEFINES += -DNVIDIA_UVM_RM_ENABLED
+ endif
+ 
+-EXTRA_CFLAGS += $(NV_DEFINES) $(NV_TARGET_DEFINES) $(NV_INCLUDES)
+-
+-ccflags-y += $(EXTRA_CFLAGS)
++ccflags-y += $(NV_DEFINES) $(NV_TARGET_DEFINES) $(NV_INCLUDES)
++
++ccflags-y += $(ccflags-y)
+ 
+ RM_MODULE_SYMVERS:= $(RM_OUT_DIR)/Module.symvers
+ UVM_MODULE_SYMVERS:= $(obj)/Module.symvers
+@@ -229,7 +229,7 @@
+ 	@echo "NVIDIA UVM: CC=$(CC), HOST_CC=$(HOST_CC) NV_TARGET_ARCH=$(NV_TARGET_ARCH)"
+ 	@echo "NVIDIA UVM: CONFTEST=$(CONFTEST)"
+ 	@echo "KERNEL_SOURCES: $(KERNEL_SOURCES)"
+-	@echo "EXTRA_CFLAGS: $(EXTRA_CFLAGS)"
++	@echo "ccflags-y: $(ccflags-y)"
+ endif
+ 
+ .PHONY: debug_diagnostics_printing

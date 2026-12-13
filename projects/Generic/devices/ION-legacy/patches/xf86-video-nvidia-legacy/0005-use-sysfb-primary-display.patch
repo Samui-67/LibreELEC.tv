@@ -1,0 +1,57 @@
+Subject: nvidia: use sysfb primary display information
+
+Preserve VGA detection and EFI framebuffer information using the current sysfb display structure.
+
+Reference: Thomas Zimmermann, 2025-11-26,
+sysfb: Replace screen_info with sysfb_primary_display
+https://lists.openwall.net/linux-kernel/2025/11/26/1397
+
+ION Legacy incident: K7-011
+
+--- a/kernel/nv.c
++++ b/kernel/nv.c
+@@ -11,6 +11,7 @@
+ #include "nv-misc.h"
+ #include "os-interface.h"
+ #include "nv-linux.h"
++#include <linux/sysfb.h>
+ #include "nv-p2p.h"
+ #include "nv-reg.h"
+ #include "rmil.h"
+@@ -1457,7 +1458,7 @@
+ #endif
+ #if !defined(NV_VMWARE) && \
+   (defined(NVCPU_X86) || defined(NVCPU_X86_64))
+-        if (nv->primary_vga && (screen_info.orig_video_isVGA != 0x01))
++        if (nv->primary_vga && (sysfb_primary_display.screen.orig_video_isVGA != 0x01))
+         {
+             if (!nv_fbdev_failure_detected)
+             {
+--- a/kernel/os-interface.c
++++ b/kernel/os-interface.c
+@@ -13,6 +13,7 @@
+ 
+ #include "os-interface.h"
+ #include "nv-linux.h"
++#include <linux/sysfb.h>
+ #include "nv-time.h"
+ 
+ RM_STATUS NV_API_CALL os_disable_console_access(void)
+@@ -1152,12 +1153,12 @@
+ #if !defined(NV_VMWARE) && (defined(NVCPU_X86) || defined(NVCPU_X86_64))
+     if (NV_EFI_ENABLED())
+     {
+-        *pPhysicalAddress = screen_info.lfb_base;
++        *pPhysicalAddress = sysfb_primary_display.screen.lfb_base;
+ #if defined(VIDEO_CAPABILITY_64BIT_BASE)
+-        *pPhysicalAddress |= (NvU64)screen_info.ext_lfb_base << 32;
+-#endif
+-        *pHeight = screen_info.lfb_height;
+-        *pPitch = screen_info.lfb_linelength;
++        *pPhysicalAddress |= (NvU64)sysfb_primary_display.screen.ext_lfb_base << 32;
++#endif
++        *pHeight = sysfb_primary_display.screen.lfb_height;
++        *pPitch = sysfb_primary_display.screen.lfb_linelength;
+         return RM_OK;
+     }
+ #endif
