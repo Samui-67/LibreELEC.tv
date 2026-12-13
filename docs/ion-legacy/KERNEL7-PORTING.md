@@ -119,3 +119,25 @@ is required before modpost, module loading, or an image build. VMA lifetime,
 GEM/PRIME page ownership, ACPI event handling and ION hardware behavior
 remain unvalidated. AGP and dynamic hotplug are outside the candidate scope.
 No hardware compatibility or release claim. Keep the 6.6 reference unchanged.
+
+## K7-018 follow-up: vendor metadata and independent Debian reproduction
+
+The metadata inventory of the unchanged NVIDIA 340.108 resource manager
+completed. Its ELF object has 13 sections; no debug or unwind sections or
+additional vendor metadata sidecars were found by this inventory. All six
+kernel artifact hashes and reference protection passed. This is an inventory,
+not proof that no additional metadata exists elsewhere.
+
+Independent evidence: Debian bug #1107953, reported 2025-06-17, describes
+NVIDIA 340xx failing at the identical .text+0xa34 intra-function call.
+Its Linux 6.12/6.15 comparison reports exit codes 0 and 255, respectively,
+consistent with our Linux 6.6/7.4 crosscheck. The follow-up on 2025-09-20
+reports a module-specific objtool exception for affected proprietary modules.
+https://bugs.debian.org/cgi-bin/bugreport.cgi?bug=1107953
+
+The Debian exception is not evidence of successful validation. It has not
+been adopted in this branch. No kernel validation or GPL export restriction
+has been changed. No complete module, final modpost or runtime result exists.
+The remaining task is to establish a validation-preserving compatibility
+approach with upstream expertise. Keep the experimental source checkpoint
+separate from the working Linux 6.6 reference. No public binary release.
