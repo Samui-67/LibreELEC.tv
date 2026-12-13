@@ -1,10 +1,13 @@
-Subject: nvidia: experimental ACPI handle-based notification port
+Subject: [PATCH] nvidia: experimental ACPI handle-based notification port
+Author: Samui-67 (ION Legacy integration; AI-assisted)
+Origin: https://github.com/Samui-67/LibreELEC.tv/commit/589c922ea52899d3507fe4ada0fd09155248122a
 
 ION Legacy K7-013. Compile-only fixed-GPU candidate. Preserve existing
 notifier retirement and NVIF handling; leave _DOS and driver_data to
 native ACPI video. Firmware event delivery and device/namespace
 removal lifetime are not runtime-validated. Do not load or publish.
 
+diff --git a/kernel/nv-acpi.c b/kernel/nv-acpi.c
 --- a/kernel/nv-acpi.c
 +++ b/kernel/nv-acpi.c
 @@ -16,15 +16,7 @@
