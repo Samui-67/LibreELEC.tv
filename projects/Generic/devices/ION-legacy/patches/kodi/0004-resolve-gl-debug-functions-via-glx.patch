@@ -1,3 +1,16 @@
+Subject: [PATCH] OpenGL: resolve debug entry points in GLX-only builds
+Author: Samui-67 (ION Legacy integration)
+Origin: https://github.com/Samui-67/LibreELEC.tv/commit/a04013a90898261036182064ee15cfca881f2b9e
+
+The Linux OpenGL debug setup assumes EGL is available. Guard EGL-specific
+code and resolve KHR_debug entry points through glXGetProcAddressARB
+when building with GLX but without EGL. Report missing entry points
+rather than calling a null function pointer.
+
+Attribution refers to the recorded integration commit; existing upstream
+code authorship is unchanged.
+
+diff --git a/xbmc/rendering/gl/RenderSystemGL.cpp b/xbmc/rendering/gl/RenderSystemGL.cpp
 --- a/xbmc/rendering/gl/RenderSystemGL.cpp
 +++ b/xbmc/rendering/gl/RenderSystemGL.cpp
 @@ -25,8 +25,11 @@

@@ -1,3 +1,17 @@
+Subject: [PATCH] VideoPlayer: repair VDPAU context and surface ownership
+Author: Samui-67 (ION Legacy integration)
+Origin: https://github.com/Samui-67/LibreELEC.tv/commit/a04013a90898261036182064ee15cfca881f2b9e
+
+FFmpeg can renegotiate hardware formats and retain decoded buffers
+across decoder replacement. Detach the borrowed acceleration context
+before releasing the old decoder, bind an FFmpeg-allocated VDPAU context,
+and retain the decoder while FFmpeg holds its surfaces. Validate decoder
+profiles and supported capabilities explicitly, including profile zero.
+
+Attribution refers to the recorded integration commit; existing upstream
+code authorship is unchanged.
+
+diff --git a/xbmc/cores/VideoPlayer/DVDCodecs/Video/DVDVideoCodecFFmpeg.cpp b/xbmc/cores/VideoPlayer/DVDCodecs/Video/DVDVideoCodecFFmpeg.cpp
 --- a/xbmc/cores/VideoPlayer/DVDCodecs/Video/DVDVideoCodecFFmpeg.cpp
 +++ b/xbmc/cores/VideoPlayer/DVDCodecs/Video/DVDVideoCodecFFmpeg.cpp
 @@ -296,6 +296,17 @@
@@ -44,6 +58,7 @@
    }
  
    const AVPixelFormat * cur = fmt;
+diff --git a/xbmc/cores/VideoPlayer/DVDCodecs/Video/VDPAU.cpp b/xbmc/cores/VideoPlayer/DVDCodecs/Video/VDPAU.cpp
 --- a/xbmc/cores/VideoPlayer/DVDCodecs/Video/VDPAU.cpp
 +++ b/xbmc/cores/VideoPlayer/DVDCodecs/Video/VDPAU.cpp
 @@ -561,11 +561,8 @@
@@ -283,6 +298,7 @@
  }
  
  int CDecoder::Render(struct AVCodecContext *s, struct AVFrame *src,
+diff --git a/xbmc/cores/VideoPlayer/DVDCodecs/Video/VDPAU.h b/xbmc/cores/VideoPlayer/DVDCodecs/Video/VDPAU.h
 --- a/xbmc/cores/VideoPlayer/DVDCodecs/Video/VDPAU.h
 +++ b/xbmc/cores/VideoPlayer/DVDCodecs/Video/VDPAU.h
 @@ -40,7 +40,9 @@

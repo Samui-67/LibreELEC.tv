@@ -1,3 +1,16 @@
+Subject: [PATCH] X11: support native GLX builds without EGL
+Author: Samui-67 (ION Legacy integration)
+Origin: https://github.com/Samui-67/LibreELEC.tv/commit/a04013a90898261036182064ee15cfca881f2b9e
+
+Legacy NVIDIA ION uses native GLX for desktop OpenGL rendering. The
+X11 build currently requires EGL even for this configuration. Require
+GLX for desktop GL, compile EGL sources and methods only when EGL is
+available, and retain the GLX context and video-sync fallback.
+
+Attribution refers to the recorded integration commit; existing upstream
+code authorship is unchanged.
+
+diff --git a/cmake/platform/linux/x11.cmake b/cmake/platform/linux/x11.cmake
 --- a/cmake/platform/linux/x11.cmake
 +++ b/cmake/platform/linux/x11.cmake
 @@ -1,9 +1,9 @@
@@ -13,6 +26,7 @@
  elseif(APP_RENDER_SYSTEM STREQUAL "gles")
    list(APPEND PLATFORM_REQUIRED_DEPS OpenGLES)
  endif()
+diff --git a/xbmc/windowing/X11/CMakeLists.txt b/xbmc/windowing/X11/CMakeLists.txt
 --- a/xbmc/windowing/X11/CMakeLists.txt
 +++ b/xbmc/windowing/X11/CMakeLists.txt
 @@ -1,5 +1,4 @@
@@ -41,6 +55,7 @@
  
  if(TARGET ${APP_NAME_LC}::GLX)
    list(APPEND SOURCES GLContextGLX.cpp
+diff --git a/xbmc/windowing/X11/WinSystemX11GLContext.h b/xbmc/windowing/X11/WinSystemX11GLContext.h
 --- a/xbmc/windowing/X11/WinSystemX11GLContext.h
 +++ b/xbmc/windowing/X11/WinSystemX11GLContext.h
 @@ -14,7 +14,9 @@
@@ -67,6 +82,7 @@
  
    bool BindTextureUploadContext() override;
    bool UnbindTextureUploadContext() override;
+diff --git a/xbmc/windowing/X11/WinSystemX11GLContext.cpp b/xbmc/windowing/X11/WinSystemX11GLContext.cpp
 --- a/xbmc/windowing/X11/WinSystemX11GLContext.cpp
 +++ b/xbmc/windowing/X11/WinSystemX11GLContext.cpp
 @@ -8,7 +8,9 @@
