@@ -9,8 +9,9 @@ ION Legacy experimental branch — 2026-12-13
   reported working; NVIDIA-SMI confirms driver 340.108.
 - ZRAM with LZ4 is active. Chrome, Firefox, VacuumTube and RetroArch
   installed and reported working. Chrome streaming shows occasional slight
-  stutter but is acceptable to the maintainer; hardware decoding and
-  detailed regression tests remain pending.
+  stutter but is acceptable to the maintainer. Firefox video streaming
+  is reported smoother than Chrome. Hardware decoding and controlled
+  comparative performance measurements remain pending.
 - Audio handover and return to Kodi reported working across the tested
   external applications.
 - Linked NVIDIA object lacks objtool validation; explicit experimental
