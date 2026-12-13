@@ -1,9 +1,12 @@
-Subject: nvidia: experimental DRM device and GEM ownership port
+Subject: [PATCH] nvidia: experimental DRM device and GEM ownership port
+Author: Samui-67 (ION Legacy integration; AI-assisted)
+Origin: https://github.com/Samui-67/LibreELEC.tv/commit/589c922ea52899d3507fe4ada0fd09155248122a
 
 ION Legacy K7-014. Compile-only candidate for fixed non-AGP GPUs.
 RM DMA-map lifetime, pinning semantics and runtime teardown remain
 acceptance gates. Do not load or publish this candidate.
 
+diff --git a/kernel/nv-drm.c b/kernel/nv-drm.c
 --- a/kernel/nv-drm.c
 +++ b/kernel/nv-drm.c
 @@ -47,366 +47,39 @@
@@ -689,6 +692,7 @@ acceptance gates. Do not load or publish this candidate.
  
      fput(drmf);
  #endif
+diff --git a/kernel/nv-proto.h b/kernel/nv-proto.h
 --- a/kernel/nv-proto.h
 +++ b/kernel/nv-proto.h
 @@ -72,6 +72,7 @@
@@ -699,6 +703,7 @@ acceptance gates. Do not load or publish this candidate.
  
  void        nv_uvm_notify_start_device  (NvU8 *uuid);
  void        nv_uvm_notify_stop_device   (NvU8 *uuid);
+diff --git a/kernel/nv.c b/kernel/nv.c
 --- a/kernel/nv.c
 +++ b/kernel/nv.c
 @@ -1007,6 +1007,7 @@
