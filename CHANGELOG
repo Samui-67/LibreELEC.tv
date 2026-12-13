@@ -11,6 +11,8 @@ ION Legacy experimental branch — 2026-12-13
   installed and reported working. Chrome streaming shows occasional slight
   stutter but is acceptable to the maintainer; hardware decoding and
   detailed regression tests remain pending.
+- Audio handover and return to Kodi reported working across the tested
+  external applications.
 - Linked NVIDIA object lacks objtool validation; explicit experimental
   opt-in remains required. Independent standard clean build is pending.
 - Linux 6.6 reference retained; no public binary release.
