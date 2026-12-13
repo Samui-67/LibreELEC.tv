@@ -190,6 +190,8 @@ A complete private image was built from source commit
 Initial tests on the ASRock ION 330 report working boot, VDR, SSH
 and hardware acceleration. ZRAM with LZ4 is active. Chrome, Firefox,
 VacuumTube and RetroArch have been installed and reported working.
+Audio handover and return to Kodi are also reported working across the
+tested external applications.
 Chrome streaming is acceptable with occasional slight stutter; hardware
 video decoding in the Flatpak applications remains to be verified.
 
@@ -214,7 +216,7 @@ experimental build procedure.
 
 Further validation includes Kodi VDPAU 1080p and 1080i50 deinterlacing,
 X11/OpenGL, Flatpak application acceleration, sustained RetroArch tests,
-audio handover and return to Kodi, ACPI/power management, ZRAM under load,
+repeated audio handover cycles, ACPI/power management, ZRAM under load,
 SATA/USB, add-on
 availability and performance against the Linux 6.6 reference.
 Independent standard-build reproducibility is a mandatory acceptance
