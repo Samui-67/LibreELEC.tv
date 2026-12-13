@@ -404,3 +404,32 @@ The unmodified standard make image command has not yet been validated
 from a clean checkout. Do not silently relax the strict objtool default.
 No change to the tested image, Linux 6.6 branch, installed applications
 or NVIDIA runtime code is made by this checkpoint.
+
+## Flatpak application runtime checkpoint — 2026-12-13
+
+The maintainer reports successful installation and operation of all four
+Flatpak applications (Chrome, Firefox, VacuumTube and RetroArch) on the
+private ASRock ION 330 image from source commit `751718b7d8`.
+
+Chrome streaming test (Kubb.tv), SSH observations at 15:48–15:49 local time:
+- Running kernel: 7.4.0-rc6; NVIDIA-SMI and driver version: 340.108.
+- GPU: ION; temperature 63 °C; GPU memory 72/253 MiB; performance state P12.
+- GPU utilization not reported by this driver/hardware combination.
+- CPU snapshot: 77.4% user, 18.9% system, 1.3% soft IRQ, 2.5% idle
+  (rounding); load averages 5.08, 4.49, 3.68.
+- RAM: 3,195 MiB total, 779 MiB used, 2,415 MiB available; swap 0 MiB used.
+- Chrome process mappings contain NVIDIA libGL, libnvidia-glcore and
+  libnvidia-tls 340.108, plus libva and libva-drm 2.2400.0.
+  No libvdpau mapping was visible in the supplied filtered output.
+- Maintainer reports occasional slight stutter, but acceptable playback.
+
+This establishes initial application functionality and NVIDIA library
+loading, not proof of hardware video decoding in Chrome or other Flatpak
+applications. The snapshot is not a controlled benchmark; codec, resolution,
+decoder selection and a matched Linux 6.6 comparison are not recorded.
+ZRAM activation with LZ4 was separately confirmed; swap was unused.
+
+Detailed acceleration, audio handover, sustained playback and remaining
+regression checks, independent standard clean build and K7-018 validation
+remain open. Preserve the tested image and Linux 6.6 reference. No public
+binary distribution or production release is claimed.
