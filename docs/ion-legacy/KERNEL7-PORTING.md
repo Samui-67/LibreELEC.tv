@@ -4,7 +4,7 @@
 
 ## Scope and baseline
 
-The Linux 6.6.71 ION reference remains separate and unchanged. The experimental branch starts from LibreELEC fork commit `a0eb052be1ef471e113e5eb1b6179724087d7d5b` (upstream base `e5bcf0982d66f82e8ce08b1626993810268c8a57`). The locally built reference was `b97dd5c889`. Local migration changes were staged and validated; the local migration commit and first target-build result have not yet been confirmed or uploaded. This document records reported local evidence, not the contents of a published kernel-7 build.
+The Linux 6.6.71 ION reference remains separate and unchanged. The experimental branch starts from LibreELEC fork commit `a0eb052be1ef471e113e5eb1b6179724087d7d5b` (upstream base `e5bcf0982d66f82e8ce08b1626993810268c8a57`). The locally built reference was `b97dd5c889`. The local migration was committed as `a46dbac905`, and the first target compilation and module installation completed successfully according to the supplied terminal evidence. The migration commit still needs to be synchronized with this remote branch. This is a compilation milestone, not a published kernel image or hardware compatibility claim.
 
 ## Source and configuration
 
@@ -13,7 +13,7 @@ The Linux 6.6.71 ION reference remains separate and unchanged. The experimental 
 - Build archive: [upstream GitHub archive](https://github.com/torvalds/linux/archive/292ac9b693fa0ccb541abb54c60a8507507ce364.tar.gz), using the existing SHA256 pin from LibreELEC's Amlogic recipe for the same commit: `4b2e091fcdad03f9dacd75578aa4d9ba848c0d31cff4e8c1e805eca9398408bd`. Local SHA256 and gzip integrity checks passed; archive approximately 263 MiB.
 - Generic 7.4 configuration is the starting point. Preserve generic x86-64 CPU baseline (no native CPU selection); retain Generic five-level paging configuration, with actual hardware fallback to be tested. Select lazy preemption as the candidate successor to voluntary preemption.
 - Retain NTFS3 (required by the existing ION udevil mount helper), XTABLES_COMPAT, swap, ZRAM with LZ4 backend/default, simple framebuffer and SYSFB_SIMPLEFB, SATA_NV, FORCEDETH, NVIDIA MCP HDMI audio, ACPI sleep, and legacy HID support. Nouveau and SimpleDRM remain disabled for this candidate.
-- Patched candidate configuration SHA256: `68bf6671169c52930dd2ef20db4448711498fe70ced28462869d37d812318b64`. Host GCC 14.2 Kconfig normalization passed; this does not establish GCC 16.2 target compilation. The previous ION firmware policy, glibc minimum-kernel setting and disabled perf build are retained for this experiment.
+- Patched candidate configuration SHA256: `68bf6671169c52930dd2ef20db4448711498fe70ced28462869d37d812318b64`. Host GCC 14.2 Kconfig normalization passed, and the subsequent LibreELEC kernel target compilation completed. Final build configuration and artifact hashes remain to be recorded. The previous ION firmware policy, glibc minimum-kernel setting and disabled perf build are retained for this experiment.
 
 ## Historical patch disposition
 
@@ -24,7 +24,7 @@ The Linux 6.6.71 ION reference remains separate and unchanged. The experimental 
 | iMON diagonal handling | Use LibreELEC Generic equivalent. |
 | PM async suspend/resume | Use LibreELEC Generic equivalent. |
 | Anysee short read | Already present upstream; reverse application and source conditions checked. |
-| GCC C23 compatibility | Upstream GNU C11 flags cover kernel, realmode, compressed boot and EFI stub; target compiler test pending. |
+| GCC C23 compatibility | Upstream GNU C11 flags cover kernel, realmode, compressed boot and EFI stub; first kernel target compilation passed. |
 | ACPI bus_get_device revert | Omit for experimental kernel; driver-side compatibility unresolved. |
 | registered_fb revert | Omit for experimental kernel; reference source and module inventory show no dependency on the two legacy framebuffer globals. Runtime confirmation pending. |
 
@@ -48,7 +48,7 @@ Outstanding: acpi_bus_get_device, acpi_bus_register_driver and acpi_bus_unregist
 
 ## Gates before claiming success
 
-1. Build Linux 7.4 target with the LibreELEC toolchain and retain configuration, build logs, System.map and Module.symvers.
+1. **PASS (compilation and installation):** Linux 7.4.0-rc6 target built; bzImage, vmlinux, System.map and Module.symvers verified present; 1,029 installed kernel module files. Build log and candidate configuration retained locally. Final artifact hashes and runtime validation remain pending.
 2. Port and build NVIDIA 340.108; verify modpost, module dependencies, license and ABI.
 3. Build a private test image only after both targets pass.
 4. Test ASRock ION 330: boot, shutdown/suspend, SATA/USB, HDMI audio, Kodi VDPAU 1080p and 1080i50 deinterlacing, GLX/OpenGL, browser and VacuumTube hardware acceleration, RetroArch, audio handoff/return, repositories and add-on installation, VNSI/timeshift, ZRAM, and regression against the working reference.
