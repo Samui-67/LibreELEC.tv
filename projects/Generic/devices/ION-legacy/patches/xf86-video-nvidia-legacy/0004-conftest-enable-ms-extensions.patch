@@ -1,4 +1,6 @@
-Subject: conftest: enable anonymous embedded structures
+Subject: [PATCH] conftest: enable anonymous embedded structures
+Author: Samui-67 (ION Legacy integration; AI-assisted)
+Origin: https://github.com/Samui-67/LibreELEC.tv/commit/a309a961aedffec381666d44d1bf2f097362b5f9
 
 Match the Linux Kbuild compiler option -fms-extensions.
 Without this option, modern kernel headers fail structure
@@ -9,6 +11,7 @@ Do not modify kernel headers or conftest results.
 
 ION Legacy incident: K7-010
 
+diff --git a/kernel/conftest.sh b/kernel/conftest.sh
 --- a/kernel/conftest.sh
 +++ b/kernel/conftest.sh
 @@ -196,7 +196,7 @@
