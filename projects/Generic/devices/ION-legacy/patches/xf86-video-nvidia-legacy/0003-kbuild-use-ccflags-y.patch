@@ -1,4 +1,6 @@
-Subject: kbuild: use ccflags-y for NVIDIA 340.108
+Subject: [PATCH] kbuild: use ccflags-y for NVIDIA 340.108
+Author: Samui-67 (ION Legacy integration; AI-assisted)
+Origin: https://github.com/Samui-67/LibreELEC.tv/commit/a309a961aedffec381666d44d1bf2f097362b5f9
 
 Linux removed support for EXTRA_CFLAGS.
 Preserve the existing NVIDIA compiler flags by using ccflags-y.
@@ -9,6 +11,7 @@ https://lkml.iu.edu/hypermail/linux/kernel/2502.0/05254.html
 
 ION Legacy incident: K7-009
 
+diff --git a/kernel/Makefile b/kernel/Makefile
 --- a/kernel/Makefile
 +++ b/kernel/Makefile
 @@ -164,16 +164,16 @@
@@ -35,6 +38,7 @@ ION Legacy incident: K7-009
  
  #
  # Include common definitions; we rely on the definition of the source path to
+diff --git a/kernel/nvidia-modules-common.mk b/kernel/nvidia-modules-common.mk
 --- a/kernel/nvidia-modules-common.mk
 +++ b/kernel/nvidia-modules-common.mk
 @@ -37,8 +37,8 @@
@@ -64,6 +68,7 @@ ION Legacy incident: K7-009
  endif
  
  #
+diff --git a/kernel/uvm/Makefile b/kernel/uvm/Makefile
 --- a/kernel/uvm/Makefile
 +++ b/kernel/uvm/Makefile
 @@ -47,14 +47,14 @@
