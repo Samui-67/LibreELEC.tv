@@ -125,23 +125,32 @@ are introduced only where technically necessary.
 
 ## Add-on repository strategy
 
-ION Legacy uses the original Kodi and LibreELEC Generic
-online add-on repositories.
+ION Legacy uses the original Kodi and LibreELEC Generic online add-on
+repositories. Regular add-ons are installed and updated on demand through
+Kodi; there is no separate ION Legacy add-on repository.
 
-- No independently hosted add-on repository.
-- No custom online package catalogue.
-- No optional ZIP catalogue bundled inside SYSTEM.
-- Add-ons are installed on demand through Kodi.
-- ION-specific starters retain their automatic build integration
-  and dedicated application settings.
-- Locally built add-on packages are retained for development
-  and compatibility testing.
+The image includes only the seven required starter and helper packages:
+GnuPG, Externalhelper, Flatpak and the Chrome, Firefox, VacuumTube and
+RetroArch launchers. These provide the integration needed to start
+external applications from Kodi, including managed X11 sessions and
+audio handover.
 
-Compatibility of official binary add-ons with legacy ION hardware
-remains subject to hardware validation.
+The actual Flatpak applications and their runtimes are not bundled in
+the image. They are downloaded from Flathub when needed and receive
+their application updates through Flatpak.
 
-ION-specific binary packages that are not available upstream
-require coordination with the upstream maintainers.
+- No full offline add-on catalogue bundled inside SYSTEM.
+- No independently hosted add-on repository or custom online catalogue.
+- Standard Kodi and LibreELEC add-ons are obtained from their official
+  online repositories.
+- Locally built add-on packages are retained for development and
+  compatibility testing.
+
+The maintainer reports that the official repositories are accessible
+and add-ons are available for installation on the tested ION system.
+Individual binary add-on compatibility remains subject to hardware
+and ABI validation. Updates to the bundled integration helpers are
+maintained separately from Flatpak application updates.
 
 ## Development approach
 
