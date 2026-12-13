@@ -33,8 +33,12 @@ See NVIDIA's [original supported GPU list](https://download.nvidia.com/XFree86/L
 for exact GPU and PCI device IDs.
 
 The x86-64 build is not inherently restricted to Intel Atom processors.
-Other compatible Intel and AMD x86-64 systems with suitable legacy
-NVIDIA GPUs are potential candidates for future testing.
+Owners of other Intel or AMD x86-64 systems with GPUs supported by
+NVIDIA 340.108 are welcome to build and test ION Legacy and report their
+results. Please include the CPU, GPU model and PCI device ID, tested
+branch and source commit, and any relevant boot, display, video or audio
+observations. The supported GPU list is a starting point for testing,
+not a guarantee that every listed system will work.
 
 With upstream LibreELEC planning to retire X11 for LE14, retaining
 a working X11, GLX/OpenGL and VDPAU stack independently is an
@@ -129,7 +133,8 @@ ION Legacy uses the original Kodi and LibreELEC Generic online add-on
 repositories. Regular add-ons are installed and updated on demand through
 Kodi; there is no separate ION Legacy add-on repository.
 
-The image includes only the seven required starter and helper packages:
+For external application integration, the image includes only the seven
+required starter and helper packages:
 GnuPG, Externalhelper, Flatpak and the Chrome, Firefox, VacuumTube and
 RetroArch launchers. These provide the integration needed to start
 external applications from Kodi, including managed X11 sessions and
@@ -201,8 +206,13 @@ and hardware acceleration. ZRAM with LZ4 is active. Chrome, Firefox,
 VacuumTube and RetroArch have been installed and reported working.
 Audio handover and return to Kodi are also reported working across the
 tested external applications.
-Chrome streaming is acceptable with occasional slight stutter; hardware
-video decoding in the Flatpak applications remains to be verified.
+Initial browser video streaming on the Linux 7.4 candidate:
+
+- Google Chrome: acceptable playback with occasional slight stuttering.
+- Mozilla Firefox: smoother playback than Chrome, as reported by the maintainer.
+
+These are qualitative observations, not controlled performance benchmarks.
+Hardware video decoding in the Flatpak applications remains to be verified.
 
 The Linux 6.6 configuration remains the reference. The experimental
 branch is available as source code, not as a public binary release.
@@ -214,8 +224,9 @@ establish full driver correctness or production readiness.
 
 ### Build and validation status
 
-The target is the same standard LibreELEC build procedure documented
-above, with the experimental branch selected instead of ion-legacy.
+For this experimental branch, select `ion-legacy-kernel7` instead of
+`ion-legacy` in the clone command above. The standard LibreELEC build
+procedure remains the target.
 The current experimental package still requires an explicit opt-in;
 the unmodified standard command on a fresh checkout is **not yet
 validated for Linux 7.4**. See the technical documentation for the
@@ -226,8 +237,7 @@ experimental build procedure.
 Further validation includes Kodi VDPAU 1080p and 1080i50 deinterlacing,
 X11/OpenGL, Flatpak application acceleration, sustained RetroArch tests,
 repeated audio handover cycles, ACPI/power management, ZRAM under load,
-SATA/USB, add-on
-availability and performance against the Linux 6.6 reference.
+SATA/USB, add-on availability and performance against the Linux 6.6 reference.
 Independent standard-build reproducibility is a mandatory acceptance
 criterion. Other GPU models remain untested.
 
