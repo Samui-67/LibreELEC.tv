@@ -433,3 +433,12 @@ Detailed acceleration, audio handover, sustained playback and remaining
 regression checks, independent standard clean build and K7-018 validation
 remain open. Preserve the tested image and Linux 6.6 reference. No public
 binary distribution or production release is claimed.
+
+## Audio handover runtime follow-up — 2026-12-13
+
+The maintainer subsequently reports that audio handover and return to Kodi
+also work across the tested external applications on the private ION 330
+image (751718b7d8). This is a user-reported functional result; individual
+session logs, repeated-cycle measurements and detailed decoder evidence
+have not been supplied. The independent clean standard build, performance
+comparison and K7-018 validation remain open.
