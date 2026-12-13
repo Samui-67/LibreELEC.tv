@@ -349,3 +349,58 @@ The existing private image and its tested source commit are unchanged.
 Actual patch application against a freshly unpacked source tree and a
 standard clean build remain pending. No new runtime or objtool validation
 is claimed. No changes were made to the Linux 6.6 branch.
+
+## Build resource defaults and starter compatibility review — 2026-12-13
+
+Build-only change: `0df395defe3c572fa198ba613b6c8bcae843716b`.
+The ION image entry point now sets a conservative default package/compiler
+parallelism before the starter build, only for Generic / ION-legacy / x86_64
+and only when neither THREADCOUNT nor CONCURRENCY_MAKE_LEVEL is specified.
+The nominal job budget uses detected CPU count, total physical RAM (2 GiB
+reserved, 1 GiB per nominal job) and a ceiling of 12. Explicit tuning is
+left unchanged. This is a heuristic, not a hard memory or process limit;
+large builds and container limits may require manual tuning.
+
+Bash syntax check of the inserted block and seven simulated cases passed:
+16 CPUs/14 GiB -> 3 workers x 4 jobs; 4 CPUs/4 GiB -> 1 x 2;
+1 CPU/1 GiB -> 1 x 1; 64 CPUs/128 GiB -> 3 x 4; explicit 2 x 6
+retained; a single explicit THREADCOUNT retained; other device unaffected.
+The remote file was subsequently read back, and removal of the inserted
+block reproduced the prior scripts/image content exactly. An initial
+immediate read-back verification did not match; the subsequent read-back
+and branch comparison confirmed the intended insertion only.
+Full image rebuild and measured build-time benefit remain unverified.
+
+Starter review against the pinned upstream baseline
+`e5bcf0982d66f82e8ce08b1626993810268c8a57`:
+
+| Package | Recipe comparison / decision |
+| --- | --- |
+| tools.gnupg | Identical recipe; candidate for official online delivery |
+| flatpak.firefox | Identical recipe; candidate for official online delivery |
+| flatpak.retroarch | Only project URL differs; candidate for official online delivery |
+| flatpak.chrome | ION-specific revision and launch-argument policy |
+| flatpak.vacuumtube | ION-specific revision, dependency and launch-argument policy |
+| tools.flatpak | ION-specific dependencies, revision, X11 authentication and seccomp configuration |
+| tools.externalhelper | ION-specific X11 implementation and dependency changes |
+
+Recipe equivalence is not binary compatibility or evidence of official
+repository availability. Shared build logic, native library ABI,
+x86-64 ISA requirements, actual ZIP contents, dependencies, session
+handling and install/update behavior must be checked before replacing
+any starter. Preserve the existing seven-package seed and installed
+applications until those checks pass. No additional repository or
+offline catalogue is introduced by this checkpoint.
+
+CPU review: TARGET_CPU remains x86-64; ION Go builds select GOAMD64=v1.
+The Beetle PC-FX, Beetle SuperGrafx and Opera patches retain a software
+count-leading-zero path by disabling the respective LZCNT implementation.
+They are compatibility adaptations rather than general performance tuning.
+A runtime-dispatch alternative needs upstream-source and actual Atom
+runtime testing before replacement. No removal or ISA change is made.
+
+The explicit experimental NVIDIA package opt-in remains necessary.
+The unmodified standard make image command has not yet been validated
+from a clean checkout. Do not silently relax the strict objtool default.
+No change to the tested image, Linux 6.6 branch, installed applications
+or NVIDIA runtime code is made by this checkpoint.
