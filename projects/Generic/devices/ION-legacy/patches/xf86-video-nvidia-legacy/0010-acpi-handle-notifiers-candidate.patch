@@ -1,0 +1,392 @@
+Subject: nvidia: experimental ACPI handle-based notification port
+
+ION Legacy K7-013. Compile-only fixed-GPU candidate. Preserve existing
+notifier retirement and NVIF handling; leave _DOS and driver_data to
+native ACPI video. Firmware event delivery and device/namespace
+removal lifetime are not runtime-validated. Do not load or publish.
+
+--- a/kernel/nv-acpi.c
++++ b/kernel/nv-acpi.c
+@@ -16,15 +16,7 @@
+ #include "nv-reg.h"
+ 
+ #if defined(NV_LINUX_ACPI_EVENTS_SUPPORTED)
+-static int         nv_acpi_add             (struct acpi_device *);
+-
+-#if !defined(NV_ACPI_DEVICE_OPS_REMOVE_ARGUMENT_COUNT)
+-static void        nv_acpi_remove(struct acpi_device *device);
+-#elif (NV_ACPI_DEVICE_OPS_REMOVE_ARGUMENT_COUNT == 2)
+-static int         nv_acpi_remove(struct acpi_device *device, int type);
+-#else
+-static int         nv_acpi_remove(struct acpi_device *device);
+-#endif
++static int nv_acpi_add_handle(acpi_handle);
+ 
+ static void        nv_acpi_event           (acpi_handle, u32, void *);
+ static acpi_status nv_acpi_find_methods    (acpi_handle, u32, void *, void **);
+@@ -34,24 +26,7 @@
+ static RM_STATUS   nv_acpi_mxmi_method     (NvU8 *, NvU16 *);
+ static RM_STATUS   nv_acpi_mxms_method     (NvU8 *, NvU16 *);
+ 
+-#if defined(NV_ACPI_DEVICE_OPS_HAS_MATCH)
+-static int         nv_acpi_match           (struct acpi_device *, struct acpi_driver *);
+-#endif
+-
+-#if defined(ACPI_VIDEO_HID) && defined(NV_ACPI_DEVICE_ID_HAS_DRIVER_DATA) 
+-static const struct acpi_device_id nv_video_device_ids[] = {
+-    { 
+-        .id          = ACPI_VIDEO_HID, 
+-        .driver_data = 0, 
+-    },
+-    { 
+-        .id          = "",
+-        .driver_data = 0, 
+-    },
+-};
+-#endif
+-
+-static struct acpi_driver *nv_acpi_driver;
++static bool nv_acpi_vga_active;
+ static acpi_handle nvif_handle = NULL;
+ static acpi_handle nvif_parent_gpu_handle  = NULL;
+ 
+@@ -72,25 +47,6 @@
+ static acpi_handle wmmx_handle = NULL;
+ static acpi_handle mxmi_handle = NULL;
+ static acpi_handle mxms_handle = NULL;
+-
+-static const struct acpi_driver nv_acpi_driver_template = {
+-    .name = "NVIDIA ACPI Video Driver",
+-    .class = "video",
+-#if defined(ACPI_VIDEO_HID)
+-#if defined(NV_ACPI_DEVICE_ID_HAS_DRIVER_DATA)
+-    .ids = nv_video_device_ids,
+-#else
+-    .ids = ACPI_VIDEO_HID,
+-#endif
+-#endif
+-    .ops = {
+-        .add = nv_acpi_add,
+-        .remove = nv_acpi_remove,
+-#if defined(NV_ACPI_DEVICE_OPS_HAS_MATCH)
+-        .match = nv_acpi_match,
+-#endif
+-    },
+-};
+ 
+ static int nv_acpi_get_device_handle(nv_state_t *nv, acpi_handle *dev_handle)
+ {
+@@ -243,71 +199,117 @@
+     mutex_unlock(&nv_acpi_reap_lock);
+ }
+ 
++/* Only the fixed, already-bound display GPUs are considered here.
++ * The native ACPI video driver owns _DOS, input and backlight policy.
++ * No claim of dynamic ACPI namespace removal or PCI hotplug support.
++ */
++static bool nv_acpi_present_handle(acpi_handle handle)
++{
++    acpi_object_type type;
++    nv_acpi_integer_t sta;
++
++    if (!handle || ACPI_FAILURE(acpi_get_type(handle, &type)) ||
++        type != ACPI_TYPE_DEVICE)
++        return false;
++    if (!acpi_has_method(handle, "_STA"))
++        return true;
++    return ACPI_SUCCESS(acpi_evaluate_integer(handle, "_STA", NULL, &sta)) &&
++           (sta & ACPI_STA_DEVICE_PRESENT);
++}
++
++static int nv_acpi_add_video_handle(acpi_handle handle)
++{
++    if (!nv_acpi_present_handle(handle) ||
++        !acpi_has_method(handle, "_DOS") ||
++        !acpi_has_method(handle, "_DOD"))
++        return 0;
++    return nv_acpi_add_handle(handle);
++}
++
++static int nv_acpi_scan_gpu(struct pci_dev *pdev)
++{
++    acpi_handle parent = ACPI_HANDLE(&pdev->dev);
++    acpi_handle child = NULL;
++    int ret;
++
++    if (!nv_acpi_present_handle(parent))
++        return 0;
++    ret = nv_acpi_add_video_handle(parent);
++    if (ret)
++        return ret;
++    /* The ACPI video bus can also be represented by a child node. */
++    while (ACPI_SUCCESS(acpi_get_next_object(ACPI_TYPE_DEVICE, parent,
++                                             child, &child)) && child)
++    {
++        ret = nv_acpi_add_video_handle(child);
++        if (ret)
++            return ret;
++    }
++    return 0;
++}
++
++static void nv_acpi_retire_vga(void)
++{
++    struct nv_acpi_notifier *notifier;
++
++    mutex_lock(&nv_acpi_notifier_lock);
++    list_for_each_entry(notifier, &nv_acpi_notifiers, entry)
++        if (notifier->context[NV_ACPI_NOTIFY_VGA])
++            nv_acpi_retire_notifier(notifier, NV_ACPI_NOTIFY_VGA);
++    mutex_unlock(&nv_acpi_notifier_lock);
++    nv_acpi_reap_notifiers();
++}
++
+ int nv_acpi_init(void)
+ {
+-    /*
+-     * This function will register the RM with the Linux
+-     * ACPI subsystem.
+-     */
+-    int status;
++    struct pci_dev *pdev = NULL;
++    int status = 0;
+     nv_stack_t *sp = NULL;
+     NvU32 acpi_event_config = 0;
+     RM_STATUS rmStatus;
+-    
++
+     nv_acpi_reap_notifiers();
+-
+     NV_KMEM_CACHE_ALLOC_STACK(sp);
+-    if (sp == NULL)
+-    {
+-        nv_printf(NV_DBG_ERRORS, "NVRM: failed to allocate stack!\n");
++    if (!sp)
+         return -ENOMEM;
+-    }
+-
+     rmStatus = rm_read_registry_dword(sp, NULL, "NVreg",
+                    NV_REG_REGISTER_FOR_ACPI_EVENTS, &acpi_event_config);
+     NV_KMEM_CACHE_FREE_STACK(sp);
+-  
+     if ((rmStatus == RM_OK) && (acpi_event_config == 0))
+         return 0;
+-
+-    if (nv_acpi_driver != NULL)
++    if (nv_acpi_vga_active)
+         return -EBUSY;
+ 
+-    rmStatus = os_alloc_mem((void **)&nv_acpi_driver,
+-            sizeof(struct acpi_driver));
+-    if (rmStatus != RM_OK)
+-        return -ENOMEM;
+-
+-    memcpy((void *)nv_acpi_driver, (void *)&nv_acpi_driver_template,
+-            sizeof(struct acpi_driver));
+-
+-    status = acpi_bus_register_driver(nv_acpi_driver);
+-    if (status < 0)
+-    {
+-        nv_printf(NV_DBG_INFO,
+-            "NVRM: nv_acpi_init: acpi_bus_register_driver() failed (%d)!\n", status);
+-        os_free_mem(nv_acpi_driver);
+-        nv_acpi_driver = NULL;
+-    }
+-
+-    return status;
++    /* pci_get_device holds a reference and releases the previous device.
++     * Do not enumerate unrelated graphics adapters or claim their handles.
++     */
++    while ((pdev = pci_get_device(PCI_VENDOR_ID_NVIDIA, PCI_ANY_ID, pdev)))
++    {
++        if ((pdev->class >> 16) != PCI_BASE_CLASS_DISPLAY)
++            continue;
++        device_lock(&pdev->dev);
++        if (pdev->dev.driver && pdev->dev.driver->owner == THIS_MODULE)
++            status = nv_acpi_scan_gpu(pdev);
++        device_unlock(&pdev->dev);
++        if (status)
++        {
++            pci_dev_put(pdev);
++            nv_acpi_retire_vga();
++            return status;
++        }
++    }
++    nv_acpi_vga_active = true;
++    return 0;
+ }
+ 
+ int nv_acpi_uninit(void)
+ {
+-    if (nv_acpi_driver != NULL)
+-    {
+-        acpi_bus_unregister_driver(nv_acpi_driver);
+-        os_free_mem(nv_acpi_driver);
+-        nv_acpi_driver = NULL;
+-    }
+-
+-    nv_acpi_reap_notifiers();
+-
++    nv_acpi_vga_active = false;
++    nv_acpi_retire_vga();
+     return 0;
+ }
+ 
+-static int nv_acpi_add(struct acpi_device *device)
++static int nv_acpi_add_handle(acpi_handle video_handle)
+ {
+     /*
+      * This function will cause RM to initialize the things it needs for acpi interaction
+@@ -318,8 +320,6 @@
+     struct nv_acpi_notifier *notifier;
+     RM_STATUS rmStatus = RM_ERROR;
+     nv_acpi_t *pNvAcpiObject = NULL;
+-    union acpi_object control_argument_0 = { ACPI_TYPE_INTEGER };
+-    struct acpi_object_list control_argument_list = { 0, NULL };
+     nv_stack_t *sp = NULL;
+     nv_acpi_integer_t device_id = 0;
+     int device_counter = 0;
+@@ -344,15 +344,13 @@
+ 
+     os_mem_set((void *)pNvAcpiObject, 0, sizeof(nv_acpi_t));
+ 
+-    pNvAcpiObject->device = device;
+-
+     pNvAcpiObject->sp = sp;
+ 
+     // grab handles to all the important nodes representing devices
+ 
+     do
+     {
+-        status = acpi_get_next_object(ACPI_TYPE_DEVICE, device->handle,
++        status = acpi_get_next_object(ACPI_TYPE_DEVICE, video_handle,
+                                       handle, &handle);
+         if (ACPI_FAILURE(status) || (handle == NULL))
+             break;
+@@ -392,80 +390,15 @@
+     } while (handle != NULL);
+ 
+     mutex_lock(&nv_acpi_notifier_lock);
+-    error = nv_acpi_start_notifier(device->handle, pNvAcpiObject, NV_ACPI_NOTIFY_VGA, &notifier);
++    error = nv_acpi_start_notifier(video_handle, pNvAcpiObject, NV_ACPI_NOTIFY_VGA, &notifier);
+     mutex_unlock(&nv_acpi_notifier_lock);
+     if (error)
+     {
+         nv_acpi_free_context(pNvAcpiObject);
+         return error;
+     }
+-    device->driver_data = notifier;
+-
+-    // arg 0, bits 1:0, 0 = enable events
+-    control_argument_0.integer.type = ACPI_TYPE_INTEGER;
+-    control_argument_0.integer.value = 0x0;
+-
+-    // listify it
+-    control_argument_list.count = 1;
+-    control_argument_list.pointer = &control_argument_0;
+-
+-    // _DOS method takes 1 argument and returns nothing
+-    status = acpi_evaluate_object(device->handle, "_DOS", &control_argument_list, NULL);
+-
+-    if (ACPI_FAILURE(status))
+-    {
+-        nv_printf(NV_DBG_INFO,
+-            "NVRM: nv_acpi_add: failed to enable display switch events (%d)!\n", status);
+-    }
+-
++    /* The native ACPI video driver owns its device data and _DOS. */
+     return 0;
+-}
+-
+-#if !defined(NV_ACPI_DEVICE_OPS_REMOVE_ARGUMENT_COUNT)
+-static void nv_acpi_remove(struct acpi_device *device)
+-#elif (NV_ACPI_DEVICE_OPS_REMOVE_ARGUMENT_COUNT == 2)
+-static int nv_acpi_remove(struct acpi_device *device, int type)
+-#else
+-static int nv_acpi_remove(struct acpi_device *device)
+-#endif
+-{
+-    /*
+-     * This function will cause RM to relinquish control of the VGA ACPI device.
+-     */
+-    acpi_status status;
+-    union acpi_object control_argument_0 = { ACPI_TYPE_INTEGER };
+-    struct acpi_object_list control_argument_list = { 0, NULL };
+-    struct nv_acpi_notifier *notifier = device->driver_data;
+-
+-    device->driver_data = NULL;
+-    if (notifier)
+-    {
+-        mutex_lock(&nv_acpi_notifier_lock);
+-        nv_acpi_retire_notifier(notifier, NV_ACPI_NOTIFY_VGA);
+-        mutex_unlock(&nv_acpi_notifier_lock);
+-        nv_acpi_reap_notifiers();
+-    }
+-
+-    // arg 0, bits 1:0, 1 = disable events
+-    control_argument_0.integer.type = ACPI_TYPE_INTEGER;
+-    control_argument_0.integer.value = 0x1;
+-
+-    // listify it
+-    control_argument_list.count = 1;
+-    control_argument_list.pointer = &control_argument_0;
+-
+-    // _DOS method takes 1 argument and returns nothing
+-    status = acpi_evaluate_object(device->handle, "_DOS", &control_argument_list, NULL);
+-
+-    if (ACPI_FAILURE(status))
+-    {
+-        nv_printf(NV_DBG_INFO,
+-            "NVRM: nv_acpi_remove: failed to disable display switch events (%d)!\n", status);
+-    }
+-
+-#if defined(NV_ACPI_DEVICE_OPS_REMOVE_ARGUMENT_COUNT)
+-    return status;
+-#endif
+ }
+ 
+ static void nv_acpi_event(acpi_handle handle, u32 event_type, void *data)
+@@ -554,42 +487,13 @@
+     // unsubscribe.
+ }
+ 
+-#if defined(NV_ACPI_DEVICE_OPS_HAS_MATCH)
+-static int nv_acpi_match(struct acpi_device *device, struct acpi_driver *driver)
+-{
+-    acpi_handle DOS_method_handler, DOD_method_handler;
+-
+-    /*
+-     *
+-     * attempt to get handles to all of these objects
+-     * _DOS = enable/disable output switching method
+-     * _DOD = enumerate all devices attached to the display driver
+-     * 
+-     * If handles are available, this is the VGA object.
+-     *
+-     */
+-
+-    if ((!acpi_get_handle(device->handle, "_DOS", &DOS_method_handler)) &&
+-        (!acpi_get_handle(device->handle, "_DOD", &DOD_method_handler)))
+-    {
+-        nv_printf(NV_DBG_INFO, "NVRM: nv_acpi_match: VGA ACPI device detected.\n");
+-
+-        return 0;
+-    }
+-    else
+-        return (-ENODEV);
+-}
+-#endif
+-
+ /* NVIF owns its registration independently of ACPI device driver_data. */
+ static void nv_acpi_register_nvif(void)
+ {
+-    struct acpi_device *device = NULL;
+     nv_acpi_t *context;
+     nv_stack_t *sp = NULL;
+ 
+-    if (nvif_notifier || !nvif_parent_gpu_handle ||
+-        acpi_bus_get_device(nvif_parent_gpu_handle, &device) || !device)
++    if (nvif_notifier || !nv_acpi_present_handle(nvif_parent_gpu_handle))
+         return;
+ 
+     NV_KMEM_CACHE_ALLOC_STACK(sp);

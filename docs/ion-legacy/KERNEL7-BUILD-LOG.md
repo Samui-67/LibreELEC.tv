@@ -157,3 +157,29 @@ Shell install command invoked APT. Explicit /usr/bin/install and byte comparison
 All six kernel artifact checksums passed.
 Reference b97dd5c889 remains unchanged.
 Runtime validation and final modpost remain pending.
+
+### K7-018 - Objtool fatal error in vendor RM object
+
+- Symptom: combined NVIDIA object links, then objtool fails at .text+0xa34
+  (unannotated intra-function call), exit 255; make exits 2.
+- Evidence: Kernel7-23 through Kernel7-27 diagnostics. All four crosschecks
+  reproduce the same diagnostic. Both old and new linked inputs pass the old
+  tool's exit-code check but fail the new tool. No complete validation proven.
+- Vendor RM SHA256: `3f96873b00a2252fbb6610eb3ecc315ccc5b685a2fc7dd61a24a43ccac34b12e`.
+- Cause: pre-existing vendor object incompatibility exposed by stricter fatal
+  error handling. Exact valid control-flow annotation remains unestablished.
+- Files: unchanged vendor nv-kernel.o and kernel tools/objtool/check.c.
+- Correction: none yet. Preserve candidate source changes and the evidence.
+- Status: OPEN, release blocker. No final modpost or module produced.
+
+### Candidate checkpoint for K7-013, K7-014 and K7-016
+
+| Patch | SHA256 | Status |
+| --- | --- | --- |
+| 0008-vma-mapping-actions-candidate.patch | `5255ddd78966a3342e393337c5f292932a7bc32b0a61f61f68b9a5b8a361265c` | Compiler and partial symbol audit passed; runtime lifetime unverified |
+| 0009-drm-gem-prime-candidate.patch | `94f2dca1571c45b5364a0475b68fed53f97c95573a3c91c9dad143de88caa27f` | Compiler passed; page ownership and device lifecycle require review |
+| 0010-acpi-handle-notifiers-candidate.patch | `ad647251306f49b08e34597fd01cc97162e3b85f73cc763a3f44b6aa01422e55` | Compiler passed; native video policy and notifier lifecycle require runtime validation |
+
+All six kernel artifact checksums and reference protection passed.
+Source patches and this documentation are recorded together in the local
+experimental checkpoint; no binary redistribution or automatic push.

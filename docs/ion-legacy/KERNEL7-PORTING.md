@@ -88,3 +88,34 @@ cf63a6a8ed5f81cfc376bf4a9e994d72a6c4006e4073e3bb4d8397e7e2f1704a  vmlinux
 86accec173b08590714a134f60d60d1ba72ff52c15c1cf736dab44f02a57e4d7  Module.symvers
 2e767e463047c6a1e2ba49e649ff546b44c412fb92d01be9478a162e4298ba83  System.map
 ```
+
+## Objtool release blocker
+
+Experimental checkpoint, 2026-12-13. Patches 0008 (VMA), 0009 (DRM) and
+0010 (ACPI) are compile-only candidates. All 24 C translation units and
+25 objects were present; partial import audit: 191 regular kernel exports,
+zero GPL-only imports and one unresolved symbol (__this_module).
+This is not final modpost or ABI validation. NVIDIA build exit: 2.
+
+The identical proprietary NVIDIA RM object from the 6.6 reference and 7.4
+candidate triggers an unannotated intra-function call at .text+0xa34.
+Crosscheck with unchanged validators:
+
+| Linked input | Objtool 6.6 | Objtool 7.4 |
+| --- | --- | --- |
+| Reference | Warning, exit 0 | Error, exit 255 |
+| Candidate | Warning, exit 0 | Error, exit 255 |
+
+The earlier exit zero does not establish successful full validation.
+Upstream intentional fatal-error handling: commit
+`0b10177114d1e434af850b377cf5e6620dd1d525`, April 1, 2025;
+https://lkml.iu.edu/hypermail/linux/kernel/2504.0/00143.html
+The accompanying diagnostic change explicitly covers this error:
+https://lkml.iu.edu/2504.0/00149.html
+
+No validation bypass, kernel security configuration change or vendor binary
+modification is made. A supported and verifiable solution for the RM object
+is required before modpost, module loading, or an image build. VMA lifetime,
+GEM/PRIME page ownership, ACPI event handling and ION hardware behavior
+remain unvalidated. AGP and dynamic hotplug are outside the candidate scope.
+No hardware compatibility or release claim. Keep the 6.6 reference unchanged.
