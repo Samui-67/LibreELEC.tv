@@ -270,3 +270,21 @@ The existing private image and its tested source commit are unchanged.
 Actual patch application against a freshly unpacked source tree and a
 standard clean build remain pending. No new runtime or objtool validation
 is claimed. No changes were made to the Linux 6.6 branch.
+
+## ZRAM runtime checkpoint — 2026-12-13
+
+Maintainer-provided SSH terminal screenshot, approximately 15:37 local time,
+from the private image based on `751718b7d8`:
+
+- `uname -r`: 7.4.0-rc6.
+- `/proc/swaps`: /dev/zram0, partition, 1,636,012 KiB, used 0 KiB,
+  priority 100.
+- `/sys/block/zram0/comp_algorithm`: [lz4] (active).
+- `mm_stat`: 4096 64 20480 0 20480 0 0 0 0.
+- `free -m`: 3,195 MiB total, 540 MiB used, 439 MiB free,
+  26 MiB shared, 2,318 MiB buff/cache, 2,655 MiB available;
+  swap 1,597 MiB total, 0 MiB used, 1,597 MiB free.
+
+Result: runtime activation, swap registration and LZ4 selection confirmed.
+Sustained compression under memory pressure and comparative performance
+have not been measured. No new driver validation or release claim.
