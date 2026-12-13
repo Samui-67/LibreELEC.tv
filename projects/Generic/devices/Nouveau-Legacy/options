@@ -1,0 +1,40 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Source: https://github.com/chewitt/LibreELEC.tv/tree/21a7143e969ecd54f3535325f5e8680888607f7c
+# Experimental alternative graphics device; original X11 settings retained.
+
+# OpenGL(X) implementation to use (mesa / no)
+  OPENGL="mesa"
+
+# OpenGL-ES implementation to use (mesa / no)
+  OPENGLES="no"
+
+# Vulkan implementation to use (vulkan-loader / no)
+  VULKAN="no"
+
+# Displayserver to use (weston / x11 / no)
+  DISPLAYSERVER="x11"
+
+# Windowmanager to use (fluxbox / weston / no)
+  WINDOWMANAGER="fluxbox"
+
+# KODI Player implementation to use (mesa / default)
+  KODIPLAYER_DRIVER="default"
+
+# set the addon project
+  ADDON_PROJECT="Generic-legacy"
+
+# Mesa 3D / Xorg Graphic drivers to use (all / crocus,i915,iris,radeonsi,nvidia,vmware,virtio)
+# Space separated list is supported,
+# e.g. GRAPHIC_DRIVERS="crocus i915 iris radeonsi nvidia vmware virtio"
+  GRAPHIC_DRIVERS="nouveau"
+
+# ION Legacy integration overrides (independent of the proprietary driver).
+TARGET_CPU="x86-64"
+ADDON_PROJECT="Nouveau-Legacy"
+ADDON_URL="${ADDON_SERVER_URL}/${ADDON_VERSION}/Generic/${TARGET_ARCH}"
+DRIVER_ADDONS_SUPPORT="no"
+ADDITIONAL_DRIVERS=""
+ADDITIONAL_PACKAGES+=" vdpauinfo"
+UDEVIL="yes"
+SWAP_SUPPORT="yes"
+SWAP_ENABLED_DEFAULT="no"
