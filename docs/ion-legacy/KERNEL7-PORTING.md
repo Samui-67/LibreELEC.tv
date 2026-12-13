@@ -187,3 +187,45 @@ found no unresolved or GPL-only imports. The native package module SHA256:
 This is a private package-staging result, not a validated or distributed
 image. No module loaded. K7-018 remains a validation limitation; VMA,
 DRM/GEM/PRIME and ACPI runtime behavior are untested.
+
+## Full private image and initial hardware milestone — 2026-12-13
+
+This checkpoint supersedes earlier build-only status statements; previous
+entries describe historical intermediate results.
+
+- Tested source commit: `751718b7d80fb9beb6bb698f608af5f0c1cf6f29`.
+- Full image build: exit 0; script and final integrity checks: exit 0.
+- Kernel release: Linux 7.4.0-rc6; NVIDIA 340.108; LibreELEC 13 / Kodi 22.
+- All six recorded kernel artifact checksums passed; reference protection
+  passed. The staged NVIDIA module and the image staging copy matched.
+- Remaining build-volume space: 33 GiB.
+- Compressed private image: 366,416,131 bytes (approximately 349.4 MiB).
+  The maintainer verified its SHA256 again after copying it.
+
+| Artifact | Bytes | SHA256 |
+| --- | ---: | --- |
+| KERNEL | 34891264 | `337b608b35f41ad384baee91fffd94c70592d7630d3eb2ffe9645e81171030a6` |
+| SYSTEM | 330756096 | `c77d6e2a74ce0efd32993a62e8eefddfd3daa28a28892e7de22240464385f4b9` |
+| Private image (gzip) | 366416131 | `cbefe1aa589a60ba90eabc67f4d81daf035a8a9d76d6d310c43849cdfe22c4fd` |
+| Staged NVIDIA module | — | `e3cfc5b5e0f6b68a543a7555b3692f75464e2233057d4a633afecc13f2414cb1` |
+
+Initial ASRock ION 330 hardware observations reported by the maintainer:
+boot/use of the system, VDR, SSH and hardware acceleration look OK.
+These are preliminary functional observations, not an instrumented
+performance or complete graphics validation. Flatpak installations are
+in progress; no result is claimed for Chrome, Firefox, VacuumTube or
+RetroArch on this kernel yet.
+
+Remaining acceptance gates: collect runtime kernel/driver and graphics
+evidence; confirm 1080p and 1080i50 playback, Flatpak acceleration,
+RetroArch, HDMI audio handover and return to Kodi, ZRAM, ACPI/power
+management, SATA/USB, remote controls, repositories and add-on installation;
+compare performance with Linux 6.6; demonstrate a standard image build
+from a fresh checkout without private scripts or prepared binaries.
+
+K7-018 remains open: the linked proprietary NVIDIA object has not passed
+objtool validation. A successful boot does not prove control-flow or
+lifetime correctness. The current experimental package requires explicit
+opt-in; the strict default remains unchanged. Do not equate this milestone
+with a production release or independent clean-build reproducibility.
+No binary or image is being distributed.
