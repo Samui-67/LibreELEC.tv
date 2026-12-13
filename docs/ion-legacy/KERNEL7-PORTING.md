@@ -1,0 +1,57 @@
+# ION Legacy — Linux 7.4 porting record
+
+**Status: experimental, 2026-12-13. Not a release or a hardware compatibility claim.**
+
+## Scope and baseline
+
+The Linux 6.6.71 ION reference remains separate and unchanged. The experimental branch starts from LibreELEC fork commit `a0eb052be1ef471e113e5eb1b6179724087d7d5b` (upstream base `e5bcf0982d66f82e8ce08b1626993810268c8a57`). The locally built reference was `b97dd5c889`. The local migration was committed as `a46dbac905`, and the first target compilation and module installation completed successfully according to the supplied terminal evidence. The migration commit still needs to be synchronized with this remote branch. This is a compilation milestone, not a published kernel image or hardware compatibility claim.
+
+## Source and configuration
+
+- Linux 7.4-rc6: upstream commit `292ac9b693fa0ccb541abb54c60a8507507ce364`, tree `5f43bb84d59eb5f898bce1b91796831b3a30c1c0`.
+- Analysis source: verified shallow upstream Git checkout; full object integrity check passed.
+- Build archive: [upstream GitHub archive](https://github.com/torvalds/linux/archive/292ac9b693fa0ccb541abb54c60a8507507ce364.tar.gz), using the existing SHA256 pin from LibreELEC's Amlogic recipe for the same commit: `4b2e091fcdad03f9dacd75578aa4d9ba848c0d31cff4e8c1e805eca9398408bd`. Local SHA256 and gzip integrity checks passed; archive approximately 263 MiB.
+- Generic 7.4 configuration is the starting point. Preserve generic x86-64 CPU baseline (no native CPU selection); retain Generic five-level paging configuration, with actual hardware fallback to be tested. Select lazy preemption as the candidate successor to voluntary preemption.
+- Retain NTFS3 (required by the existing ION udevil mount helper), XTABLES_COMPAT, swap, ZRAM with LZ4 backend/default, simple framebuffer and SYSFB_SIMPLEFB, SATA_NV, FORCEDETH, NVIDIA MCP HDMI audio, ACPI sleep, and legacy HID support. Nouveau and SimpleDRM remain disabled for this candidate.
+- Patched candidate configuration SHA256: `68bf6671169c52930dd2ef20db4448711498fe70ced28462869d37d812318b64`. Host GCC 14.2 Kconfig normalization passed, and the subsequent LibreELEC kernel target compilation completed. Final build configuration and artifact hashes remain to be recorded. The previous ION firmware policy, glibc minimum-kernel setting and disabled perf build are retained for this experiment.
+
+## Historical patch disposition
+
+| Previous ION patch | Linux 7.4 candidate decision |
+| --- | --- |
+| OUYA | Port HID integration; original 131-line driver blob retained (`4344a47b40af982906d18b46611fbc9e1ee60fa2`); restore HID_OUYA=y. |
+| PS3 remote autorepeat | Port V2 using input_enable_softrepeat before input registration; preserve 500 ms delay and 125 ms period. |
+| iMON diagonal handling | Use LibreELEC Generic equivalent. |
+| PM async suspend/resume | Use LibreELEC Generic equivalent. |
+| Anysee short read | Already present upstream; reverse application and source conditions checked. |
+| GCC C23 compatibility | Upstream GNU C11 flags cover kernel, realmode, compressed boot and EFI stub; first kernel target compilation passed. |
+| ACPI bus_get_device revert | Omit for experimental kernel; driver-side compatibility unresolved. |
+| registered_fb revert | Omit for experimental kernel; reference source and module inventory show no dependency on the two legacy framebuffer globals. Runtime confirmation pending. |
+
+Selected patch set (in build order), SHA256:
+
+| File | SHA256 |
+| --- | --- |
+| 0062-imon-pad-ignore-diagonal.patch | `6775b32fdcaa21fd91a723db7b794fca99f651d071179f1a0e5f65c1288d83e0` |
+| 9900-i915-10bit-hack.patch | `79e95885b65f08fc5509eecac8d737e25ef3e1afcbeff6b647e63f97223e15a7` |
+| 9901-pm-disable-async-suspend-resume-by-default.patch | `1f254ef3ec3e996e3c21fe81343224d993680db53277210613c314d270864626` |
+| 0051-hid-ouya-linux-7.4.patch | `d0511a9ab8eab9e0cef984bbca1968a011dc489d61f44a2fcc7d9f10e03d5cb0` |
+| 0058-hid-sony-ps3remote-autorepeat-v2.patch | `f265dffa11cc8e8deef51cf6ef3c7784fca860e27780b1318144120f7dd9d6f9` |
+
+Combined application in an isolated kernel worktree passed: 9 files, 163 insertions, 2 deletions. GNU patch dry runs passed without fuzz; two Generic patches had line offsets. Patched Kconfig retained all eleven explicitly checked settings, with HID_OUYA=y the only delta from the prior normalized candidate. Actual patch inventory matched five files. Original patch authorship is retained.
+
+## NVIDIA 340.108 compatibility
+
+The reference module's 195 undefined symbols were compared with source-level export declarations: 165 regular candidates, 10 special-macro candidates, one cross-architecture classification false positive (__virt_addr_valid is regularly exported on x86), 19 with no direct export found. This is a preliminary source inventory, not Module.symvers or ABI validation. ACPICA's Linux export macro maps to EXPORT_SYMBOL.
+
+Outstanding: acpi_bus_get_device, acpi_bus_register_driver and acpi_bus_unregister_driver. The old NVIF lookup is a presence check; notifier registration uses an ACPI handle. Modern ACPI device lookup helpers are GPL-only; do not alter symbol restrictions or the NVIDIA module license. Preserve existing notifier registration, synchronization, retirement, cleanup and ACPI behavior. A working replacement is not yet demonstrated. No direct reference to registered_fb or num_registered_fb was found in the reference module.
+
+## Gates before claiming success
+
+1. **PASS (compilation and installation):** Linux 7.4.0-rc6 target built; bzImage, vmlinux, System.map and Module.symvers verified present; 1,029 installed kernel module files. Build log and candidate configuration retained locally. Final artifact hashes and runtime validation remain pending.
+2. Port and build NVIDIA 340.108; verify modpost, module dependencies, license and ABI.
+3. Build a private test image only after both targets pass.
+4. Test ASRock ION 330: boot, shutdown/suspend, SATA/USB, HDMI audio, Kodi VDPAU 1080p and 1080i50 deinterlacing, GLX/OpenGL, browser and VacuumTube hardware acceleration, RetroArch, audio handoff/return, repositories and add-on installation, VNSI/timeshift, ZRAM, and regression against the working reference.
+5. Additional GPU and CPU compatibility, LE14/X11 independence and public distribution require separate validation. No binary or image is published by this documentation change.
+
+See [build and incident log](KERNEL7-BUILD-LOG.md).
