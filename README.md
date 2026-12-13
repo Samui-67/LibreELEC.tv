@@ -113,8 +113,8 @@ ZRAM with LZ4 compression is enabled by default on ION Legacy.
 Initial hardware testing of the Linux 6.6 reference on the ASRock ION 330
 has been successful, including application launchers, Flatpak applications
 and RetroArch. The Linux 7.4 candidate has passed its first private image
-build and initial hardware checks; its application and regression tests
-are still in progress.
+build and initial hardware checks. All four Flatpak applications have
+been installed and reported working; detailed regression tests remain open.
 
 The current focus is complete add-on compatibility,
 repository integration, regression testing and
@@ -188,8 +188,10 @@ LibreELEC 13 and Kodi 22 using the existing LibreELEC build system.
 A complete private image was built from source commit
 `751718b7d80fb9beb6bb698f608af5f0c1cf6f29` and its checksums verified.
 Initial tests on the ASRock ION 330 report working boot, VDR, SSH
-and hardware acceleration. Flatpak application installation and further
-regression testing are in progress.
+and hardware acceleration. ZRAM with LZ4 is active. Chrome, Firefox,
+VacuumTube and RetroArch have been installed and reported working.
+Chrome streaming is acceptable with occasional slight stutter; hardware
+video decoding in the Flatpak applications remains to be verified.
 
 The Linux 6.6 configuration remains the reference. The experimental
 branch is available as source code, not as a public binary release.
@@ -211,8 +213,9 @@ prebuilt project binaries are intended to be required in the final
 experimental build procedure.
 
 Further validation includes Kodi VDPAU 1080p and 1080i50 deinterlacing,
-X11/OpenGL, Flatpak application acceleration, RetroArch, audio handover
-and return to Kodi, ACPI/power management, ZRAM, SATA/USB, add-on
+X11/OpenGL, Flatpak application acceleration, sustained RetroArch tests,
+audio handover and return to Kodi, ACPI/power management, ZRAM under load,
+SATA/USB, add-on
 availability and performance against the Linux 6.6 reference.
 Independent standard-build reproducibility is a mandatory acceptance
 criterion. Other GPU models remain untested.
