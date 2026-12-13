@@ -182,13 +182,22 @@ measure for the current development and validation cycle.
 The immediate priority is to complete the existing working
 configuration and its compatible online add-on repository.
 
-A separate [ion-legacy-kernel7](https://github.com/Samui-67/LibreELEC.tv/tree/ion-legacy-kernel7)
-development branch has been created to investigate Linux 7.x
-compatibility while preserving the working Linux 6.6 reference.
-The experimental branch currently shares the Linux 6.6 baseline;
-the actual kernel migration has not yet been validated.
-It is not intended to replace the working configuration before
-successful regression testing.
+### Experimental Linux 7.4 build
+
+The separate [ion-legacy-kernel7](https://github.com/Samui-67/LibreELEC.tv/tree/ion-legacy-kernel7)
+branch now contains a Linux 7.4-rc6 / NVIDIA 340.108 compatibility
+candidate. On 13 December 2026 a complete private image was built
+and its integrity verified. Initial ASRock ION 330 hardware tests
+report working boot, VDR, SSH and hardware acceleration.
+
+Further application tests, performance measurements and independent
+standard-build reproducibility remain pending. The linked NVIDIA object
+has not passed objtool validation; the experimental package still
+requires explicit opt-in. The experimental branch is available as
+source code only and does not replace the Linux 6.6 reference.
+
+See the [experimental branch documentation](https://github.com/Samui-67/LibreELEC.tv/blob/ion-legacy-kernel7/docs/ion-legacy/KERNEL7-PORTING.md)
+and [build log](https://github.com/Samui-67/LibreELEC.tv/blob/ion-legacy-kernel7/docs/ion-legacy/KERNEL7-BUILD-LOG.md).
 
 A future kernel migration must preserve:
 
@@ -205,7 +214,7 @@ A future kernel migration must preserve:
 Existing source improvements should be retained wherever
 technically compatible.
 
-Linux 7.x is not currently a validated ION configuration.
+Linux 7.x remains experimental and is not yet a fully validated ION configuration.
 
 ## Licensing and redistribution
 
