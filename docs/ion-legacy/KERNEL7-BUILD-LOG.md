@@ -1,6 +1,6 @@
 # ION Legacy — Linux 7.4 build and incident log
 
-**Last documented: 2026-12-13.** Local terminal evidence, summarized without private machine names, user paths or raw logs. Commit links refer to confirmed Git objects only. The migration commit SHA and build result are pending local confirmation.
+**Last documented: 2026-12-13.** Local terminal evidence, summarized without private machine names, user paths or raw logs. The locally reported migration commit is `a46dbac905`. The target build and installed module inventory were verified from local terminal output; the source commit still needs to be synchronized with this remote branch.
 
 ## Milestones
 
@@ -13,7 +13,7 @@
 | Combined five-patch application and GNU patch dry run | PASS |
 | Patched Kconfig (eleven exact assertions) | PASS |
 | LibreELEC package recipe, patch files and configuration staged | PASS |
-| First local migration commit and linux:target build | Command provided; execution/result not yet confirmed |
+| First local migration commit and linux:target build | PASS (local terminal evidence; `a46dbac905`) |
 | NVIDIA target build, private image and hardware regression | PENDING |
 
 See [porting record](KERNEL7-PORTING.md) for source pins, patch hashes, configuration decisions and remaining acceptance gates.
@@ -36,8 +36,8 @@ See [porting record](KERNEL7-PORTING.md) for source pins, patch hashes, configur
 - Correction: verify the exact upstream tag/commit through a separate Git checkout for analysis; obtain the same commit's archive from GitHub using the checksum already pinned by LibreELEC's Amlogic recipe.
 - Files: ION-specific block in `packages/linux/package.mk` (local migration).
 - Evidence: upstream HEAD/tree and full Git integrity check; archive SHA256 and gzip checks; source cache registered after verification.
-- Commit: local migration commit SHA pending.
-- Status: source acquisition resolved; actual package build still pending.
+- Commit: `a46dbac905` (locally confirmed).
+- Status: resolved; kernel target build and module installation completed.
 
 ### K7-003 — Missing host Kconfig tools
 
@@ -64,7 +64,7 @@ See [porting record](KERNEL7-PORTING.md) for source pins, patch hashes, configur
 - Correction: inspect partial staged/unstaged changes; recreate the directory and install the two verified patches and candidate configuration; register the verified archive cache. Do not reset the branch.
 - Files: `packages/linux/package.mk`, device kernel patch directory, device kernel configuration.
 - Evidence: patch bytes match verified originals; archive and config checksum checks passed.
-- Commit: local migration commit SHA pending.
+- Commit: `a46dbac905` (locally confirmed).
 - Status: resolved. A reported console crash occurred around this step; its independent cause is unknown.
 
 ### K7-006 — Nested patch whitespace false positives
@@ -74,8 +74,27 @@ See [porting record](KERNEL7-PORTING.md) for source pins, patch hashes, configur
 - Correction: preserve the patch bytes; verify the actual patched source with git diff --check; check other staged files separately; validate all five selected patches using GNU patch dry run with fuzz=0.
 - Files: two new HID patch files; validation procedure only, no global Git whitespace setting changed.
 - Evidence: all five patch dry runs passed; exact inventory matched, candidate configuration matched; final migration staged (11 files, 1461 insertions, 924 deletions). Reference worktree remained clean at b97dd5c889.
-- Commit: local migration commit SHA pending.
+- Commit: `a46dbac905` (locally confirmed).
 - Status: resolved.
+
+## First Linux 7.4 target build — 2026-12-13
+
+- Source: local migration commit `a46dbac905`; clean development worktree after build.
+- Target: Generic / ION-legacy / x86_64; Linux release `7.4.0-rc6`.
+- Build parallelism increased from four to eight by restarting the build; compilation continued, with no reported build error or apparent loss of overall progress. Exact reuse of individual objects was not measured.
+- Final build output shows module installation and DEPMOD. Subsequent artifact verification found:
+
+| Artifact | Size / count |
+| --- | ---: |
+| bzImage | 34,891,264 bytes |
+| vmlinux | 106,994,496 bytes |
+| Module.symvers | 1,299,274 bytes |
+| System.map | 14,399,570 bytes |
+| Installed kernel module files | 1,029 |
+
+- Reference worktree remains clean at `b97dd5c889`; 52 GiB of build-volume space available.
+- Result: kernel target compilation and module installation passed on the reported local evidence. The restarted build's numeric exit status, final artifact hashes and runtime boot validation have not yet been recorded.
+- Next: use the actual Module.symvers for NVIDIA driver compatibility analysis and build/modpost verification. No NVIDIA target build or hardware test has yet passed.
 
 ## Additional observations, not build failures
 
