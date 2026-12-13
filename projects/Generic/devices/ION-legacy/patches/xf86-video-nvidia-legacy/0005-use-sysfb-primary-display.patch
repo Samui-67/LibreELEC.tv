@@ -1,4 +1,6 @@
-Subject: nvidia: use sysfb primary display information
+Subject: [PATCH] nvidia: use sysfb primary display information
+Author: Samui-67 (ION Legacy integration; AI-assisted)
+Origin: https://github.com/Samui-67/LibreELEC.tv/commit/a309a961aedffec381666d44d1bf2f097362b5f9
 
 Preserve VGA detection and EFI framebuffer information using the current sysfb display structure.
 
@@ -8,6 +10,7 @@ https://lists.openwall.net/linux-kernel/2025/11/26/1397
 
 ION Legacy incident: K7-011
 
+diff --git a/kernel/nv.c b/kernel/nv.c
 --- a/kernel/nv.c
 +++ b/kernel/nv.c
 @@ -11,6 +11,7 @@
@@ -27,6 +30,7 @@ ION Legacy incident: K7-011
          {
              if (!nv_fbdev_failure_detected)
              {
+diff --git a/kernel/os-interface.c b/kernel/os-interface.c
 --- a/kernel/os-interface.c
 +++ b/kernel/os-interface.c
 @@ -13,6 +13,7 @@
