@@ -229,3 +229,44 @@ lifetime correctness. The current experimental package requires explicit
 opt-in; the strict default remains unchanged. Do not equate this milestone
 with a production release or independent clean-build reproducibility.
 No binary or image is being distributed.
+
+## Patch metadata normalization — 2026-12-13
+
+Follow-up to the review comments on device profile commit
+`e3fb5f18d641be5fb283071f10e6b392d3f0f4bb` and Kodi commit
+`a04013a90898261036182064ee15cfca881f2b9e`.
+
+Both branches already contain the complete original Generic X11 options
+(blob `a67058d5140fdb39b39f3df40a781eec113a936f`) and the four reviewed
+Kodi patches with Git diff headers, subjects, descriptions and attribution.
+The eight new NVIDIA Linux 7.4 patches lacked Git diff headers and
+explicit integration attribution. They have now been normalized without
+changing their source-code payloads.
+
+- Added a Git diff header for each of the 13 file sections.
+- Added explicit integration attribution (Samui-67, AI-assisted), origin
+  commit links and the [PATCH] subject prefix. Existing descriptions,
+  upstream references and vendor authorship remain intact.
+- All 41 unified-diff hunk lengths were checked before the updates.
+- After publication, removing only the newly added metadata and subject
+  prefix reproduced each original patch exactly (8/8).
+- Original checkpoint: `35bfeda748a9b91a1d4996298ce9fdc9e59bcb37`.
+- Formatting-only checkpoint: `39ddd36919a9c7350b063727726a5eb57b9fcf0c` (eight commits).
+
+| Patch | New Git blob SHA-1 |
+| --- | --- |
+| 0003 | `ab472a70556623796b169db8b6043a888af8e119` |
+| 0004 | `a02338ed7a7c2de186a6da7824d4a1c17c9b60ca` |
+| 0005 | `3a6520bb30ba8a652e1f666cdfaf836e15ee68ac` |
+| 0006 | `5e8d4de07e5c6264e6c1f9b0167e2b24fc2a752f` |
+| 0007 | `5e299468f696dcd8154639c65645f78fd103f217` |
+| 0008 | `bea1c823cb40f6ce4648749de51e04ac42c47833` |
+| 0009 | `2d41590adbb660ae4e2eec8207b04e7e954a3286` |
+| 0010 | `0cbd15821b926863a511b300593219c6bf7520c6` |
+
+Earlier SHA256 entries identify the original historical patch artifacts,
+not the reformatted files. The Git blob IDs above identify the new files.
+The existing private image and its tested source commit are unchanged.
+Actual patch application against a freshly unpacked source tree and a
+standard clean build remain pending. No new runtime or objtool validation
+is claimed. No changes were made to the Linux 6.6 branch.
