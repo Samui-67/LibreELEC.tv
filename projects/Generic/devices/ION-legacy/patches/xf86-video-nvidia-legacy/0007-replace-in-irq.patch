@@ -1,4 +1,6 @@
-Subject: nvidia: replace obsolete in_irq alias
+Subject: [PATCH] nvidia: replace obsolete in_irq alias
+Author: Samui-67 (ION Legacy integration; AI-assisted)
+Origin: https://github.com/Samui-67/LibreELEC.tv/commit/a309a961aedffec381666d44d1bf2f097362b5f9
 
 Use in_hardirq() to preserve the existing hard IRQ context test after removal of in_irq().
 
@@ -7,6 +9,7 @@ https://lists.openwall.net/linux-kernel/2025/10/24/1440
 
 ION Legacy incident: K7-015
 
+diff --git a/kernel/os-interface.c b/kernel/os-interface.c
 --- a/kernel/os-interface.c
 +++ b/kernel/os-interface.c
 @@ -220,7 +220,7 @@
