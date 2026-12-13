@@ -1,0 +1,3 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Experimental device: let the Mesa Xorg configuration handle a bound Nouveau GPU.
+ACTION=="add|change", SUBSYSTEM=="pci", ATTR{class}=="0x030000", DRIVER=="nouveau", ENV{xorg_driver}="nouveau", TAG+="systemd", ENV{SYSTEMD_WANTS}+="xorg-configure@nouveau.service"
