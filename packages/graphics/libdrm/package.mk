@@ -60,6 +60,11 @@ listcontains "${GRAPHIC_DRIVERS}" "freedreno" &&
 listcontains "${GRAPHIC_DRIVERS}" "etnaviv" &&
   PKG_MESON_OPTS_TARGET+=" -Detnaviv=enabled" || PKG_MESON_OPTS_TARGET+=" -Detnaviv=disabled"
 
+# Enable the Nouveau userspace interface only for Nouveau builds.
+if listcontains "${GRAPHIC_DRIVERS}" "nouveau"; then
+  PKG_MESON_OPTS_TARGET="${PKG_MESON_OPTS_TARGET/-Dnouveau=disabled/-Dnouveau=enabled}"
+fi
+
 post_makeinstall_target() {
   # Remove all test programs installed by install-test-programs=true except modetest
   PKG_LIBDRM_LIST="drmdevice modeprint proptest vbltest"
