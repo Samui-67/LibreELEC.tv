@@ -110,9 +110,11 @@ ZRAM with LZ4 compression is enabled by default on ION Legacy.
 
 **Work in progress – not yet a production release.**
 
-Initial hardware testing on the ASRock ION 330 has been
-successful, including application launchers, Flatpak
-applications and RetroArch.
+Initial hardware testing of the Linux 6.6 reference on the ASRock ION 330
+has been successful, including application launchers, Flatpak applications
+and RetroArch. The Linux 7.4 candidate has passed its first private image
+build and initial hardware checks; its application and regression tests
+are still in progress.
 
 The current focus is complete add-on compatibility,
 repository integration, regression testing and
@@ -172,40 +174,53 @@ https://wiki.libreelec.tv/development/build-basics
 
 ## Linux kernel strategy
 
-The current ION-legacy device configuration explicitly selects
-Linux 6.6.71 for use with NVIDIA 340.108.
+ION Legacy maintains two independent development branches:
 
-The upstream LibreELEC default kernel is currently Linux 7.4-rc6.
-The ION-specific kernel selection is a deliberate compatibility
-measure for the current development and validation cycle.
+| Branch | Kernel | Status |
+| --- | --- | --- |
+| [ion-legacy](https://github.com/Samui-67/LibreELEC.tv/tree/ion-legacy) | Linux 6.6.71 | Established hardware reference |
+| [ion-legacy-kernel7](https://github.com/Samui-67/LibreELEC.tv/tree/ion-legacy-kernel7) | Linux 7.4-rc6 | Experimental; first private image and initial hardware tests successful |
 
-The immediate priority is to complete the existing working
-configuration and its compatible online add-on repository.
+### Experimental Linux 7.4 build — 13 December 2026
 
-A separate [ion-legacy-kernel7](https://github.com/Samui-67/LibreELEC.tv/tree/ion-legacy-kernel7)
-development branch has been created to investigate Linux 7.x
-compatibility while preserving the working Linux 6.6 reference.
-The experimental branch currently shares the Linux 6.6 baseline;
-the actual kernel migration has not yet been validated.
-It is not intended to replace the working configuration before
-successful regression testing.
+The experimental branch integrates NVIDIA 340.108 with Linux 7.4-rc6,
+LibreELEC 13 and Kodi 22 using the existing LibreELEC build system.
+A complete private image was built from source commit
+`751718b7d80fb9beb6bb698f608af5f0c1cf6f29` and its checksums verified.
+Initial tests on the ASRock ION 330 report working boot, VDR, SSH
+and hardware acceleration. Flatpak application installation and further
+regression testing are in progress.
 
-A future kernel migration must preserve:
+The Linux 6.6 configuration remains the reference. The experimental
+branch is available as source code, not as a public binary release.
 
-- Native NVIDIA hardware acceleration
-- X11, OpenGL and VDPAU
-- Kodi playback and Blu-ray functionality
-- Flatpak applications and managed application sessions
-- RetroArch integration
-- Automatic HDMI audio handover
-- SATA and USB device handling
-- ACPI shutdown and reboot functionality
-- Compatible add-on availability
+The current candidate uses an explicitly enabled, module-specific
+experimental exception: the linked NVIDIA object has not passed objtool
+validation. Successful compilation and initial hardware operation do not
+establish full driver correctness or production readiness.
 
-Existing source improvements should be retained wherever
-technically compatible.
+### Build and validation status
 
-Linux 7.x is not currently a validated ION configuration.
+The target is the same standard LibreELEC build procedure documented
+above, with the experimental branch selected instead of ion-legacy.
+The current experimental package still requires an explicit opt-in;
+the unmodified standard command on a fresh checkout is **not yet
+validated for Linux 7.4**. See the technical documentation for the
+current build checkpoint and limitations. No private scripts or
+prebuilt project binaries are intended to be required in the final
+experimental build procedure.
+
+Further validation includes Kodi VDPAU 1080p and 1080i50 deinterlacing,
+X11/OpenGL, Flatpak application acceleration, RetroArch, audio handover
+and return to Kodi, ACPI/power management, ZRAM, SATA/USB, add-on
+availability and performance against the Linux 6.6 reference.
+Independent standard-build reproducibility is a mandatory acceptance
+criterion. Other GPU models remain untested.
+
+- [Kernel 7 porting notes](docs/ion-legacy/KERNEL7-PORTING.md)
+- [Kernel 7 build and incident log](docs/ion-legacy/KERNEL7-BUILD-LOG.md)
+- [Experimental development commits](https://github.com/Samui-67/LibreELEC.tv/commits/ion-legacy-kernel7/)
+- [Changes relative to Linux 6.6](https://github.com/Samui-67/LibreELEC.tv/compare/ion-legacy...ion-legacy-kernel7)
 
 ## Licensing and redistribution
 
