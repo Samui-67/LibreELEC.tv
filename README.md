@@ -33,8 +33,12 @@ See NVIDIA's [original supported GPU list](https://download.nvidia.com/XFree86/L
 for exact GPU and PCI device IDs.
 
 The x86-64 build is not inherently restricted to Intel Atom processors.
-Other compatible Intel and AMD x86-64 systems with suitable legacy
-NVIDIA GPUs are potential candidates for future testing.
+Owners of other Intel or AMD x86-64 systems with GPUs supported by
+NVIDIA 340.108 are welcome to build and test ION Legacy and report their
+results. Please include the CPU, GPU model and PCI device ID, tested
+branch and source commit, and any relevant boot, display, video or audio
+observations. The supported GPU list is a starting point for testing,
+not a guarantee that every listed system will work.
 
 With upstream LibreELEC planning to retire X11 for LE14, retaining
 a working X11, GLX/OpenGL and VDPAU stack independently is an
@@ -127,7 +131,8 @@ ION Legacy uses the original Kodi and LibreELEC Generic online add-on
 repositories. Regular add-ons are installed and updated on demand through
 Kodi; there is no separate ION Legacy add-on repository.
 
-The image includes only the seven required starter and helper packages:
+For external application integration, the image includes only the seven
+required starter and helper packages:
 GnuPG, Externalhelper, Flatpak and the Chrome, Firefox, VacuumTube and
 RetroArch launchers. These provide the integration needed to start
 external applications from Kodi, including managed X11 sessions and
@@ -189,7 +194,8 @@ The ION-specific kernel selection is a deliberate compatibility
 measure for the current development and validation cycle.
 
 The immediate priority is to complete the existing working
-configuration and its compatible online add-on repository.
+configuration, using compatible packages from the official online add-on
+repositories.
 
 ### Experimental Linux 7.4 build
 
@@ -199,8 +205,17 @@ candidate. On 13 December 2026 a complete private image was built
 and its integrity verified. Initial ASRock ION 330 hardware tests
 report working boot, VDR, SSH and hardware acceleration. ZRAM with LZ4
 is active, and Chrome, Firefox, VacuumTube and RetroArch have been
-installed and reported working. Detailed hardware video decoding and
-regression checks remain open.
+installed and reported working. Audio handover and automatic return to
+Kodi work across the tested external applications, as reported by the
+maintainer.
+
+Initial browser video streaming on the Linux 7.4 candidate:
+
+- Google Chrome: acceptable playback with occasional slight stuttering.
+- Mozilla Firefox: smoother playback than Chrome, as reported by the maintainer.
+
+These are qualitative observations, not controlled performance benchmarks.
+Detailed hardware video decoding and regression checks remain open.
 
 Further validation, performance measurements and independent
 standard-build reproducibility remain pending. The linked NVIDIA object
