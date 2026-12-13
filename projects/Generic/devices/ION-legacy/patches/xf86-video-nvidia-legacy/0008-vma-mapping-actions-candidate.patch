@@ -1,9 +1,12 @@
-Subject: nvidia: experimental synchronous descriptor mapping adapter
+Subject: [PATCH] nvidia: experimental synchronous descriptor mapping adapter
+Author: Samui-67 (ION Legacy integration; AI-assisted)
+Origin: https://github.com/Samui-67/LibreELEC.tv/commit/589c922ea52899d3507fe4ada0fd09155248122a
 
 ION Legacy incident K7-016. Compile-only candidate; runtime lifetime and
 permission validation required before integration. Keep existing RM lock,
 use kernel-provided mapping actions and do not alter symbol exports.
 
+diff --git a/kernel/nv-mmap.c b/kernel/nv-mmap.c
 --- a/kernel/nv-mmap.c
 +++ b/kernel/nv-mmap.c
 @@ -212,15 +212,17 @@
