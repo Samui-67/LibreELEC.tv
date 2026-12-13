@@ -381,3 +381,14 @@ image (751718b7d8). This is a user-reported functional result; individual
 session logs, repeated-cycle measurements and detailed decoder evidence
 have not been supplied. The independent clean standard build, performance
 comparison and K7-018 validation remain open.
+
+## Firefox streaming follow-up — 2026-12-13
+
+The maintainer reports smoother video streaming in Firefox than in Chrome
+on the private Linux 7.4-rc6 ASRock ION 330 image from `751718b7d8`.
+Chrome playback was acceptable with occasional slight stuttering. These
+are qualitative observations, not a controlled comparison: codec,
+resolution, decoder choice, frame-drop counts and matched CPU measurements
+were not supplied for Firefox. No additional hardware-decoding claim is
+made. Both browsers remain supported test applications; no runtime code
+change or replacement of the tested image is required by this observation.
