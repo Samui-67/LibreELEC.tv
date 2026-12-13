@@ -18,7 +18,7 @@ if [ "${TARGET_ARCH}" = "arm" ]; then
 fi
 
 GLIBC_MIN_KERNEL="6.18.0"
-if [ "${DEVICE}" = "ION-legacy" ]; then
+if [ "${DEVICE}" = "ION-legacy" ] || [ "${DEVICE}" = "Nouveau-Legacy" ]; then
   GLIBC_MIN_KERNEL="6.6.0"
 fi
 
