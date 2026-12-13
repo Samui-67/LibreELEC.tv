@@ -22,6 +22,33 @@ NVIDIA ION hardware within the current LibreELEC build system.
 - Flatpak applications and RetroArch
 - Access to the original Kodi and LibreELEC add-on repositories
 
+## Beyond ION: preserving legacy NVIDIA hardware
+
+ION is the starting point, not necessarily the limit of this project.
+The NVIDIA 340.108 driver supports a much wider range of GPUs,
+including first- and second-generation ION, selected GeForce
+desktop and mobile GPUs, and selected Quadro models.
+
+See NVIDIA's [original supported GPU list](https://download.nvidia.com/XFree86/Linux-x86_64/340.108/README/supportedchips.html)
+for exact GPU and PCI device IDs.
+
+The x86-64 build is not inherently restricted to Intel Atom processors.
+Other compatible Intel and AMD x86-64 systems with suitable legacy
+NVIDIA GPUs are potential candidates for future testing.
+
+With upstream LibreELEC planning to retire X11 for LE14, retaining
+a working X11, GLX/OpenGL and VDPAU stack independently is an
+important long-term goal for this fork.
+
+The ASRock ION 330 remains the current hardware reference.
+Other systems, GPU models and hardware-decoding capabilities require
+individual validation; inclusion in NVIDIA's driver list does not
+establish compatibility with this project.
+
+The wider aim is to extend the useful life of existing hardware
+through continued software development and reduce unnecessary
+electronic waste, wherever technically feasible.
+
 ## Extended functionality through Flatpak
 
 ION Legacy extends the traditional LibreELEC media centre
@@ -155,10 +182,13 @@ measure for the current development and validation cycle.
 The immediate priority is to complete the existing working
 configuration and its compatible online add-on repository.
 
-Linux 7.x compatibility may be investigated in a separate
-development branch after the current configuration is complete.
-Such a migration is not intended to replace the working
-configuration before successful regression testing.
+A separate [ion-legacy-kernel7](https://github.com/Samui-67/LibreELEC.tv/tree/ion-legacy-kernel7)
+development branch has been created to investigate Linux 7.x
+compatibility while preserving the working Linux 6.6 reference.
+The experimental branch currently shares the Linux 6.6 baseline;
+the actual kernel migration has not yet been validated.
+It is not intended to replace the working configuration before
+successful regression testing.
 
 A future kernel migration must preserve:
 
