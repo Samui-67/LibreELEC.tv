@@ -100,6 +100,14 @@ get_graphicdrivers() {
     VAAPI_SUPPORT="yes"
   fi
 
+  # Nouveau is used by the separate experimental Nouveau-Legacy device.
+  if listcontains "${GRAPHIC_DRIVERS}" "nouveau"; then
+    GALLIUM_DRIVERS+=" nouveau"
+    XORG_DRIVERS+=" nouveau"
+    COMPOSITE_SUPPORT="yes"
+    VDPAU_SUPPORT="yes"
+  fi
+
   if listcontains "${GRAPHIC_DRIVERS}" "nvidia-legacy"; then
     XORG_DRIVERS+=" nvidia-legacy"
     VDPAU_SUPPORT="yes"
