@@ -4,7 +4,7 @@
 
 ## Scope and baseline
 
-The Linux 6.6.71 ION reference remains separate and unchanged. The experimental branch starts from LibreELEC fork commit `a0eb052be1ef471e113e5eb1b6179724087d7d5b` (upstream base `e5bcf0982d66f82e8ce08b1626993810268c8a57`). The locally built reference was `b97dd5c889`. The local migration was committed as `a46dbac905`, and the first target compilation and module installation completed successfully according to the supplied terminal evidence. The migration commit still needs to be synchronized with this remote branch. This is a compilation milestone, not a published kernel image or hardware compatibility claim.
+The Linux 6.6.71 ION reference remains separate and unchanged. The experimental branch starts from LibreELEC fork commit `a0eb052be1ef471e113e5eb1b6179724087d7d5b` (upstream base `e5bcf0982d66f82e8ce08b1626993810268c8a57`). The locally built reference was `b97dd5c889`. The local migration was committed as `a46dbac905`, and the first target compilation and module installation completed successfully according to the supplied terminal evidence. The migration was synchronized through merge a9078e7a59. This is a compilation milestone, not a published kernel image or hardware compatibility claim.
 
 ## Source and configuration
 
@@ -13,7 +13,7 @@ The Linux 6.6.71 ION reference remains separate and unchanged. The experimental 
 - Build archive: [upstream GitHub archive](https://github.com/torvalds/linux/archive/292ac9b693fa0ccb541abb54c60a8507507ce364.tar.gz), using the existing SHA256 pin from LibreELEC's Amlogic recipe for the same commit: `4b2e091fcdad03f9dacd75578aa4d9ba848c0d31cff4e8c1e805eca9398408bd`. Local SHA256 and gzip integrity checks passed; archive approximately 263 MiB.
 - Generic 7.4 configuration is the starting point. Preserve generic x86-64 CPU baseline (no native CPU selection); retain Generic five-level paging configuration, with actual hardware fallback to be tested. Select lazy preemption as the candidate successor to voluntary preemption.
 - Retain NTFS3 (required by the existing ION udevil mount helper), XTABLES_COMPAT, swap, ZRAM with LZ4 backend/default, simple framebuffer and SYSFB_SIMPLEFB, SATA_NV, FORCEDETH, NVIDIA MCP HDMI audio, ACPI sleep, and legacy HID support. Nouveau and SimpleDRM remain disabled for this candidate.
-- Patched candidate configuration SHA256: `68bf6671169c52930dd2ef20db4448711498fe70ced28462869d37d812318b64`. Host GCC 14.2 Kconfig normalization passed, and the subsequent LibreELEC kernel target compilation completed. Final build configuration and artifact hashes remain to be recorded. The previous ION firmware policy, glibc minimum-kernel setting and disabled perf build are retained for this experiment.
+- Patched candidate configuration SHA256: `68bf6671169c52930dd2ef20db4448711498fe70ced28462869d37d812318b64`. Host GCC 14.2 Kconfig normalization passed, and the subsequent LibreELEC kernel target compilation completed. Final configuration and artifact hashes have been recorded. The previous ION firmware policy, glibc minimum-kernel setting and disabled perf build are retained for this experiment.
 
 ## Historical patch disposition
 
@@ -48,10 +48,43 @@ Outstanding: acpi_bus_get_device, acpi_bus_register_driver and acpi_bus_unregist
 
 ## Gates before claiming success
 
-1. **PASS (compilation and installation):** Linux 7.4.0-rc6 target built; bzImage, vmlinux, System.map and Module.symvers verified present; 1,029 installed kernel module files. Build log and candidate configuration retained locally. Final artifact hashes and runtime validation remain pending.
+1. **PASS (compilation and installation):** Linux 7.4.0-rc6 target built; bzImage, vmlinux, System.map and Module.symvers verified present; 1,029 installed kernel module files. Build log and candidate configuration retained locally. Artifact hashes verified; runtime validation remains pending.
 2. Port and build NVIDIA 340.108; verify modpost, module dependencies, license and ABI.
 3. Build a private test image only after both targets pass.
 4. Test ASRock ION 330: boot, shutdown/suspend, SATA/USB, HDMI audio, Kodi VDPAU 1080p and 1080i50 deinterlacing, GLX/OpenGL, browser and VacuumTube hardware acceleration, RetroArch, audio handoff/return, repositories and add-on installation, VNSI/timeshift, ZRAM, and regression against the working reference.
 5. Additional GPU and CPU compatibility, LE14/X11 independence and public distribution require separate validation. No binary or image is published by this documentation change.
 
 See [build and incident log](KERNEL7-BUILD-LOG.md).
+
+## NVIDIA porting checkpoint
+
+Compatibility commit: `a309a961aedffec381666d44d1bf2f097362b5f9`.
+
+All six kernel artifact checksums passed. Reference b97dd5c889 remains unchanged.
+
+Actual reference symbol audit: 195 imports, 179 available, 16 missing, zero GPL-only.
+
+NVIDIA compilation: 22/24 C objects passed; 23/25 total objects present. ACPI and DRM remain incomplete. Build exit code: 2.
+
+Partial symbol audit: 151 regular exports, one GPL-only import and 14 unresolved symbols. Final modpost remains pending.
+
+| Patch | SHA256 |
+| --- | --- |
+| 0003-kbuild-use-ccflags-y.patch | b75a541aca4736bf25bfbc9edbfeee4df073f232a649bdaab5295ea4638858cf |
+| 0004-conftest-enable-ms-extensions.patch | 4761bcf670dcab5868a3ac88fc543d07e2e9377a04f26a13484138464b72b302 |
+| 0005-use-sysfb-primary-display.patch | 02e4c288adde1617f7be4d28fd164f2f3cbca8313e7e23eb3049759ddb24241d |
+| 0006-use-timer-delete-sync.patch | 3430f50c4e6368e7a23bdbf11136af7d24de2680bcbce1dbb6924364014f67f1 |
+| 0007-replace-in-irq.patch | 4f558f6e4c01cd11f681bab87ae0843d36d22cfdb0898e86a0b6945be3bed675 |
+
+Kernel export restrictions and module license remain unchanged. Preserve ACPI, GEM/PRIME and VMA synchronization. No runtime or release claim.
+
+## Verified kernel artifact checksums
+
+```text
+5330bb12a608e54d2743da5008b29391b859a90f4a6b2d46eaa7f8bf46a155ab  .config
+337b608b35f41ad384baee91fffd94c70592d7630d3eb2ffe9645e81171030a6  arch/x86/boot/bzImage
+cf63a6a8ed5f81cfc376bf4a9e994d72a6c4006e4073e3bb4d8397e7e2f1704a  vmlinux
+94657616d58b266da42cecad9d2791985d4af9066613d4603f542d5201b18131  arch/x86/boot/compressed/vmlinux
+86accec173b08590714a134f60d60d1ba72ff52c15c1cf736dab44f02a57e4d7  Module.symvers
+2e767e463047c6a1e2ba49e649ff546b44c412fb92d01be9478a162e4298ba83  System.map
+```

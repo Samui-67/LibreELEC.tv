@@ -1,6 +1,6 @@
 # ION Legacy — Linux 7.4 build and incident log
 
-**Last documented: 2026-12-13.** Local terminal evidence, summarized without private machine names, user paths or raw logs. The locally reported migration commit is `a46dbac905`. The target build and installed module inventory were verified from local terminal output; the source commit still needs to be synchronized with this remote branch.
+**Last documented: 2026-12-13.** Local terminal evidence, summarized without private machine names, user paths or raw logs. The locally reported migration commit is `a46dbac905`. The target build and installed module inventory were verified from local terminal output; the migration was synchronized through merge a9078e7a59.
 
 ## Milestones
 
@@ -93,7 +93,7 @@ See [porting record](KERNEL7-PORTING.md) for source pins, patch hashes, configur
 | Installed kernel module files | 1,029 |
 
 - Reference worktree remains clean at `b97dd5c889`; 52 GiB of build-volume space available.
-- Result: kernel target compilation and module installation passed on the reported local evidence. The restarted build's numeric exit status, final artifact hashes and runtime boot validation have not yet been recorded.
+- Result: kernel target compilation and module installation passed on the reported local evidence. The restarted build's numeric exit status, runtime boot validation have not yet been recorded. Artifact hashes were subsequently verified.
 - Next: use the actual Module.symvers for NVIDIA driver compatibility analysis and build/modpost verification. No NVIDIA target build or hardware test has yet passed.
 
 ## Additional observations, not build failures
@@ -105,3 +105,55 @@ See [porting record](KERNEL7-PORTING.md) for source pins, patch hashes, configur
 ## Next evidence to record
 
 For each target build: exact source commit, target configuration, compiler version, relevant log excerpt, exit status, artifact hashes, root cause of failures, affected files, fix commit and regression result. Retain the Linux 6.6 reference. No public image, modified driver binary or claim of Linux 7.4 hardware compatibility is made here.
+
+## NVIDIA porting incidents
+
+Compatibility patch commit: `a309a961ae`.
+
+### K7-007 - Obsolete ACPI source path
+
+Diagnostic lookup of video.c failed. Current source is acpi_video.c. Subsequent lookup passed. Resolved.
+
+### K7-008 - NVIDIA archive filename
+
+Incorrect assumed cache filename. Native LibreELEC unpack and all 17 historical patches passed. Resolved.
+
+### K7-009 - Kbuild compatibility
+
+Missing nvtypes.h due to obsolete EXTRA_CFLAGS. Patch 0003 uses ccflags-y. Original compiler error resolved.
+
+### K7-010 - Conftest compatibility
+
+Patch 0004 adds -fms-extensions. All 56 structure diagnostics eliminated across 104 compiler invocations. Resolved.
+
+### K7-011 - SYSFB compatibility
+
+Patch 0005 replaces screen_info with sysfb_primary_display.screen in nv.c and os-interface.c. Both objects compiled.
+
+### K7-012 - Timer compatibility
+
+Patch 0006 replaces del_timer_sync with timer_delete_sync. Regular export verified; nv.o compiled.
+
+### K7-013 - ACPI architecture
+
+nv-acpi.c fails because struct acpi_driver and associated registration APIs were removed. Preserve VGA and NVIF lifecycle. Open.
+
+### K7-014 - DRM architecture
+
+nv-drm.c fails because drm/drm_legacy.h was removed. Preserve GEM/PRIME and device lifecycle. Open.
+
+### K7-015 - Interrupt compatibility
+
+Patch 0007 replaces three in_irq calls with in_hardirq. os-interface.o compiled successfully.
+
+### K7-016 - VMA compatibility
+
+Partial symbol audit found GPL-only __vma_start_write in nv-mmap.o. Preserve locking and export restrictions. Open.
+
+### K7-017 - Host command collision
+
+Shell install command invoked APT. Explicit /usr/bin/install and byte comparison passed. Resolved.
+
+All six kernel artifact checksums passed.
+Reference b97dd5c889 remains unchanged.
+Runtime validation and final modpost remain pending.
