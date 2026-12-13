@@ -11,7 +11,7 @@ PKG_NEED_UNPACK="${LINUX_DEPENDS} $(get_pkg_directory initramfs) $(get_pkg_varia
 PKG_LONGDESC="This package contains a precompiled kernel image and the modules."
 PKG_IS_KERNEL_PKG="yes"
 PKG_STAMP="${KERNEL_TARGET} ${KERNEL_MAKE_EXTRACMD}"
-if [ "${DEVICE}" = "ION-legacy" ]; then
+if [ "${DEVICE}" = "ION-legacy" ] || [ "${DEVICE}" = "Nouveau-Legacy" ]; then
   PKG_STAMP+=" swap=${SWAP_SUPPORT}"
 fi
 
@@ -45,7 +45,7 @@ case "${LINUX}" in
     PKG_URL="https://git.kernel.org/torvalds/t/linux-${PKG_VERSION}.tar.gz"
     PKG_PATCH_DIRS="default"
     case ${DEVICE} in
-      ION-legacy)
+      ION-legacy|Nouveau-Legacy)
         PKG_VERSION="7.4-rc6"
         PKG_SHA256="4b2e091fcdad03f9dacd75578aa4d9ba848c0d31cff4e8c1e805eca9398408bd"
         PKG_URL="https://github.com/torvalds/linux/archive/292ac9b693fa0ccb541abb54c60a8507507ce364.tar.gz"
