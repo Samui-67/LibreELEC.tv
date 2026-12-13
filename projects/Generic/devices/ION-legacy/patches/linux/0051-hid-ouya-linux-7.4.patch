@@ -10,13 +10,21 @@ Date:   Sun May 6 22:03:11 2018 -0700
     been other versions of the controller present that had a broken report descriptor. I have
     removed that for now.
 
+Linux 7.4 port: adapt HID integration to the current source layout.
+
+Preserve the original controller driver and its attribution.
+
+Integration: Samui-67 (ION Legacy)
+
+Target kernel: Linux 7.4-rc6
+
 diff --git a/drivers/hid/Kconfig b/drivers/hid/Kconfig
-index 60252fd796f6..6be2c454e72e 100644
+index 2481bc01c435b1305aa6666a6f94471635a8f6a0..43abdf69ed574c6ac2bb077b38bc4495f05d8746 100644
 --- a/drivers/hid/Kconfig
 +++ b/drivers/hid/Kconfig
-@@ -659,6 +659,12 @@ config HID_ORTEK
- 	   - Ortek WKB-2000
- 	   - Skycable wireless presenter
+@@ -950,6 +950,12 @@ config HID_OXP
+ 	  To compile this driver as a module, choose M here: the module will
+ 	  be called hid-oxp.
  
 +config HID_OUYA
 +	tristate "OUYA Game Controller"
@@ -26,36 +34,36 @@ index 60252fd796f6..6be2c454e72e 100644
 +
  config HID_PANTHERLORD
  	tristate "Pantherlord/GreenAsia game controller"
- 	depends on HID
+ 	help
 diff --git a/drivers/hid/Makefile b/drivers/hid/Makefile
-index 17a8bd97da9d..4425890934e4 100644
+index 43a8eb0f389b18566322baa48ed8d5f9cc934bcd..9789a7822e9b596dad8781fa9e16e45a1b5fedea 100644
 --- a/drivers/hid/Makefile
 +++ b/drivers/hid/Makefile
-@@ -71,6 +71,7 @@ obj-$(CONFIG_HID_MULTITOUCH)	+= hid-multitouch.o
- obj-$(CONFIG_HID_NTI)			+= hid-nti.o
+@@ -100,6 +100,7 @@ obj-$(CONFIG_HID_NTI)			+= hid-nti.o
  obj-$(CONFIG_HID_NTRIG)		+= hid-ntrig.o
+ obj-$(CONFIG_HID_NVIDIA_SHIELD)	+= hid-nvidia-shield.o
  obj-$(CONFIG_HID_ORTEK)		+= hid-ortek.o
 +obj-$(CONFIG_HID_OUYA)		+= hid-ouya.o
+ obj-$(CONFIG_HID_OXP)		+= hid-oxp.o
  obj-$(CONFIG_HID_PRODIKEYS)	+= hid-prodikeys.o
  obj-$(CONFIG_HID_PANTHERLORD)	+= hid-pl.o
- obj-$(CONFIG_HID_PENMOUNT)	+= hid-penmount.o
 diff --git a/drivers/hid/hid-ids.h b/drivers/hid/hid-ids.h
-index 0b5cc910f62e..0528efb825fa 100644
+index 85902527f3cdeb6b288c59399de0b3c91d7aa2f3..60bc6a15ed3bc626de34130462ba05558cff68f9 100644
 --- a/drivers/hid/hid-ids.h
 +++ b/drivers/hid/hid-ids.h
-@@ -859,6 +859,9 @@
+@@ -1184,6 +1184,9 @@
  #define USB_DEVICE_ID_ORTEK_WKB2000	0x2000
  #define USB_DEVICE_ID_ORTEK_IHOME_IMAC_A210S	0x8003
  
-+#define USB_VENDOR_ID_OUYA 0x2836
-+#define USB_DEVICE_ID_OUYA_CONTROLLER 0x0001
++#define USB_VENDOR_ID_OUYA		0x2836
++#define USB_DEVICE_ID_OUYA_CONTROLLER	0x0001
 +
- #define USB_VENDOR_ID_PLANTRONICS	0x047f
- 
- #define USB_VENDOR_ID_PANASONIC		0x04da
+ #define USB_VENDOR_ID_PDP	0x0e6F
+ #define USB_DEVICE_ID_PDP_PS4_JAGUAR	0x0173
+ #define USB_DEVICE_ID_PDP_PS4_RIFFMASTER	0x024a
 diff --git a/drivers/hid/hid-ouya.c b/drivers/hid/hid-ouya.c
 new file mode 100644
-index 000000000000..4344a47b40af
+index 0000000000000000000000000000000000000000..4344a47b40af982906d18b46611fbc9e1ee60fa2
 --- /dev/null
 +++ b/drivers/hid/hid-ouya.c
 @@ -0,0 +1,131 @@
@@ -191,10 +199,10 @@ index 000000000000..4344a47b40af
 +MODULE_AUTHOR("Gregorios Leach <optikflux@gmail.com>");
 +MODULE_DESCRIPTION("Ouya Controller Driver");
 diff --git a/drivers/hid/hid-quirks.c b/drivers/hid/hid-quirks.c
-index 587e2681a53f..b5adc13e0df1 100644
+index dbc40bb9c3adf8b9530ead333467b00aea094203..6ce66ffdd0e55781515af1dd42e00f1d1c993878 100644
 --- a/drivers/hid/hid-quirks.c
 +++ b/drivers/hid/hid-quirks.c
-@@ -538,6 +538,9 @@ static const struct hid_device_id hid_have_special_driver[] = {
+@@ -618,6 +618,9 @@ static const struct hid_device_id hid_have_special_driver[] = {
  	{ HID_USB_DEVICE(USB_VENDOR_ID_ORTEK, USB_DEVICE_ID_ORTEK_IHOME_IMAC_A210S) },
  	{ HID_USB_DEVICE(USB_VENDOR_ID_SKYCABLE, USB_DEVICE_ID_SKYCABLE_WIRELESS_PRESENTER) },
  #endif
