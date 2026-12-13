@@ -246,3 +246,23 @@ or included in an image by this checkpoint. No binary distribution.
 - Evidence: Kernel7-33 reports metadata, final symbol audit, section inventory,
   note decoder exit 0 and final integrity PASS. No rebuild needed.
 - Status: resolved for artifact inspection. Runtime validation pending.
+
+## Native package experiment — 2026-12-13
+
+Kernel7-35: util-macros:target, libvdpau:target, patchelf:host and
+xorg-server:target all returned zero. Xorg 1.20.14 completed installation
+into the package staging tree. Total elapsed time 3 min 42 sec; 51 GiB
+available afterward. Kernel hashes and isolated module checksum passed.
+
+Kernel7-36: native NVIDIA 340.108 package build completed with explicit
+`ION_K7_EXPERIMENTAL_OBJTOOL=1`. The recipe defaults to normal validation;
+its package stamp includes the experimental setting. Only the linked
+NVIDIA object is excluded in the opt-in build, following Debian bug
+1107953. Kernel configuration and objtool implementation are unchanged.
+The two staged module copies matched the built module; final import audit
+found no unresolved or GPL-only imports. The native package module SHA256:
+`e3cfc5b5e0f6b68a543a7555b3692f75464e2233057d4a633afecc13f2414cb1`.
+
+This is a private package-staging result, not a validated or distributed
+image. No module loaded. K7-018 remains a validation limitation; VMA,
+DRM/GEM/PRIME and ACPI runtime behavior are untested.

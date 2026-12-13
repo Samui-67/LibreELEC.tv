@@ -18,6 +18,9 @@ PKG_BUILD_FLAGS="-strip"
 
 PKG_IS_KERNEL_PKG="yes"
 
+# Separate strict and private experimental package cache entries.
+PKG_STAMP="ion-k7-experimental-objtool=${ION_K7_EXPERIMENTAL_OBJTOOL:-0}"
+
 unpack() {
   [ -d ${PKG_BUILD} ] && rm -rf ${PKG_BUILD}
 
@@ -28,7 +31,27 @@ make_target() {
   unset LDFLAGS
 
   cd kernel
-    make module CC=${CC} LD=${LD} SYSSRC=$(kernel_path) SYSOUT=$(kernel_path)
+    # K7-018: explicit private compile-only experiment, Debian bug 1107953.
+    # Never change the kernel configuration or the kernel's objtool rules.
+    case "${ION_K7_EXPERIMENTAL_OBJTOOL:-0}" in
+      0)
+        if grep -Fq 'ION_K7_EXPERIMENTAL_LINKED_OBJECT' Makefile; then
+          echo "Unexpected experimental rule in strict build; unpack again" >&2
+          return 1
+        fi
+        ;;
+      1)
+        [ "${DEVICE}" = "ION-legacy" ] || return 1
+        [ "$(cat "$(kernel_path)/include/config/kernel.release")" = "7.4.0-rc6" ] || return 1
+        [ ! -e Kbuild ] || return 1
+        if ! grep -Fq 'ION_K7_EXPERIMENTAL_LINKED_OBJECT' Makefile; then
+          printf '\n# ION_K7_EXPERIMENTAL_LINKED_OBJECT: private test only\nnvidia.o: private override objtool-enabled =\n' >> Makefile
+        fi
+        echo "WARNING: linked NVIDIA object has no objtool validation; experimental package only" >&2
+        ;;
+      *) echo "Invalid experimental objtool setting" >&2; return 1 ;;
+    esac
+    make module CC=${CC} LD=${LD} SYSSRC=$(kernel_path) SYSOUT=$(kernel_path) || return 1
     ${STRIP} --strip-debug nvidia.ko
   cd ..
 }
