@@ -354,3 +354,24 @@ amd/sof-tplg
 intel/avs
 cirrus
 ```
+
+## UH-006 — Early x86 firmware and modular DRM preflight
+
+UH-005 provides runtime GPU and DSP firmware, but built-in DRM probes precede the normal SYSTEM firmware path. The current ION kernel recipe also embeds Intel microcode only. Linux 7.4 AMD early microcode explicitly checks `firmware_request_builtin()` before searching the early initrd. Restore the existing x86 kernel-firmware unpack dependency for ION-legacy and extend the ION-only early firmware selection to AMD microcode and the small e100/rtl_nic firmware families already used by the Generic kernel recipe. Preserve Intel microcode selection. Copy only the listed families, never embed the large GPU trees; derive the manifest from the current input files so stale build files cannot become new embedded firmware. Validate the extracted recipe block against the actual pinned cache in a temporary directory, including the complete generated manifest and byte hashes. A full kernel build and actual early microcode update remain unverified.
+
+The next DRM integration requires converting built-in i915/amdgpu/radeon to modules and ensuring they probe after kernel-overlays-setup and SYSTEM firmware are available. An isolated olddefconfig experiment below records the actual dependency changes without applying any of them to the production kernel configuration. Xorg/udev selection, DRM symbol availability for NVIDIA 340, GPU firmware probe timing, boot splash regression, and runtime validation are explicit gates. No other branch, device or previously tested artifact is modified; no image is published.
+
+Modular DRM configuration preflight (not applied):
+
+```text
+ CEC_CORE y -> m
+ DRM_AMDGPU y -> m
+ DRM_BUDDY y -> m
+ DRM_DISPLAY_HELPER y -> m
+ DRM_EXEC y -> m
+ DRM_I915 y -> m
+ DRM_PANEL_BACKLIGHT_QUIRKS y -> m
+ DRM_RADEON y -> m
+ DRM_SCHED y -> m
+ DRM_SUBALLOC_HELPER y -> m
+```
