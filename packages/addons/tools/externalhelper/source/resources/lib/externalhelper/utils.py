@@ -130,25 +130,71 @@ def ion_session_helper():
     return Path('/usr/lib/ion-legacy/external-session')
 
 
-def ion_session_options(app, displayconfig, audiodevice, pulseaudio):
-    options = {}
-    resolution = settings.getString('ion_resolution')
-    if resolution and resolution != 'default':
-        options['KODI_DISPLAY_CONFIG'] = resolution
-    elif displayconfig in (DISPLAYCONFIG_HD, DISPLAYCONFIG_720):
-        options['KODI_DISPLAY_CONFIG'] = displayconfig
+def selected_gpu_profile():
+    profile = subprocess.check_output(
+        ['/usr/lib/ion-legacy/gpu-runtime-profile'], text=True, timeout=5).strip()
+    if profile not in {'nvidia-340', 'mesa'}:
+        raise ValueError('Unknown active graphics profile')
+    return profile
 
-    refresh = settings.getString('ion_refresh')
-    if refresh == 'auto' and app == 'org.mozilla.firefox':
-        refresh = '59.94'
+
+def choose_external_alsa(profile, preference, audiodevice, hdmi_names=()):
+    # Never infer the sound device from the graphics vendor.
+    alsa = (audiodevice or '')[5:] if (audiodevice or '').startswith('ALSA:') else ''
+    if preference == 'auto':
+        preference = 'hdmi' if profile == 'nvidia-340' else 'kodi'
+    if preference == 'pulse':
+        return None
+    if preference == 'kodi':
+        return alsa or None
+    if preference != 'hdmi':
+        raise ValueError('Unknown external audio preference')
+    if profile == 'nvidia-340':
+        return 'hdmi:CARD=NVidia,DEV=0'
+    # Explicit Kodi HDMI choice wins. Otherwise only an unambiguous listed PCM
+    # is safe to select; listing is not a test of connection or playback.
+    names = sorted(set(hdmi_names))
+    if alsa in names:
+        return alsa
+    if len(names) == 1:
+        return names[0]
+    raise ValueError('Select the desired HDMI/DP PCM in Kodi or use Kodi audio mode')
+
+
+def listed_hdmi_pcm():
+    import re
+    result = subprocess.run(['aplay', '-L'], capture_output=True, text=True,
+                            timeout=5, check=True)
+    return [line for line in result.stdout.splitlines()
+            if re.fullmatch(r'hdmi:CARD=[A-Za-z0-9_-]+,DEV=[0-9]+', line)]
+
+
+def starter_display_policy(profile, resolution, refresh, app, displayconfig):
+    options = {}
+    if resolution == 'auto':
+        if profile == 'nvidia-340':
+            options['KODI_DISPLAY_CONFIG'] = DISPLAYCONFIG_HD
+    elif resolution and resolution != 'default':
+        options['KODI_DISPLAY_CONFIG'] = resolution
+    elif displayconfig in (DISPLAYCONFIG_HD, DISPLAYCONFIG_720, DISPLAYCONFIG_4K):
+        options['KODI_DISPLAY_CONFIG'] = displayconfig
+    if refresh == 'auto' and profile == 'nvidia-340':
+        refresh = '59.94' if app == 'org.mozilla.firefox' else '60.00'
     if refresh in {'23.98', '24.00', '25.00', '29.97', '30.00', '50.00', '59.94', '60.00'}:
         options['ION_EXTERNAL_REFRESH'] = refresh
+    return options
+
+
+def ion_session_options(app, displayconfig, audiodevice, pulseaudio):
+    profile = selected_gpu_profile()
+    options = starter_display_policy(profile, settings.getString('ion_resolution'),
+                                     settings.getString('ion_refresh'), app, displayconfig)
     if pulseaudio and settings.getBool('ion_audio_release'):
         audio = settings.getString('ion_audio')
-        if audio == 'hdmi':
-            options['ION_EXTERNAL_ALSA'] = 'hdmi:CARD=NVidia,DEV=0'
-        elif audio == 'kodi' and (audiodevice or '').startswith('ALSA:'):
-            options['ION_EXTERNAL_ALSA'] = audiodevice[5:]
+        names = listed_hdmi_pcm() if audio == 'hdmi' and profile == 'mesa' else ()
+        device = choose_external_alsa(profile, audio, audiodevice, names)
+        if device:
+            options['ION_EXTERNAL_ALSA'] = device
         options['ION_EXTERNAL_RATE'] = settings.getString('ion_rate') or '48000'
         options['ION_EXTERNAL_CHANNELS'] = settings.getString('ion_channels') or '2'
     if settings.getString('ion_return') == 'background':
@@ -211,7 +257,12 @@ def run_external_program(
                 environment[key] = os.environ[key]
         if layout:
             environment['KODI_KEYBOARD_LAYOUT'] = layout
-        environment.update(ion_session_options(app, displayconfig, audiodevice, pulseaudio))
+        try:
+            environment.update(ion_session_options(app, displayconfig, audiodevice, pulseaudio))
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            xbmc.log(f'External audio/display selection failed: {error}', xbmc.LOGERROR)
+            xbmcgui.Dialog().notification(name, str(error), xbmcgui.NOTIFICATION_ERROR)
+            return False
         cmd = ['systemd-run', '-u', 'kodi-run-external', '--collect',
                '-p', 'Type=exec', '-p', 'KillMode=control-group', '-p', 'TimeoutStopSec=30s',
                '-p', 'Slice=system-ionbrowser.slice',

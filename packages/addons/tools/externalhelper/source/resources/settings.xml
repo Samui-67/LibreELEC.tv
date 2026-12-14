@@ -123,9 +123,10 @@
                 </setting>
                 <setting id="ion_resolution" type="string" label="30312">
                     <level>0</level>
-                    <default>1920x1080</default>
+                    <default>auto</default>
                     <constraints>
                         <options>
+                            <option label="30302">auto</option>
                             <option label="30307">default</option>
                             <option label="30332">1280x720</option>
                             <option label="30333">1920x1080</option>
@@ -135,7 +136,7 @@
                 </setting>
                 <setting id="ion_refresh" type="string" label="30306">
                     <level>0</level>
-                    <default>60.00</default>
+                    <default>auto</default>
                     <constraints>
                         <options>
                             <option label="30302">auto</option>
@@ -161,9 +162,10 @@
                 </setting>
                 <setting id="ion_audio" type="string" label="30314">
                     <level>0</level>
-                    <default>hdmi</default>
+                    <default>auto</default>
                     <constraints>
                         <options>
+                            <option label="30302">auto</option>
                             <option label="30315">hdmi</option>
                             <option label="30316">kodi</option>
                             <option label="30317">pulse</option>

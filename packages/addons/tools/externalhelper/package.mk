@@ -20,7 +20,7 @@ PKG_ADDON_ICON_SIZE="250"
 PKG_ADDON_PROJECTS="any !Generic-legacy"
 if [ "${DEVICE}" = "ION-legacy" ]; then
   PKG_DEPENDS_TARGET="toolchain"
-  PKG_REV="18"
+  PKG_REV="19"
 fi
 
 PKG_ADDON_VERSION="${ADDON_VERSION}.${PKG_REV}"

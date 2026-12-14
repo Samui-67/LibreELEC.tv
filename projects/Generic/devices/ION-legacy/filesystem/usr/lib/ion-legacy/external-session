@@ -65,6 +65,16 @@ def display_modes():
     return modes
 
 
+def select_external_mode(modes, profile, primary=None):
+    active = [item for item in modes if item['active']]
+    if profile == 'nvidia-340':
+        return next((item for item in active if item['output'].startswith('HDMI')), None)
+    if len(active) == 1:
+        return active[0]
+    matches = [item for item in active if item['output'] == primary]
+    return matches[0] if len(matches) == 1 else None
+
+
 def change_mode(original, resolution, rate):
     candidates = display_modes()
     target = next((mode for mode in candidates
@@ -856,9 +866,17 @@ def start(argv):
     if resolution == "default":
         resolution = ""
     refresh = os.environ.get("ION_EXTERNAL_REFRESH", "")
-    mode = next((item for item in modes if item["active"] and item["output"].startswith("HDMI")), None)
+    profile = command("/usr/lib/ion-legacy/gpu-runtime-profile").stdout.strip()
+    if profile not in {"nvidia-340", "mesa"}:
+        raise RuntimeError("Invalid selected graphics profile")
+    primary = None
+    if profile == "mesa":
+        outputs = re.findall(r"(?m)^(\S+) connected primary\b", command("xrandr", "--current").stdout)
+        if len(outputs) == 1:
+            primary = outputs[0]
+    mode = select_external_mode(modes, profile, primary)
     if (resolution or refresh) and not mode:
-        raise RuntimeError("No active HDMI output for the selected mode")
+        raise RuntimeError("No unambiguous active display for the selected mode")
 
     device = os.environ.get("ION_EXTERNAL_ALSA", "")
     rate = os.environ.get("ION_EXTERNAL_RATE", "48000")
