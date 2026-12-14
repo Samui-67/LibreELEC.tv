@@ -5,6 +5,8 @@ set -eu
 policy() {
     root=$1
     [ -d "$root/bus/pci/devices" ] || return 2
+    family=$("${0%/*}/nvidia-boot-family" "$root") || return 2
+    case "$family" in off|nouveau) ;; skip) echo skip; return ;; *) echo blocked; return ;; esac
     if [ -d "$root/module/nvidia" ]; then echo blocked; return; fi
     found=0
     for p in "$root"/bus/pci/devices/*; do

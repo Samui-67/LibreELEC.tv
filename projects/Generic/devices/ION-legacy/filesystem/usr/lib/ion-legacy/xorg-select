@@ -21,12 +21,26 @@ for config in /storage/.config/xorg.conf /storage/.config/xorg-*.conf /etc/X11/x
         break
     fi
 done
-# Only the explicit gate can load Nouveau; never load it beside 340.108.
-if [ "$(/usr/lib/ion-legacy/nouveau-load --policy)" = allow ]; then
-    /usr/sbin/modprobe nouveau || echo 'ION: Nouveau did not load; continuing with available GPUs' >&2
-fi
+# Only one NVIDIA family may be activated; preserve original path without packages.
+family=$(/usr/lib/ion-legacy/nvidia-boot-family) || exit 1
+case "$family" in
+    open)
+        /usr/lib/ion-legacy/nvidia-open-session --check /usr/lib/ion-nvidia/580.196.11
+        /usr/lib/ion-legacy/nvidia-open-load --activate || exit 1 ;;
+    off|nouveau)
+        if [ "$(/usr/lib/ion-legacy/nouveau-load --policy)" = allow ]; then
+            /usr/sbin/modprobe nouveau || echo 'ION: Nouveau did not load; continuing with available GPUs' >&2
+        fi ;;
+    legacy|skip) ;;
+    *) echo 'ION: incomplete packages or conflicting NVIDIA hardware; refusing automatic startup' >&2; exit 1 ;;
+esac
+select_stack() {
+    if [ "$family" = off ]; then /usr/lib/ion-legacy/gpu-stack-select
+    else /usr/lib/ion-legacy/gpu-stack-select /sys /usr/lib/ion-legacy/hardware-inventory /usr/lib/ion-nvidia/580.196.11/metadata/pci-family.tsv
+    fi
+}
 i=0
-while ! selection=$(/usr/lib/ion-legacy/gpu-stack-select); do
+while ! selection=$(select_stack); do
     i=$((i + 1))
     [ "$i" -lt 10 ] || exit 1
     sleep 1
@@ -34,11 +48,21 @@ done
 IFS=$(printf '\t') read -r stack bdf profile count <<EOF_SELECTION
 $selection
 EOF_SELECTION
-case "$stack" in nvidia-legacy|i915|amdgpu|radeon|modesetting|vmware) ;; *) exit 1 ;; esac
+case "$stack" in nvidia-open) [ "$family" = open ] || exit 1 ;; nvidia-legacy) case "$family" in off|legacy) ;; *) exit 1 ;; esac ;; i915|amdgpu|radeon|modesetting|vmware) ;; *) exit 1 ;; esac
 # Preserve explicit user configuration and the tested single-GPU path.
 # Only generate a config for an unambiguous multi-GPU selection.
 generated=
-if { [ "$count" -gt 1 ] || [ "$profile" = nvidia-nouveau ]; } && [ ! -f /storage/.config/xorg.conf ] && [ ! -f "/storage/.config/xorg-$stack.conf" ]; then
+if [ "$stack" = nvidia-open ]; then
+    # Do not silently override an explicit user or system Xorg configuration.
+    for config in /storage/.config/xorg.conf /storage/.config/xorg-*.conf /etc/X11/xorg.conf /etc/X11/xorg-nvidia-open.conf; do
+        if [ -f "$config" ]; then echo 'ION: custom Xorg layout for NVIDIA 580 requires review' >&2; exit 1; fi
+    done
+    generated=/run/libreelec/ion-xorg.conf
+    tmp=$(mktemp /run/libreelec/.ion-xorg.XXXXXXXX)
+    if ! /usr/lib/ion-legacy/nvidia-open-session --config "$bdf" > "$tmp"; then rm -f "$tmp"; exit 1; fi
+    chmod 644 "$tmp"
+    mv -f "$tmp" "$generated"
+elif { [ "$count" -gt 1 ] || [ "$profile" = nvidia-nouveau ]; } && [ ! -f /storage/.config/xorg.conf ] && [ ! -f "/storage/.config/xorg-$stack.conf" ]; then
     if [ -f /etc/X11/xorg.conf ] || { [ "$stack" != nvidia-legacy ] && [ -f "/etc/X11/xorg-$stack.conf" ]; }; then
         echo "ION: custom system Xorg configuration requires explicit multi-GPU layout" >&2
         exit 1
@@ -57,6 +81,7 @@ if [ "$stack" = nvidia-legacy ]; then
         echo 'ION: refusing to load NVIDIA 340 while Nouveau is present' >&2
         exit 1
     fi
+    if [ -d /sys/module/nvidia ] && [ "$(cat /sys/module/nvidia/version)" != 340.108 ]; then exit 1; fi
     /bin/sh /usr/lib/ion-legacy/release-boot-framebuffer
 fi
 if ! /usr/lib/xorg/xorg-configure "$stack" "$generated"; then

@@ -1,0 +1,12 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Preserve the old explicit modprobe path, only if arbitration permits it.
+set -eu
+case "$(/usr/lib/ion-legacy/nvidia-boot-family)" in
+ off|legacy) ;;
+ *) echo 'ION: NVIDIA 340 modprobe rejected by boot-family policy' >&2; exit 1 ;;
+esac
+[ ! -d /sys/module/nouveau ] || exit 1
+if [ -d /sys/module/nvidia ]; then [ "$(cat /sys/module/nvidia/version)" = 340.108 ] || exit 1; fi
+/bin/sh /usr/lib/ion-legacy/release-boot-framebuffer
+exec /usr/sbin/modprobe --ignore-install nvidia "$@"

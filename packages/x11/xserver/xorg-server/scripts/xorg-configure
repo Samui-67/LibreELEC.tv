@@ -72,6 +72,25 @@ if [ "${1}" = "nvidia" ]; then
   # indirect rendering
   ln -sf /usr/lib/libGLX_nvidia.so.0 /var/lib/libGLX_indirect.so.0
   XORG_ARGS="${XORG_ARGS} -ignoreABI"
+elif [ "${1}" = "nvidia-open" ]; then
+  prefix=/usr/lib/ion-nvidia/580.196.11
+  [ "${2:-}" = /run/libreelec/ion-xorg.conf ] && [ -s "$2" ] &&
+    [ "$(/usr/lib/ion-legacy/nvidia-boot-family)" = open ] &&
+    [ "$(cat /sys/module/nvidia/version)" = 580.196.11 ] &&
+    /usr/lib/ion-legacy/nvidia-open-session --check "$prefix" || exit 1
+  # Xorg's own GLX dispatcher loads the NVIDIA server vendor module.
+  for f in /usr/lib/xorg/modules/extensions/libglx_mesa.so /usr/lib/libGL_glvnd.so.1 /usr/lib/libGLX_glvnd.so.0; do
+    [ -s "$f" ] || exit 1
+  done
+  ln -sf /usr/lib/xorg/modules/extensions/libglx_mesa.so /var/lib/libglx.so || exit 1
+  ln -sf /usr/lib/libGL_glvnd.so.1 /var/lib/libGL.so || exit 1
+  ln -sf /usr/lib/libGLX_glvnd.so.0 /var/lib/libGLX.so || exit 1
+  ln -sf "$prefix/lib/libGLX_nvidia.so.0" /var/lib/libGLX_indirect.so.0 || exit 1
+  ln -sf "$prefix/lib/libnvidia-ml.so.1" /var/lib/libnvidia-ml.so.1 || exit 1
+  ln -sf "$prefix/xorg/drivers/nvidia_drv.so" /var/lib/nvidia_drv.so || exit 1
+  ln -sf "$prefix/lib/vdpau/libvdpau_nvidia.so.1" /var/lib/libvdpau_nvidia.so || exit 1
+  ln -sf "$prefix/lib/vdpau/libvdpau_nvidia.so.1" /var/lib/libvdpau_nvidia.so.1 || exit 1
+  ln -sf "$prefix/bin/nvidia-smi" /var/lib/nvidia-smi || exit 1
 elif [ "${1}" = "nvidia-legacy" ]; then
   ln -sf /usr/lib/libGL_nvidia-legacy.so.1 /var/lib/libGL.so
   ln -sf /usr/lib/xorg/modules/extensions/libglx_nvidia-legacy.so /var/lib/libglx.so

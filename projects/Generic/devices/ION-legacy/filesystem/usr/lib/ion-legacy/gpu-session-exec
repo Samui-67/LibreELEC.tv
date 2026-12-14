@@ -1,0 +1,20 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Use private vendor libraries only for selected native processes.
+set -eu
+[ "$#" -gt 0 ] || exit 2
+profile=$("${0%/*}/gpu-runtime-profile") || exit 1
+case "$profile" in
+ nvidia-580)
+    [ "$(cat /sys/module/nvidia/version)" = 580.196.11 ] || exit 1
+    [ "$("${0%/*}/nvidia-boot-family")" = open ] || exit 1
+    "${0%/*}/nvidia-open-session" --check /usr/lib/ion-nvidia/580.196.11
+    envtext=$("${0%/*}/nvidia-open-session" --environment) || exit 1
+    # Fixed assignments emitted by the installed, immutable helper, not user data.
+    set -a
+    eval "$envtext"
+    set +a ;;
+ mesa|nvidia-340) ;;
+ *) exit 1 ;;
+esac
+exec "$@"
