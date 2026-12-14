@@ -6,10 +6,36 @@ set -eu
 sys=${1:-/sys}
 inventory=${2:-/usr/lib/ion-legacy/hardware-inventory}
 report=$("$inventory" "$sys") || exit 2
-printf '%s\n' "$report" | awk -F '\t' '
+# DRM connector evidence is optional (340.108 exposes no KMS connectors).
+{
+  printf '%s\n' "$report"
+  if [ "${ION_GPU_BOOT_ONLY:-0}" != 1 ]; then
+    for connector in "$sys"/class/drm/card*-*; do
+      [ -r "$connector/status" ] || continue
+      [ "$(cat "$connector/status" 2>/dev/null || true)" = connected ] || continue
+      card=${connector##*/}; card=${card%%-*}
+      owner=$(readlink -f "$sys/class/drm/$card/device" 2>/dev/null) || continue
+      [ -d "$owner" ] || continue
+      # virtio DRM may be a child of the PCI function.
+      for pci in "$sys"/bus/pci/devices/*; do
+        [ -d "$pci" ] || continue
+        resolved=$(readlink -f "$pci") || continue
+        case "$owner" in "$resolved"|"$resolved"/*) printf 'CONNECTED\t%s\n' "${pci##*/}" ;; esac
+      done
+    done
+  fi
+} | awk -F '\t' '
 $1=="GPU" { count++; vendor[$2]=$3; device[$2]=$4; driver[$2]=$7; profile[$2]=$8 }
+$1=="CONNECTED" { connected[$2]=1 }
 $1=="CANDIDATE" { chosen=$2; reason=$3; candidates++ }
 END {
+  # Prefer a uniquely connected display GPU. Multiple connected GPUs
+  # require a unique firmware primary among them; never choose by PCI order.
+  for (b in connected) if (b in vendor) { nconnected++; attached=b }
+  if (count>1 && nconnected==1) { chosen=attached; reason="connected-display" }
+  else if (count>1 && nconnected>1 && !(chosen in connected)) {
+    chosen="none"; reason="multiple-connected-gpus"
+  }
   if (candidates!=1 || chosen=="none" || !(chosen in vendor)) {
     print "No unambiguous GPU candidate: " reason > "/dev/stderr"; exit 1
   }

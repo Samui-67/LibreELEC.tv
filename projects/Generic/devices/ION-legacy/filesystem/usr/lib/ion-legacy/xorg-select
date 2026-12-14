@@ -14,6 +14,13 @@ if [ -e "$marker" ] || [ -e "$args" ] || [ -e "$state" ]; then
 fi
 mkdir -p /run/libreelec
 # udev may still be binding optional PCI modules. Wait only when unresolved.
+# Preserve the previous firmware-based selection when users provide a layout.
+for config in /storage/.config/xorg.conf /storage/.config/xorg-*.conf /etc/X11/xorg.conf; do
+    if [ -f "$config" ]; then
+        export ION_GPU_BOOT_ONLY=1
+        break
+    fi
+done
 i=0
 while ! selection=$(/usr/lib/ion-legacy/gpu-stack-select); do
     i=$((i + 1))

@@ -33,4 +33,20 @@ reset; add "$a" 0x1002 0x1900 0x030000 0 amdgpu; add "$b" 0x8086 0x0116 0x030000
 reset; add "$a" 0x1002 0x1900 0x030000 1 amdgpu; add "$b" 0x8086 0x0116 0x030000 1 i915; reject conflicting-primary
 reset; add "$a" 0x10de 0x087d 0x030000 1 nouveau; reject nouveau-not-integrated
 reset; add "$a" 0x1002 0x1900 0x030000 1 unbound; reject wait-for-kernel
-printf 'GPU_STACK_TESTS=PASS\n'
+connect() {
+    mkdir -p "$sys/class/drm/$2" "$sys/class/drm/$2-$3"
+    ln -s "$sys/bus/pci/devices/$1" "$sys/class/drm/$2/device"
+    printf '%s\n' "$4" > "$sys/class/drm/$2-$3/status"
+}
+pair() {
+    reset; add "$a" 0x1002 0x1900 0x030000 1 amdgpu
+    add "$b" 0x8086 0x0116 0x030000 0 i915
+}
+pair; connect "$a" card0 HDMI-A-1 disconnected; connect "$b" card1 DP-1 connected; expect connected-over-boot i915 "$b" intel-mesa 2
+ION_GPU_BOOT_ONLY=1 expect manual-layout amdgpu "$a" amd-mesa 2
+pair; connect "$a" card0 HDMI-A-1 connected; connect "$b" card1 DP-1 connected; expect both-connected-boot amdgpu "$a" amd-mesa 2
+pair; echo 0 > "$sys/bus/pci/devices/$a/boot_vga"; connect "$a" card0 HDMI-A-1 connected; connect "$b" card1 DP-1 connected; reject both-connected-ambiguous
+pair; echo 0 > "$sys/bus/pci/devices/$a/boot_vga"; connect "$b" card1 DP-1 connected; expect no-boot-connected i915 "$b" intel-mesa 2
+pair; connect "$a" card0 HDMI-A-1 unknown; expect unknown-status amdgpu "$a" amd-mesa 2
+pair; add 0000:03:00.0 0x10de 0x2684 0x030000 0 unbound; connect 0000:03:00.0 card2 DP-1 connected; reject unsupported-connected
+printf 'GPU_CONNECTOR_TESTS=PASS\n'
