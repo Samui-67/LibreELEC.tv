@@ -50,3 +50,97 @@ Validation: both baseline and candidate were normalized using the pinned Linux 7
 ```
 
 Open: compile and inspect installed modules and aliases, confirm firmware/topology (including AMD ACP and Intel SOF), expand additional audio machine/codec and chipset drivers, and test actual output and USB4 on target hardware. GPU firmware must be available when built-in DRM probes; broad firmware is not enabled blindly here. No image build, Mesa change, active GPU selection, Bluetooth audio or runtime proof is claimed. The existing private image is not rebuilt or replaced.
+
+## UH-003 — Expanded audio/platform configuration and ALSA UCM
+
+Enable additional audio and USB4 networking candidates in independent Kconfig groups: SoundWire, AMD ACP generations and machine support, Intel/AMD SOF, Intel AVS, Cirrus HDA and FireWire audio. Only groups whose requested values survive olddefconfig and preserve every previously enabled symbol are accepted. A dependency may promote a requested module to built-in; actual resolved values are recorded in the delta. Deferred groups are not implemented and need individual dependency review. The persisted source configuration was normalized in a third isolated output directory and compared with the accepted candidate. No active build or kernel tree was changed.
+
+Group results:
+
+```text
+ACCEPTED soundwire: SOUNDWIRE=m
+DEFERRED amd-acp5: SND_SOC_AMD_ACP5x=m
+DEFERRED amd-acp6: SND_SOC_AMD_ACP6x=m
+ACCEPTED amd-acp7: SND_SOC_AMD_ACP7X=m
+ACCEPTED amd-ps-machine: SND_SOC_AMD_PS_MACH=m
+ACCEPTED sof-core: SND_SOC_SOF_TOPLEVEL=y
+ACCEPTED sof-intel: SND_SOC_SOF_INTEL_TOPLEVEL=y
+DEFERRED sof-intel-APL: SND_SOC_SOF_APL=m
+DEFERRED sof-intel-CNL: SND_SOC_SOF_CNL=m
+DEFERRED sof-intel-ICL: SND_SOC_SOF_ICL=m
+DEFERRED sof-intel-TGL: SND_SOC_SOF_TGL=m
+DEFERRED sof-intel-ADL: SND_SOC_SOF_ADL=m
+DEFERRED sof-intel-MTL: SND_SOC_SOF_MTL=m
+DEFERRED sof-intel-LNL: SND_SOC_SOF_LNL=m
+ACCEPTED sof-amd: SND_SOC_SOF_AMD_TOPLEVEL=y
+DEFERRED sof-amd-RENOIR: SND_SOC_SOF_AMD_RENOIR=m
+DEFERRED sof-amd-REMBRANDT: SND_SOC_SOF_AMD_REMBRANDT=m
+DEFERRED sof-amd-VANGOGH: SND_SOC_SOF_AMD_VANGOGH=m
+DEFERRED sof-amd-ACP63: SND_SOC_SOF_AMD_ACP63=m
+DEFERRED sof-amd-ACP70: SND_SOC_SOF_AMD_ACP70=m
+ACCEPTED avs-hda: SND_SOC_INTEL_AVS_MACH_HDAUDIO=m
+ACCEPTED avs-dmic: SND_SOC_INTEL_AVS_MACH_DMIC=m
+ACCEPTED cirrus-hda: SND_HDA_CODEC_CS8409=m
+ACCEPTED firewire-tascam: SND_FIREWIRE_TASCAM=m
+ACCEPTED firewire-motu: SND_FIREWIRE_MOTU=m
+ACCEPTED usb4-network: USB4_NET=m
+
+```
+
+Normalized Kconfig delta:
+
+```text
+ SND_FIREWIRE_MOTU n -> m
+ SND_FIREWIRE_TASCAM n -> m
+ SND_HDA_CODEC_CS8409 n -> m
+ SND_SOC_AMD_ACP7X n -> m
+ SND_SOC_AMD_PS_MACH n -> m
+ SND_SOC_INTEL_AVS_MACH_DMIC n -> m
+ SND_SOC_INTEL_AVS_MACH_HDAUDIO n -> m
+ SND_SOC_SOF_TOPLEVEL n -> y
+ SOUNDWIRE n -> m
+ USB4_NET n -> m
++MFD_CS42L43_SDW n
++SND_FIREWIRE_LIB m
++SND_SOC_CS35L56_SDW n
++SND_SOC_CS42L42_SDW n
++SND_SOC_ES9356 n
++SND_SOC_MAX98363 n
++SND_SOC_MAX98373_SDW n
++SND_SOC_PM4125_SDW n
++SND_SOC_RT1017_SDCA_SDW n
++SND_SOC_RT1308_SDW n
++SND_SOC_RT1316_SDW n
++SND_SOC_RT1318_SDW n
++SND_SOC_RT1320_SDW n
++SND_SOC_RT5682_SDW n
++SND_SOC_RT700_SDW n
++SND_SOC_RT711_SDCA_SDW n
++SND_SOC_RT711_SDW n
++SND_SOC_RT712_SDCA_DMIC_SDW n
++SND_SOC_RT712_SDCA_SDW n
++SND_SOC_RT715_SDCA_SDW n
++SND_SOC_RT715_SDW n
++SND_SOC_RT721_SDCA_SDW n
++SND_SOC_RT722_SDCA_SDW n
++SND_SOC_SDCA_CLASS n
++SND_SOC_SDW_MOCKUP n
++SND_SOC_SN624X_SDCA_SDW n
++SND_SOC_SOF_ACPI n
++SND_SOC_SOF_AMD_TOPLEVEL y
++SND_SOC_SOF_INTEL_TOPLEVEL y
++SND_SOC_SOF_PCI n
++SND_SOC_TAC5XX2_SDW n
++SND_SOC_TAS2783_SDW n
++SND_SOC_WCD937X_SDW n
++SND_SOC_WCD938X_SDW n
++SND_SOC_WCD939X_SDW n
++SND_SOC_WSA881X n
++SND_SOC_WSA883X n
++SND_SOC_WSA884X n
++SOUNDWIRE_AMD n
++SOUNDWIRE_INTEL n
++SOUNDWIRE_QCOM n
+```
+
+Include the existing alsa-ucm-conf package in the ION device image for ALSA use-case profiles. This is not a substitute for DSP firmware or binary topology files. The existing kernel recipe embeds only Intel microcode for ION; early GPU firmware and SOF/ACP firmware/topology selection remain open. No new firmware is installed in this commit. Audit the pinned firmware package, boot-phase availability, size and license before changing its selection. Verify UCM installation, module aliases, ALSA playback, Bluetooth and application audio handover after building. No module compilation, target boot, runtime test, or public binary release is claimed.
