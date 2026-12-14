@@ -1,0 +1,237 @@
+{
+  "aliases": [
+    {
+      "path": "lib/libEGL_nvidia.so.0",
+      "target": "libEGL_nvidia.so.580.196.11"
+    },
+    {
+      "path": "lib/libGLESv1_CM_nvidia.so.1",
+      "target": "libGLESv1_CM_nvidia.so.580.196.11"
+    },
+    {
+      "path": "lib/libGLESv2_nvidia.so.2",
+      "target": "libGLESv2_nvidia.so.580.196.11"
+    },
+    {
+      "path": "lib/libGLX_nvidia.so.0",
+      "target": "libGLX_nvidia.so.580.196.11"
+    },
+    {
+      "path": "lib/libcuda.so.1",
+      "target": "libcuda.so.580.196.11"
+    },
+    {
+      "path": "lib/libnvcuvid.so.1",
+      "target": "libnvcuvid.so.580.196.11"
+    },
+    {
+      "path": "lib/libnvidia-allocator.so.1",
+      "target": "libnvidia-allocator.so.580.196.11"
+    },
+    {
+      "path": "lib/libnvidia-cfg.so.1",
+      "target": "libnvidia-cfg.so.580.196.11"
+    },
+    {
+      "path": "lib/libnvidia-egl-gbm.so.1",
+      "target": "libnvidia-egl-gbm.so.1.1.3"
+    },
+    {
+      "path": "lib/libnvidia-egl-xcb.so.1",
+      "target": "libnvidia-egl-xcb.so.1.0.5"
+    },
+    {
+      "path": "lib/libnvidia-egl-xlib.so.1",
+      "target": "libnvidia-egl-xlib.so.1.0.5"
+    },
+    {
+      "path": "lib/libnvidia-encode.so.1",
+      "target": "libnvidia-encode.so.580.196.11"
+    },
+    {
+      "path": "lib/libnvidia-ml.so.1",
+      "target": "libnvidia-ml.so.580.196.11"
+    },
+    {
+      "path": "lib/vdpau/libvdpau_nvidia.so.1",
+      "target": "libvdpau_nvidia.so.580.196.11"
+    }
+  ],
+  "files": [
+    {
+      "bytes": 1248192,
+      "destination": "bin/nvidia-smi",
+      "sha256": "a1af57f9736f5f49cfad8bc91de033ca8f51ed150eff2c7b2e1546144fb198aa",
+      "source": "nvidia-smi"
+    },
+    {
+      "bytes": 74999792,
+      "destination": "firmware/nvidia/580.196.11/gsp_ga10x.bin",
+      "sha256": "aea283fdff102805378392553a2a9824e0a2be0f0190f13b7bfbd990d0da279c",
+      "source": "firmware/gsp_ga10x.bin"
+    },
+    {
+      "bytes": 30499928,
+      "destination": "firmware/nvidia/580.196.11/gsp_tu10x.bin",
+      "sha256": "a171ab0a216395ac422092b66133c7a07e2d8cea65e6a9c6fd25b18704d0420c",
+      "source": "firmware/gsp_tu10x.bin"
+    },
+    {
+      "bytes": 1296640,
+      "destination": "lib/libEGL_nvidia.so.580.196.11",
+      "sha256": "c52bea281b66fd1a4e496f07dcf3012c8ece18c10a95c9af708ce46d70408e88",
+      "source": "libEGL_nvidia.so.580.196.11"
+    },
+    {
+      "bytes": 80336,
+      "destination": "lib/libGLESv1_CM_nvidia.so.580.196.11",
+      "sha256": "7608df11d6e322907f86683aac31206a11758562a0a69888c6b173daa673214e",
+      "source": "libGLESv1_CM_nvidia.so.580.196.11"
+    },
+    {
+      "bytes": 129496,
+      "destination": "lib/libGLESv2_nvidia.so.580.196.11",
+      "sha256": "5485397bd3856737c06bdbdcb0bb875afc3e64efc028addb7ce6b938e27a25e1",
+      "source": "libGLESv2_nvidia.so.580.196.11"
+    },
+    {
+      "bytes": 1211968,
+      "destination": "lib/libGLX_nvidia.so.580.196.11",
+      "sha256": "fb5bcecf63a9cbb7bea6a419c497af5469e1221d3e9cce02acaf4b34af342e61",
+      "source": "libGLX_nvidia.so.580.196.11"
+    },
+    {
+      "bytes": 96300904,
+      "destination": "lib/libcuda.so.580.196.11",
+      "sha256": "20ad440390dad2c5fd06c14e518990512a8e7b31f8b6add7bb1581832fd4d331",
+      "source": "libcuda.so.580.196.11"
+    },
+    {
+      "bytes": 20749912,
+      "destination": "lib/libnvcuvid.so.580.196.11",
+      "sha256": "ad4e3d8b180990d5c4788d61b94a15d6fdf636e6a0923d2b9e1a5ec5d26f0f98",
+      "source": "libnvcuvid.so.580.196.11"
+    },
+    {
+      "bytes": 169064,
+      "destination": "lib/libnvidia-allocator.so.580.196.11",
+      "sha256": "dd30bfb82ded243f89b1349da6bd0849890b471b42f0833634dceb2c9bf6ca27",
+      "source": "libnvidia-allocator.so.580.196.11"
+    },
+    {
+      "bytes": 395384,
+      "destination": "lib/libnvidia-cfg.so.580.196.11",
+      "sha256": "6c8789595b5d598a6298ce532254be98d8ce30eed5c362b6fd6c59cc61fc6a7a",
+      "source": "libnvidia-cfg.so.580.196.11"
+    },
+    {
+      "bytes": 26936,
+      "destination": "lib/libnvidia-egl-gbm.so.1.1.3",
+      "sha256": "5e573036beca35043736d82b6a02f6cec1499fd4866322e19bd10cd9fc183997",
+      "source": "libnvidia-egl-gbm.so.1.1.3"
+    },
+    {
+      "bytes": 76688,
+      "destination": "lib/libnvidia-egl-xcb.so.1.0.5",
+      "sha256": "f954eb03b8551c6a562cdbd27577b6156154a32dd2c44d8e92a97faad5465255",
+      "source": "libnvidia-egl-xcb.so.1.0.5"
+    },
+    {
+      "bytes": 76736,
+      "destination": "lib/libnvidia-egl-xlib.so.1.0.5",
+      "sha256": "fc960c402466a3cfba487fd4bd7ccd002ee572706a8d2dbcdcd48659e79a4438",
+      "source": "libnvidia-egl-xlib.so.1.0.5"
+    },
+    {
+      "bytes": 35076592,
+      "destination": "lib/libnvidia-eglcore.so.580.196.11",
+      "sha256": "daed5f7fb5be7268a825f6a8d59c0964e2b9c2b43296763b8ab5a4c56d62126e",
+      "source": "libnvidia-eglcore.so.580.196.11"
+    },
+    {
+      "bytes": 285464,
+      "destination": "lib/libnvidia-encode.so.580.196.11",
+      "sha256": "c7e91c3087d88bc39a61ea7db37a2d5e936fcfab28743d9af65fb6b3dfb00ce6",
+      "source": "libnvidia-encode.so.580.196.11"
+    },
+    {
+      "bytes": 37062312,
+      "destination": "lib/libnvidia-glcore.so.580.196.11",
+      "sha256": "e8b68f57d14236351bfc3fb74afb1e713ae85733a471fc815a4f07dbb7f4abcc",
+      "source": "libnvidia-glcore.so.580.196.11"
+    },
+    {
+      "bytes": 603384,
+      "destination": "lib/libnvidia-glsi.so.580.196.11",
+      "sha256": "2d7d00d9af845af33013a5dbca18552b76e02fe4855020a1b3a811197a921d1e",
+      "source": "libnvidia-glsi.so.580.196.11"
+    },
+    {
+      "bytes": 72265336,
+      "destination": "lib/libnvidia-gpucomp.so.580.196.11",
+      "sha256": "a53df19b568a2701dd8eadcdfe418f5d8676bb50107f0323c1e60d29ca18d4bb",
+      "source": "libnvidia-gpucomp.so.580.196.11"
+    },
+    {
+      "bytes": 2291896,
+      "destination": "lib/libnvidia-ml.so.580.196.11",
+      "sha256": "170d78e62780a245570595f221c7570e172597b3d1d241f3eb6edad8da5b0751",
+      "source": "libnvidia-ml.so.580.196.11"
+    },
+    {
+      "bytes": 18632,
+      "destination": "lib/libnvidia-tls.so.580.196.11",
+      "sha256": "1b38e1590c001a6a17b099ee0ede35ed5e0dcfeb87f32df4e531e0116388e125",
+      "source": "libnvidia-tls.so.580.196.11"
+    },
+    {
+      "bytes": 683344,
+      "destination": "lib/vdpau/libvdpau_nvidia.so.580.196.11",
+      "sha256": "46b3f804a0bf5f69110ce2a868755f33fad304db71c4f6149c80e78f71b24066",
+      "source": "libvdpau_nvidia.so.580.196.11"
+    },
+    {
+      "bytes": 96,
+      "destination": "metadata/egl_external_platform.d/15_nvidia_gbm.json",
+      "sha256": "be0e01a28300d80ea9a326718d4bdc45eb1ec5d80482a8f6e69e9e1594a5f196",
+      "source": "15_nvidia_gbm.json"
+    },
+    {
+      "bytes": 111,
+      "destination": "metadata/egl_external_platform.d/20_nvidia_xcb.json",
+      "sha256": "ecc36936f90778da0466af3ac7fb4e81d3ac8f389bb87d2ea770d30ed188f97f",
+      "source": "20_nvidia_xcb.json"
+    },
+    {
+      "bytes": 112,
+      "destination": "metadata/egl_external_platform.d/20_nvidia_xlib.json",
+      "sha256": "16610f65ca65d97fd79ef6d2b583544925ca0a44dffb2e442ca545eb46a1575f",
+      "source": "20_nvidia_xlib.json"
+    },
+    {
+      "bytes": 107,
+      "destination": "metadata/egl_vendor.d/10_nvidia.json",
+      "sha256": "9e6f14afaa7523370ad96e6675d3357441ee3985e60405cb3e0ced30b2ddaf76",
+      "source": "10_nvidia.json"
+    },
+    {
+      "bytes": 381553,
+      "destination": "metadata/supported-gpus.json",
+      "sha256": "f8d43b150af4c2de345023994312f06d3bf4d94b70d800112056b34d82ba785e",
+      "source": "supported-gpus/supported-gpus.json"
+    },
+    {
+      "bytes": 6832688,
+      "destination": "xorg/drivers/nvidia_drv.so",
+      "sha256": "c208552c3d534e58ad272a51dd7d25f09ee2948b81ae4597f619ada77e8fe66f",
+      "source": "nvidia_drv.so"
+    },
+    {
+      "bytes": 13462128,
+      "destination": "xorg/extensions/libglxserver_nvidia.so",
+      "sha256": "766aad556a30a1033d161aaf9d9bfc6822fe3d3d6b5c412593947df1c5d5eac6",
+      "source": "libglxserver_nvidia.so.580.196.11"
+    }
+  ],
+  "version": "580.196.11"
+}
