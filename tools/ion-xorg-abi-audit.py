@@ -54,8 +54,13 @@ class ELF:
                 return self.data[off+addr-va:off+addr-va+length]
         raise ValueError(f'Address {addr:x} outside file-backed PT_LOAD')
 
-    def ptr(self, addr):
+    def ptr(self, addr, nullable=False):
         hits = self.relocs.get(addr, [])
+        if not hits:
+            raw = struct.unpack('<Q', self.read(addr,8))[0]
+            print(f'ABI_POINTER_RAW {addr:x} value={raw:x} relocations=0')
+            if nullable and raw == 0:
+                return None
         if len(hits)!=1:
             raise ValueError(f'Expected one dynamic relocation at {addr:x}; found {hits!r}')
         kind, typ, sym, addend = hits[0]
@@ -96,10 +101,16 @@ def inspect(elf, offsets, symbol='nvidiaModuleData'):
     addr,length=elf.symbol(symbol)
     if length<8 or a+8>size or v+4>size: raise ValueError('Invalid ABI structure bounds')
     vers=elf.ptr(addr); elf.read(vers,size)
-    cls=elf.ptr(vers+a)
+    print('ABI_LAYOUT',a,v,size,'version_address',hex(vers))
+    print('ABI_VERSION_RAW',elf.read(vers,size).hex())
+    print('ABI_VERSION_RELOCATIONS',[(hex(k-vers),records) for k,records in sorted(elf.relocs.items()) if vers<=k<vers+size])
+    cls=elf.ptr(vers+a,nullable=True)
+    value=struct.unpack('<I',elf.read(vers+v,4))[0]
+    if cls is None:
+        print('ABI_CLASS=NULL','ABI_VERSION_FIELD',value>>16,value&0xffff)
+        return None
     label=b'X.Org Video Driver\0'
     if elf.read(cls,len(label))!=label: raise ValueError('Unexpected ABI class')
-    value=struct.unpack('<I',elf.read(vers+v,4))[0]
     return value>>16,value&0xffff
 
 
@@ -126,6 +137,10 @@ def main():
     p.add_argument('module'); p.add_argument('header'); p.add_argument('tool_prefix'); p.add_argument('workspace',type=pathlib.Path)
     a=p.parse_args(); offsets,server=layout(a.header,a.tool_prefix,a.workspace)
     driver=inspect(ELF(a.module),offsets)
+    if driver is None:
+        print('XORG_SERVER_ABI',*server)
+        print('XORG_STATIC_ABI=UNDECLARED_CLASS_RUNTIME_REQUIRED')
+        return
     print('XORG_DRIVER_ABI',*driver,'XORG_SERVER_ABI',*server)
     print('XORG_STATIC_ABI='+('PASS_MAJOR_AND_MINOR' if driver[0]==server[0] and driver[1]<=server[1] else 'MISMATCH'))
 
