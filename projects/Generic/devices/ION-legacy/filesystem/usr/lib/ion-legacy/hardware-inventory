@@ -67,6 +67,7 @@ for dev in "$SYS"/bus/pci/devices/*; do
             version=$(read_attr "$SYS/module/nvidia/version")
             case "$version" in
                 340.108) profile=nvidia-340 ;;
+                580.196.11) profile=nvidia-580 ;;
                 unknown|'') profile=nvidia-version-unknown ;;
                 *) profile=nvidia-other ;;
             esac ;;

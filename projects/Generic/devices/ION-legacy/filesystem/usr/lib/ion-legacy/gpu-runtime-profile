@@ -8,6 +8,7 @@ state=${1:-/run/libreelec/ion-gpu-stack}
 awk -F '\t' '
 NR==1 && NF==4 && $2 ~ /^[0-9a-f]+:[0-9a-f]+:[0-9a-f]+\.[0-7]$/ && $4 ~ /^[1-9][0-9]*$/ {
     if ($1=="nvidia-legacy" && $3=="nvidia-340") p="nvidia-340"
+    else if ($1=="nvidia-open" && $3=="nvidia-580") p="nvidia-580"
     else if (($1=="i915" || $1=="modesetting") && $3=="intel-mesa") p="mesa"
     else if (($1=="amdgpu" || $1=="radeon") && $3=="amd-mesa") p="mesa"
     else if (($1=="vmware" || $1=="modesetting") && $3=="virtual-mesa") p="mesa"
