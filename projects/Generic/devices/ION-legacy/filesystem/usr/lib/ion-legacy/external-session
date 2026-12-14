@@ -821,9 +821,18 @@ def preflight_browser():
         raise ValueError("Invalid Flatpak installation scope")
     runtime = command(flatpak, "info", scope, "--show-runtime", app).stdout.strip()
     print(f"{app}: installed runtime {runtime}", flush=True)
-    if os.environ.get("ION_EXTERNAL_GPU") == "1":
+    profile = command("/usr/lib/ion-legacy/gpu-runtime-profile").stdout.strip()
+    if profile not in {"nvidia-340", "mesa"}:
+        raise RuntimeError("Invalid selected graphics profile")
+    gpu = os.environ.get("ION_EXTERNAL_GPU") == "1"
+    expected = "nvidia-340-108" if profile == "nvidia-340" and (
+        app != "org.libretro.RetroArch" or gpu) else "default"
+    if os.environ.get("FLATPAK_GL_DRIVERS") != expected:
+        raise RuntimeError("Flatpak GL driver policy does not match the selected graphics stack")
+    if profile == "nvidia-340" and gpu:
         extension = "org.freedesktop.Platform.GL.nvidia-340-108//1.4"
         command(flatpak, "info", extension)
+    print(f"{app}: graphics profile {profile}, GL drivers {expected}", flush=True)
     if app == "org.mozilla.firefox":
         locale_name = "org.mozilla.firefox.Locale/x86_64/stable"
         locale = command(flatpak, "info", scope, "--show-ref", locale_name, check=False)

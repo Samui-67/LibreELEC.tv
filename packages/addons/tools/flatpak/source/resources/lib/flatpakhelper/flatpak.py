@@ -200,6 +200,17 @@ class Flatpak:
             xbmc.log(f"ION {appid} requires the system Flatpak installation", xbmc.LOGERROR)
             return False
         if ion_browser or ion_retroarch:
+            # The selected Xorg stack, not the distro device name, defines GL policy.
+            try:
+                profile = subprocess.check_output(
+                    ['/usr/lib/ion-legacy/gpu-runtime-profile'], text=True).strip()
+                if profile not in {'nvidia-340', 'mesa'}:
+                    raise ValueError('Unsupported graphics profile')
+            except (OSError, subprocess.SubprocessError, ValueError) as error:
+                xbmc.log(f'ION graphics profile unavailable: {error}', xbmc.LOGERROR)
+                return False
+            legacy_gpu = profile == 'nvidia-340'
+            wayland = False
             args = list(args or [])
             prohibited = {'--no-sandbox', '--disable-gpu-sandbox', '--disable-setuid-sandbox'}
             if any(arg.split('=', 1)[0] in prohibited for arg in args):
@@ -217,7 +228,8 @@ class Flatpak:
             if appid == 'rocks.shy.VacuumTube':
                 run_env['ION_EXTERNAL_H264'] = eh.settings.getString('ion_h264')
             gpu = eh.settings.getBool('ion_gpu')
-            run_env['FLATPAK_GL_DRIVERS'] = 'default' if ion_retroarch and not gpu else 'nvidia-340-108'
+            run_env['FLATPAK_GL_DRIVERS'] = (
+                'nvidia-340-108' if legacy_gpu and not (ion_retroarch and not gpu) else 'default')
             run_env['ION_EXTERNAL_GPU'] = '1' if gpu else '0'
         if ion_retroarch:
             wayland = False
@@ -228,13 +240,13 @@ class Flatpak:
             backend = eh.settings.getString('ion_backend')
             if appid == ION_FIREFOX:
                 env['MOZ_ENABLE_WAYLAND'] = '0'
-                if gpu and backend != 'native':
+                if legacy_gpu and gpu and backend != 'native':
                     env.update(MOZ_WEBRENDER='1', MOZ_ACCELERATED='1')
                 elif not gpu:
                     env.update(MOZ_ACCELERATED='0', MOZ_WEBRENDER='0')
             else:
                 args += ['--ozone-platform=x11']
-                if gpu and backend != 'native':
+                if legacy_gpu and gpu and backend != 'native':
                     args += ['--use-gl=angle', '--use-angle=gl']
                 elif not gpu:
                     args += ['--disable-gpu']
