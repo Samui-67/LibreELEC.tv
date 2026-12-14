@@ -601,3 +601,212 @@ Normalized Kconfig delta:
 ```
 
 The log captures resolved boot storage configuration and source references for audio firmware/topology requirements. UH-005 staged selected runtime firmware and Intel SOF; UH-006 staged early firmware. This does not establish complete AVS/ASoC topology coverage. Remaining firmware, machine quirks, platform power management, network and USB compatibility, boot timing, module compilation and real hardware operation require separate verification. No build, boot, binary release or push is claimed.
+
+## UH-014 — AMD pin control and Van Gogh audio prerequisites
+
+UH-013 accepted 54 groups and deferred PINCTRL_AMD and SND_SOC_AMD_VANGOGH_MACH. The pinned Kconfig declares PINCTRL_AMD as bool, not tristate. Request y. The Van Gogh machine requires ACP5x, I2C and SPI_MASTER; the SPI_MASTER bool defaults to SPI. Enable SPI and verify the resolved dependency and machine module together. Retain all previously enabled y/m symbols. Do not enable raw SPI userspace access or perform any flash operations. Report any still-blocked group. No claim is made that an actual Steam Deck or other Van Gogh machine has working audio.
+
+Group results:
+
+```text
+ACCEPTED amd-pinctrl: PINCTRL_AMD=y
+ACCEPTED amd-vangogh-machine: SPI=y SPI_MASTER=y SND_SOC_AMD_VANGOGH_MACH=m
+
+```
+
+Normalized Kconfig delta:
+
+```text
+ PINCTRL_AMD n -> y
+ SND_SOC_MAX98388 n -> m
+ SND_SOC_NAU8821 n -> m
+ SPI n -> y
++ADIN1140 n
++CXD2880_SPI_DRV n
++DRM_PANEL_AUO_A030JTN01 n
++DRM_PANEL_ILITEK_ILI9341 n
++DRM_PANEL_MIPI_DBI n
++DRM_PANEL_ORISETECH_OTA5601A n
++DRM_PANEL_WIDECHIPS_WS2401 n
++DRM_PIXPAPER n
++DRM_ST7586 n
++DRM_ST7735R n
++DRM_ST7920 n
++DVB_CXD2880 n
++DVB_NETUP_UNIDVB n
++EEPROM_93XX46 n
++EEPROM_AT25 n
++ENC28J60 n
++ENCX24J600 n
++FB_TFT n
++GPIO_74X164 n
++GPIO_MAX3191X n
++GPIO_MAX7301 n
++GPIO_MC33880 n
++GPIO_PISOSR n
++GPIO_XRA1403 n
++HID_GOODIX_SPI n
++INTEL_MEI_VSC_HW n
++JOYSTICK_PSXPAD_SPI n
++KEYBOARD_APPLESPI n
++LAN865X n
++LATTICE_ECP3_CONFIG n
++LEDS_DAC124S085 n
++LEDS_SPI_BYTE n
++LIBERTAS_SPI n
++LMK04832 n
++MEDIA_TUNER_MSI001 n
++MFD_ARIZONA_SPI n
++MFD_CS40L50_SPI n
++MFD_DA9052_SPI n
++MFD_INTEL_M10_BMC_SPI n
++MFD_MC13XXX_SPI n
++MFD_OCELOT n
++MFD_TPS65912_SPI n
++MFD_TPS6594_SPI n
++MFD_WM831X_SPI n
++MMC_SPI n
++NET_VENDOR_ADI y
++P54_SPI n
++PHY_NXP_TJA1145 n
++REGMAP_SPI y
++REGULATOR_TPS6524X n
++RMI4_SPI n
++RTC_DRV_DS1302 n
++RTC_DRV_DS1305 n
++RTC_DRV_DS1343 n
++RTC_DRV_DS1347 n
++RTC_DRV_DS1390 n
++RTC_DRV_M41T93 n
++RTC_DRV_M41T94 n
++RTC_DRV_MAX6902 n
++RTC_DRV_MAX6916 n
++RTC_DRV_MCP795 n
++RTC_DRV_PCF2123 n
++RTC_DRV_R9701 n
++RTC_DRV_RS5C348 n
++RTC_DRV_RX4581 n
++SENSORS_AD7314 n
++SENSORS_ADCXX n
++SENSORS_ADS7871 n
++SENSORS_ADT7310 n
++SENSORS_LM70 n
++SENSORS_LTC2947_SPI n
++SENSORS_MAX1111 n
++SENSORS_MAX31722 n
++SERIAL_MAX3100 n
++SND_HDA_SCODEC_CS35L41_SPI n
++SND_HDA_SCODEC_CS35L56_SPI n
++SND_HDA_SCODEC_TAS2781_SPI n
++SND_SOC_ADAU1372_SPI n
++SND_SOC_ADAU1761_SPI n
++SND_SOC_ADAU1977_SPI n
++SND_SOC_AK4104 n
++SND_SOC_AMD_VANGOGH_MACH m
++SND_SOC_CS35L41_SPI m
++SND_SOC_CS35L45_SPI n
++SND_SOC_CS35L56_SPI n
++SND_SOC_CS4271_SPI n
++SND_SOC_CS42XX8_SPI n
++SND_SOC_CS48L32 n
++SND_SOC_CS530X_SPI n
++SND_SOC_ES8328_SPI n
++SND_SOC_IDT821034 n
++SND_SOC_PCM179X_SPI n
++SND_SOC_PCM186X_SPI n
++SND_SOC_PCM3060_SPI n
++SND_SOC_PCM3168A_SPI n
++SND_SOC_PCM512x_SPI n
++SND_SOC_PEB2466 n
++SND_SOC_SSM2602_SPI n
++SND_SOC_TLV320AIC23_SPI n
++SND_SOC_TLV320AIC32X4_SPI n
++SND_SOC_TLV320AIC3X_SPI n
++SND_SOC_WM8731_SPI n
++SND_SOC_WM8770 n
++SND_SOC_WM8804_SPI n
++SND_SOC_ZL38060 n
++SND_SPI y
++SPI_ALTERA n
++SPI_AXI_SPI_ENGINE n
++SPI_BITBANG n
++SPI_CADENCE n
++SPI_CH341 n
++SPI_DEBUG n
++SPI_DESIGNWARE n
++SPI_DYNAMIC y
++SPI_GPIO n
++SPI_LANTIQ_SSC n
++SPI_LOOPBACK_TEST n
++SPI_MASTER y
++SPI_MEM n
++SPI_MICROCHIP_CORE_QSPI n
++SPI_MICROCHIP_CORE_SPI n
++SPI_MUX n
++SPI_MXIC n
++SPI_OC_TINY n
++SPI_PCI1XXXX n
++SPI_PXA2XX n
++SPI_SC18IS602 n
++SPI_SIFIVE n
++SPI_SLAVE n
++SPI_SPIDEV n
++SPI_TLE62X0 n
++SPI_VIRTIO n
++SPI_XCOMM n
++SPI_XILINX n
++SURFACE3_WMI n
++TINYDRM_HX8357D n
++TINYDRM_ILI9163 n
++TINYDRM_ILI9225 n
++TINYDRM_ILI9341 n
++TINYDRM_ILI9486 n
++TINYDRM_MI0283QT n
++TINYDRM_REPAPER n
++TINYDRM_SHARP_MEMORY n
++TOUCHSCREEN_AD7877 n
++TOUCHSCREEN_ADS7846 n
++TOUCHSCREEN_GOODIX_BERLIN_SPI n
++TOUCHSCREEN_SURFACE3_SPI n
++TOUCHSCREEN_TSC2005 n
++USB_MAX3421_HCD n
++USB_MSI2500 n
++VIDEO_GS1662 n
++VIDEO_S5C73M3 n
++WILC1000_SPI n
++ZL3073X_SPI n
+```
+
+The literal firmware audit below compares AMD SOF topology names and Intel AVS firmware declarations with the verified local kernel-firmware staging tree. Missing entries remain open; the comparison does not enumerate dynamically constructed names, all firmware providers, or prove runtime coverage. No firmware is downloaded or modified. No image build, hardware test or push is claimed.
+
+Firmware coverage (read-only):
+
+```text
+MISSING amd/sof-tplg/sof-acp-rmb.tplg
+MISSING amd/sof-tplg/sof-acp.tplg
+MISSING amd/sof-tplg/sof-acp7b.tplg
+MISSING amd/sof-tplg/sof-acp7f.tplg
+MISSING amd/sof-tplg/sof-acp_6_3-rt711-l0-rt1316-l0-rt714-l1.tplg
+MISSING amd/sof-tplg/sof-acp_6_3.tplg
+MISSING amd/sof-tplg/sof-acp_7_0-rt722-l0.tplg
+MISSING amd/sof-tplg/sof-acp_7_0.tplg
+MISSING amd/sof-tplg/sof-rmb-nau8825-max98360.tplg
+MISSING amd/sof-tplg/sof-rmb-rt5682s-rt1019.tplg
+MISSING amd/sof-tplg/sof-rn-rt5682-max98360.tplg
+MISSING amd/sof-tplg/sof-rn-rt5682-rt1019.tplg
+MISSING amd/sof-tplg/sof-vangogh-nau8821-max.tplg
+MISSING intel/avs/adl/dsp_basefw.bin
+MISSING intel/avs/adl_n/dsp_basefw.bin
+PRESENT intel/avs/apl/dsp_basefw.bin
+PRESENT intel/avs/cnl/dsp_basefw.bin
+MISSING intel/avs/ehl/dsp_basefw.bin
+MISSING intel/avs/icl/dsp_basefw.bin
+MISSING intel/avs/jsl/dsp_basefw.bin
+PRESENT intel/avs/lkf/dsp_basefw.bin
+PRESENT intel/avs/skl/dsp_basefw.bin
+MISSING intel/avs/tgl/dsp_basefw.bin
+MISSING intel/fcl/dsp_basefw.bin
+FIRMWARE_LITERAL_REQUESTS=24
+FIRMWARE_LITERAL_MISSING=20
+
+```
