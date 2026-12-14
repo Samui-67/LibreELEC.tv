@@ -332,3 +332,25 @@ Normalized Kconfig delta:
 ```
 
 Firmware path declarations are captured in the local log and separate private evidence file. The firmware audit from UH-003 found no intel/sof or intel/sof-tplg in the pinned linux-firmware cache; AMD SOF directories exist but completeness is not verified. Do not build or boot the expanded audio stack until suitable firmware/topology and userspace integration have been resolved. No module compilation, target boot, runtime test, or public binary release is claimed.
+
+## UH-005 — Runtime firmware selection and Intel SOF firmware package
+
+UH-004 enabled modular DSP, ACP and SoundWire configurations; firmware was not yet packaged. The pinned linux-firmware 20261124 cache contains AMD/Intel GPU families and AMD SOF files but lacks Intel SOF. Extend only the ION-legacy x86-64 firmware list, retaining the upstream defaults. Validate selected families and dereferenced paths against the pinned cache. Add a device-local Intel SOF package from upstream sof-bin v2026.09.2. The archive SHA-256 is pinned to the Freedesktop SDK sof-firmware component reference (https://freedesktop-sdk.gitlab.io/documentation/reference/api-reference/fdsdk/elements/components/sof-firmware.html), and the actual archive must match before staging. Copy firmware, topology and library trees with symlinks preserved; exclude host tools. The standalone staging test checks the actual authenticated payload, not a synthetic file list. Add the package to the existing device's ADDITIONAL_PACKAGES. No other device or branch is changed.
+
+This is runtime firmware integration only. Built-in i915/amdgpu/radeon need a separate early-firmware or modular-probe solution before target boot; do not embed all graphics firmware in the resident kernel merely to make probes succeed. AMD early microcode and firmware overlay/cleanup ordering also require separate verification. Intel AVS topology completeness, the deferred Van Gogh machine driver, codec-specific firmware, Bluetooth and real audio output remain open. No target build, module load or hardware compatibility claim is made. Preserve the existing ION boot graphics and original NVIDIA stack. Do not publish a binary image.
+
+Selected runtime firmware families (pinned cache):
+
+```text
+# UH-005: runtime firmware families for the universal x86-64 image.
+# Retain the upstream default any.dat and x86_64.dat selections.
+amdgpu
+i915
+xe
+radeon
+amd-ucode
+amd/sof
+amd/sof-tplg
+intel/avs
+cirrus
+```
