@@ -22,10 +22,16 @@ class Flatpak:
 
     def _run(self, args: list):
         cmd = [self.flatpak, *args]
+        policy = '/usr/lib/ion-legacy/flatpak-gl-policy'
+        if os.path.isfile(policy):
+            cmd = [policy, '--exec', *cmd]
         return subprocess.run(cmd, capture_output=True, text=True)
 
     def _run_dbus(self, args: list):
         cmd = ['dbus-run-session', '--', self.flatpak, *args]
+        policy = '/usr/lib/ion-legacy/flatpak-gl-policy'
+        if os.path.isfile(policy):
+            cmd = [policy, '--exec', *cmd]
         return subprocess.run(cmd, capture_output=True, text=True)
 
     def ion_scopes(self):
@@ -204,7 +210,7 @@ class Flatpak:
             try:
                 profile = subprocess.check_output(
                     ['/usr/lib/ion-legacy/gpu-runtime-profile'], text=True).strip()
-                if profile not in {'nvidia-340', 'mesa'}:
+                if profile not in {'nvidia-340', 'nvidia-580', 'mesa'}:
                     raise ValueError('Unsupported graphics profile')
             except (OSError, subprocess.SubprocessError, ValueError) as error:
                 xbmc.log(f'ION graphics profile unavailable: {error}', xbmc.LOGERROR)
@@ -228,8 +234,23 @@ class Flatpak:
             if appid == 'rocks.shy.VacuumTube':
                 run_env['ION_EXTERNAL_H264'] = eh.settings.getString('ion_h264')
             gpu = eh.settings.getBool('ion_gpu')
-            run_env['FLATPAK_GL_DRIVERS'] = (
-                'nvidia-340-108' if legacy_gpu and not (ion_retroarch and not gpu) else 'default')
+            try:
+                policy = '/usr/lib/ion-legacy/flatpak-gl-policy'
+                if os.path.isfile(policy):
+                    driver = subprocess.check_output(
+                        [policy, '--driver', profile, appid, '1' if gpu else '0'], text=True).strip()
+                    subprocess.run([policy, '--check-extension', scope, self.flatpak, driver], check=True)
+                elif profile != 'nvidia-580':
+                    # Older ION images do not yet contain the policy helper.
+                    driver = 'nvidia-340-108' if legacy_gpu and not (ion_retroarch and not gpu) else 'default'
+                else:
+                    raise OSError('NVIDIA 580 policy helper missing')
+            except (OSError, subprocess.SubprocessError) as error:
+                xbmc.log(f'ION Flatpak graphics runtime unavailable: {error}', xbmc.LOGERROR)
+                return False
+            run_env['FLATPAK_GL_DRIVERS'] = driver
+            if profile == 'nvidia-580' and not gpu:
+                env['LIBGL_ALWAYS_SOFTWARE'] = '1'
             run_env['ION_EXTERNAL_GPU'] = '1' if gpu else '0'
         if ion_retroarch:
             wayland = False

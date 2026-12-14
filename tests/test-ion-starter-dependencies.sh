@@ -12,14 +12,14 @@ recipe() (
 )
 for name in chrome firefox vacuumtube retroarch; do
   case $name in
-    chrome) rev=4; app=com.google.Chrome ;;
-    firefox) rev=2; app=org.mozilla.firefox ;;
-    vacuumtube) rev=4; app=rocks.shy.VacuumTube ;;
-    retroarch) rev=2; app=org.libretro.RetroArch ;;
+    chrome) rev=5; app=com.google.Chrome ;;
+    firefox) rev=3; app=org.mozilla.firefox ;;
+    vacuumtube) rev=5; app=rocks.shy.VacuumTube ;;
+    retroarch) rev=3; app=org.libretro.RetroArch ;;
   esac
   p="$root/flatpak.$name/package.mk"
   bash -n "$p"
-  expected=$(printf '%s\t%s\t%s\t' "$rev" tools.flatpak:13.0.0.10 "$app")
+  expected=$(printf '%s\t%s\t%s\t' "$rev" tools.flatpak:13.0.0.11 "$app")
   actual=$(recipe "$p" ION-legacy)
   [[ $actual == "$expected" ]] || { printf 'FAIL: %s: %s\n' "$name" "$actual"; exit 1; }
   if [[ -n $old ]]; then
@@ -27,7 +27,7 @@ for name in chrome firefox vacuumtube retroarch; do
       [[ $(recipe "$p" "$dev") == "$(recipe "$old/flatpak.$name/package.mk" "$dev")" ]]
     done
   fi
-  echo "PASS: $name revision $rev, Flatpak dependency 10, no sandbox bypass"
+  echo "PASS: $name revision $rev, Flatpak dependency 11, no sandbox bypass"
 done
 # The seven integration packages are four application launchers and three
 # support packages. Verify the actual seeder tuple, not just the four recipes.
@@ -62,8 +62,8 @@ for name in gnupg externalhelper flatpak; do
   actual=$(helper_recipe "$p")
   case $name in
     gnupg) expected='gnupg|1|' ;;
-    externalhelper) expected='externalhelper|19|' ;;
-    flatpak) expected='flatpak|10|tools.gnupg:0.0.0 tools.externalhelper:13.0.0.19' ;;
+    externalhelper) expected='externalhelper|20|' ;;
+    flatpak) expected='flatpak|11|tools.gnupg:0.0.0 tools.externalhelper:13.0.0.20' ;;
   esac
   [[ $actual == "$expected" ]] || { printf 'FAIL: %s: %s\n' "$name" "$actual"; exit 1; }
   echo "PASS: tools.$name: $actual"

@@ -2,6 +2,11 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Copyright (C) 2026-present Team LibreELEC (https://libreelec.tv)
 
+# Native NVIDIA host paths must not be inherited by Flatpak or its helpers.
+if [ -x /usr/lib/ion-legacy/flatpak-gl-policy ] && [ "${ION_FLATPAK_ENV_CLEAN:-0}" != 1 ]; then
+  export ION_FLATPAK_ENV_CLEAN=1
+  exec /usr/lib/ion-legacy/flatpak-gl-policy --exec "$0" "$@"
+fi
 BINDIR=$(dirname "$0")
 ADDONDIR=$(dirname "${BINDIR}")
 

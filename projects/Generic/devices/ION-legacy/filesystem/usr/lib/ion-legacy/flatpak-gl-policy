@@ -1,0 +1,43 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Exact vendor extension selection; never inject host libraries into sandbox.
+set -eu
+case "${1:-}" in
+ --driver)
+    [ "$#" = 4 ] || exit 2
+    case "$4" in 0|1) ;; *) exit 2 ;; esac
+    case "$2" in
+      nvidia-340)
+        if [ "$3" = org.libretro.RetroArch ] && [ "$4" = 0 ]; then echo default; else echo nvidia-340-108; fi ;;
+      nvidia-580)
+        if [ "$4" = 0 ]; then echo default; else echo nvidia-580-196-11; fi ;;
+      mesa) echo default ;;
+      *) exit 2 ;;
+    esac ;;
+ --check-extension)
+    [ "$#" = 4 ] || exit 2
+    scope=$2; flatpak=$3; driver=$4
+    case "$scope" in --system|--user) ;; *) exit 2 ;; esac
+    case "$driver" in
+      default|nvidia-340-108) exit 0 ;; # existing 340 checks remain unchanged
+      nvidia-580-196-11) ;;
+      *) exit 2 ;;
+    esac
+    ref=runtime/org.freedesktop.Platform.GL.nvidia-580-196-11/x86_64/1.4
+    actual=$("$0" --exec "$flatpak" info "$scope" --show-ref "$ref" 2>/dev/null) || actual=
+    if [ "$actual" != "$ref" ] && [ "$scope" = --user ]; then
+        actual=$("$0" --exec "$flatpak" info --system --show-ref "$ref" 2>/dev/null) || actual=
+    fi
+    [ "$actual" = "$ref" ] || { echo "Missing exact NVIDIA Flatpak runtime: $ref (install/update from a trusted configured remote)" >&2; exit 1; }
+    ;;
+ --exec)
+    shift; [ "$#" -gt 0 ] || exit 2
+    prefix=/usr/lib/ion-nvidia/580.196.11
+    # Remove the native-session vendor paths, not the Flatpak add-on's own RPATH.
+    case ":${LD_LIBRARY_PATH-}:" in *":$prefix/lib:"*) unset LD_LIBRARY_PATH ;; esac
+    if [ "${__EGL_VENDOR_LIBRARY_FILENAMES-}" = "$prefix/metadata/egl_vendor.d/10_nvidia.json" ] || [ "${VDPAU_DRIVER_PATH-}" = "$prefix/lib/vdpau" ]; then
+      unset __GLX_VENDOR_LIBRARY_NAME __EGL_VENDOR_LIBRARY_FILENAMES __EGL_EXTERNAL_PLATFORM_CONFIG_DIRS VDPAU_DRIVER VDPAU_DRIVER_PATH
+    fi
+    exec "$@" ;;
+ *) exit 2 ;;
+esac

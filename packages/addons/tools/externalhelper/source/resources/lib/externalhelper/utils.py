@@ -133,7 +133,7 @@ def ion_session_helper():
 def selected_gpu_profile():
     profile = subprocess.check_output(
         ['/usr/lib/ion-legacy/gpu-runtime-profile'], text=True, timeout=5).strip()
-    if profile not in {'nvidia-340', 'mesa'}:
+    if profile not in {'nvidia-340', 'nvidia-580', 'mesa'}:
         raise ValueError('Unknown active graphics profile')
     return profile
 

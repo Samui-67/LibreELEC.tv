@@ -832,11 +832,12 @@ def preflight_browser():
     runtime = command(flatpak, "info", scope, "--show-runtime", app).stdout.strip()
     print(f"{app}: installed runtime {runtime}", flush=True)
     profile = command("/usr/lib/ion-legacy/gpu-runtime-profile").stdout.strip()
-    if profile not in {"nvidia-340", "mesa"}:
+    if profile not in {"nvidia-340", "nvidia-580", "mesa"}:
         raise RuntimeError("Invalid selected graphics profile")
     gpu = os.environ.get("ION_EXTERNAL_GPU") == "1"
-    expected = "nvidia-340-108" if profile == "nvidia-340" and (
-        app != "org.libretro.RetroArch" or gpu) else "default"
+    policy = "/usr/lib/ion-legacy/flatpak-gl-policy"
+    expected = command(policy, "--driver", profile, app, "1" if gpu else "0").stdout.strip()
+    command(policy, "--check-extension", scope, flatpak, expected)
     if os.environ.get("FLATPAK_GL_DRIVERS") != expected:
         raise RuntimeError("Flatpak GL driver policy does not match the selected graphics stack")
     if profile == "nvidia-340" and gpu:
@@ -867,10 +868,10 @@ def start(argv):
         resolution = ""
     refresh = os.environ.get("ION_EXTERNAL_REFRESH", "")
     profile = command("/usr/lib/ion-legacy/gpu-runtime-profile").stdout.strip()
-    if profile not in {"nvidia-340", "mesa"}:
+    if profile not in {"nvidia-340", "nvidia-580", "mesa"}:
         raise RuntimeError("Invalid selected graphics profile")
     primary = None
-    if profile == "mesa":
+    if profile in {"mesa", "nvidia-580"}:
         outputs = re.findall(r"(?m)^(\S+) connected primary\b", command("xrandr", "--current").stdout)
         if len(outputs) == 1:
             primary = outputs[0]
