@@ -11,6 +11,7 @@ PKG_SOURCE_NAME="NVIDIA-Linux-x86_64-${PKG_VERSION}-no-compat32.run"
 PKG_DEPENDS_TARGET="toolchain xorg-server libglvnd libvdpau"
 PKG_LONGDESC="Version-isolated NVIDIA 580 X11 media userspace and GSP firmware. No auto activation."
 PKG_TOOLCHAIN="manual"
+PKG_NEED_UNPACK="${ROOT}/tools/ion-nvidia-eligibility.py"
 PKG_BUILD_FLAGS="-strip"
 
 unpack() {
@@ -26,5 +27,9 @@ make_target() {
 
 makeinstall_target() {
   python3 "${PKG_DIR}/stage.py" "${PKG_BUILD}" \
-    "${INSTALL}/usr/lib/ion-nvidia/${PKG_VERSION}" "${PKG_DIR}/payload.json"
+    "${INSTALL}/usr/lib/ion-nvidia/${PKG_VERSION}" "${PKG_DIR}/payload.json" || return 1
+  python3 "${ROOT}/tools/ion-nvidia-eligibility.py" \
+    "${PKG_BUILD}/supported-gpus/supported-gpus.json" --emit-table \
+    "${INSTALL}/usr/lib/ion-nvidia/${PKG_VERSION}/metadata/pci-family.tsv" || return 1
+  chmod 644 "${INSTALL}/usr/lib/ion-nvidia/${PKG_VERSION}/metadata/pci-family.tsv"
 }

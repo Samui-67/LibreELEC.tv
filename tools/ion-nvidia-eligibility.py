@@ -84,10 +84,17 @@ def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('metadata',type=Path)
     p.add_argument('--audit',action='store_true')
+    p.add_argument('--emit-table',type=Path)
     p.add_argument('--query',nargs='+',metavar='PCI_ID')
     args=p.parse_args()
     entries=index(json.loads(args.metadata.read_text()))
     if args.audit: audit(entries)
+    if args.emit_table:
+        def fmt(x): return '-' if x is None else f'0x{x:04x}'
+        lines=sorted('\t'.join([fmt(d),fmt(sv),fmt(sd),v]) for (d,sv,sd),v in entries.items())
+        with args.emit_table.open('x') as out:
+            out.write('\n'.join(lines)+'\n')
+
     if args.query:
         if len(args.query) not in (2,4): p.error('--query requires vendor device [subvendor subdevice]')
         print(lookup(entries,*map(pci,args.query)))
