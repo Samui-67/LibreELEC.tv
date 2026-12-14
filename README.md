@@ -168,11 +168,28 @@ system as a dedicated Generic device.
 
 After installing the standard LibreELEC build dependencies:
 
+### Linux 6.6.71 — established reference
+
 ```bash
 git clone -b ion-legacy https://github.com/Samui-67/LibreELEC.tv.git
 cd LibreELEC.tv
 PROJECT=Generic DEVICE=ION-legacy ARCH=x86_64 make image
 ```
+
+### Linux 7.4-rc6 — experimental build
+
+```bash
+git clone -b ion-legacy-kernel7 https://github.com/Samui-67/LibreELEC.tv.git
+cd LibreELEC.tv
+ION_K7_EXPERIMENTAL_OBJTOOL=1 PROJECT=Generic DEVICE=ION-legacy ARCH=x86_64 make image
+```
+
+Use a separate clean checkout for each branch. The explicit
+`ION_K7_EXPERIMENTAL_OBJTOOL=1` opt-in is currently required for the
+experimental NVIDIA 340.108 build. It excludes only the linked NVIDIA
+object from objtool validation; the strict default remains unchanged.
+This is for private experimental testing, not a production-ready build.
+Independent clean-checkout reproduction of the command remains pending.
 
 The goal is to build from the published source tree without
 private build environments or privately prepared binary
