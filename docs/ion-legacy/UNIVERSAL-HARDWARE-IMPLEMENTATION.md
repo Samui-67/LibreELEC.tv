@@ -810,3 +810,124 @@ FIRMWARE_LITERAL_REQUESTS=24
 FIRMWARE_LITERAL_MISSING=20
 
 ```
+
+## UH-015 — SPI controller and audio firmware provenance
+
+UH-014 resolved both deferred Kconfig groups, but SPI_MASTER alone does not provide a hardware-specific controller. Evaluate AMD, DesignWare and Intel/PXA2xx controller groups and SPI-attached HDA codec drivers against the pinned kernel. Require no enabled-symbol regressions or newly enabled raw SPI/flash interfaces. Keep unresolved groups explicit. Do not force probe any hardware. The firmware audit verifies the pinned archive SHA-256, records exact requested paths in the copied staging tree, WHENCE and archive inventory, and distinguishes missing from compressed-only and alternate locations. Matching basenames do not authorize relinking or copying firmware from another device. No firmware is modified or fetched; unresolved topology and AVS support remains open.
+
+Group results:
+
+```text
+ACCEPTED spi-amd: SPI_MEM=y SPI_AMD=m
+ACCEPTED spi-designware: SPI_DESIGNWARE=m SPI_DW_PCI=m SPI_DW_MMIO=m
+ACCEPTED spi-intel-lpss: SPI_PXA2XX=m SPI_PXA2XX_PCI=m
+ACCEPTED hda-spi-cirrus: SND_HDA_SCODEC_CS35L41_SPI=m
+ACCEPTED hda-spi-cirrus56: SND_HDA_SCODEC_CS35L56_SPI=m
+ACCEPTED hda-spi-ti: SND_HDA_SCODEC_TAS2781_SPI=m
+
+```
+
+Normalized Kconfig delta:
+
+```text
+ SND_HDA_SCODEC_CS35L41_SPI n -> m
+ SND_HDA_SCODEC_CS35L56_SPI n -> m
+ SND_HDA_SCODEC_TAS2781_SPI n -> m
+ SPI_DESIGNWARE n -> m
+ SPI_MEM n -> y
+ SPI_PXA2XX n -> m
++SND_HDA_CIRRUS_SCODEC m
++SND_HDA_SCODEC_CS35L41 m
++SND_HDA_SCODEC_CS35L56 m
++SND_HDA_SCODEC_CS35L56_CAL_DEBUGFS n
++SND_HDA_SCODEC_TAS2781 m
++SPI_AMD m
++SPI_DW_DMA n
++SPI_DW_MMIO m
++SPI_DW_PCI m
++SPI_INTEL_PCI n
++SPI_INTEL_PLATFORM n
++SPI_PXA2XX_PCI m
++SPI_ZYNQMP_GQSPI n
+```
+
+The literal firmware audit is limited to static AMD SOF and Intel AVS declarations and does not prove complete dynamically generated topology coverage. Compressed-only files are not treated as installed because the existing configuration has FW_LOADER_COMPRESS disabled. Other-path files are evidence for follow-up, not aliases. Actual source/archive and staged firmware are recorded separately. No image build, hardware test or push is claimed.
+
+Firmware coverage (read-only):
+
+```text
+MISSING amd/sof-tplg/sof-acp-rmb.tplg whence=0 archive=0
+MISSING amd/sof-tplg/sof-acp.tplg whence=0 archive=0
+MISSING amd/sof-tplg/sof-acp7b.tplg whence=0 archive=0
+MISSING amd/sof-tplg/sof-acp7f.tplg whence=0 archive=0
+MISSING amd/sof-tplg/sof-acp_6_3-rt711-l0-rt1316-l0-rt714-l1.tplg whence=0 archive=0
+MISSING amd/sof-tplg/sof-acp_6_3.tplg whence=0 archive=0
+MISSING amd/sof-tplg/sof-acp_7_0-rt722-l0.tplg whence=0 archive=0
+MISSING amd/sof-tplg/sof-acp_7_0.tplg whence=0 archive=0
+MISSING amd/sof-tplg/sof-rmb-nau8825-max98360.tplg whence=0 archive=0
+MISSING amd/sof-tplg/sof-rmb-rt5682s-rt1019.tplg whence=0 archive=0
+MISSING amd/sof-tplg/sof-rn-rt5682-max98360.tplg whence=0 archive=0
+MISSING amd/sof-tplg/sof-rn-rt5682-rt1019.tplg whence=0 archive=0
+MISSING amd/sof-tplg/sof-vangogh-nau8821-max.tplg whence=0 archive=0
+MISSING amd/sof/sof-acp7b.ri whence=0 archive=0
+MISSING amd/sof/sof-acp7f.ri whence=0 archive=0
+MISSING amd/sof/sof-acp_6_3.ri whence=0 archive=0
+MISSING amd/sof/sof-acp_7_0.ri whence=0 archive=0
+MISSING amd/sof/sof-rmb.ri whence=0 archive=0
+MISSING amd/sof/sof-rn.ri whence=0 archive=0
+MISSING amd/sof/sof-vangogh.ri whence=0 archive=0
+MISSING intel/avs/adl/dsp_basefw.bin whence=0 archive=0
+  SAME_BASENAME_OTHER_PATH intel/avs/apl/dsp_basefw.bin
+  SAME_BASENAME_OTHER_PATH intel/avs/cnl/dsp_basefw.bin
+  SAME_BASENAME_OTHER_PATH intel/avs/lkf/dsp_basefw.bin
+  SAME_BASENAME_OTHER_PATH intel/avs/skl/dsp_basefw.bin
+  SAME_BASENAME_OTHER_PATH intel/catpt/bdw/dsp_basefw.bin
+MISSING intel/avs/adl_n/dsp_basefw.bin whence=0 archive=0
+  SAME_BASENAME_OTHER_PATH intel/avs/apl/dsp_basefw.bin
+  SAME_BASENAME_OTHER_PATH intel/avs/cnl/dsp_basefw.bin
+  SAME_BASENAME_OTHER_PATH intel/avs/lkf/dsp_basefw.bin
+  SAME_BASENAME_OTHER_PATH intel/avs/skl/dsp_basefw.bin
+  SAME_BASENAME_OTHER_PATH intel/catpt/bdw/dsp_basefw.bin
+PRESENT intel/avs/apl/dsp_basefw.bin whence=1 archive=1
+PRESENT intel/avs/cnl/dsp_basefw.bin whence=1 archive=1
+MISSING intel/avs/ehl/dsp_basefw.bin whence=0 archive=0
+  SAME_BASENAME_OTHER_PATH intel/avs/apl/dsp_basefw.bin
+  SAME_BASENAME_OTHER_PATH intel/avs/cnl/dsp_basefw.bin
+  SAME_BASENAME_OTHER_PATH intel/avs/lkf/dsp_basefw.bin
+  SAME_BASENAME_OTHER_PATH intel/avs/skl/dsp_basefw.bin
+  SAME_BASENAME_OTHER_PATH intel/catpt/bdw/dsp_basefw.bin
+MISSING intel/avs/icl/dsp_basefw.bin whence=0 archive=0
+  SAME_BASENAME_OTHER_PATH intel/avs/apl/dsp_basefw.bin
+  SAME_BASENAME_OTHER_PATH intel/avs/cnl/dsp_basefw.bin
+  SAME_BASENAME_OTHER_PATH intel/avs/lkf/dsp_basefw.bin
+  SAME_BASENAME_OTHER_PATH intel/avs/skl/dsp_basefw.bin
+  SAME_BASENAME_OTHER_PATH intel/catpt/bdw/dsp_basefw.bin
+MISSING intel/avs/jsl/dsp_basefw.bin whence=0 archive=0
+  SAME_BASENAME_OTHER_PATH intel/avs/apl/dsp_basefw.bin
+  SAME_BASENAME_OTHER_PATH intel/avs/cnl/dsp_basefw.bin
+  SAME_BASENAME_OTHER_PATH intel/avs/lkf/dsp_basefw.bin
+  SAME_BASENAME_OTHER_PATH intel/avs/skl/dsp_basefw.bin
+  SAME_BASENAME_OTHER_PATH intel/catpt/bdw/dsp_basefw.bin
+PRESENT intel/avs/lkf/dsp_basefw.bin whence=1 archive=1
+PRESENT intel/avs/skl/dsp_basefw.bin whence=1 archive=1
+MISSING intel/avs/tgl/dsp_basefw.bin whence=0 archive=0
+  SAME_BASENAME_OTHER_PATH intel/avs/apl/dsp_basefw.bin
+  SAME_BASENAME_OTHER_PATH intel/avs/cnl/dsp_basefw.bin
+  SAME_BASENAME_OTHER_PATH intel/avs/lkf/dsp_basefw.bin
+  SAME_BASENAME_OTHER_PATH intel/avs/skl/dsp_basefw.bin
+  SAME_BASENAME_OTHER_PATH intel/catpt/bdw/dsp_basefw.bin
+MISSING intel/fcl/dsp_basefw.bin whence=0 archive=0
+  SAME_BASENAME_OTHER_PATH intel/avs/apl/dsp_basefw.bin
+  SAME_BASENAME_OTHER_PATH intel/avs/cnl/dsp_basefw.bin
+  SAME_BASENAME_OTHER_PATH intel/avs/lkf/dsp_basefw.bin
+  SAME_BASENAME_OTHER_PATH intel/avs/skl/dsp_basefw.bin
+  SAME_BASENAME_OTHER_PATH intel/catpt/bdw/dsp_basefw.bin
+FIRMWARE_LITERAL_REQUESTS=31
+FIRMWARE_PRESENT=4
+FIRMWARE_COMPRESSED_ONLY=0
+FIRMWARE_DECLARED_NOT_STAGED=0
+FIRMWARE_ARCHIVE_ONLY=0
+FIRMWARE_MISSING=27
+FIRMWARE_LITERAL_UNRESOLVED=27
+
+```
