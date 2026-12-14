@@ -375,3 +375,24 @@ Modular DRM configuration preflight (not applied):
  DRM_SCHED y -> m
  DRM_SUBALLOC_HELPER y -> m
 ```
+
+## UH-007 — Modular Intel and AMD DRM configuration
+
+The existing built-in i915, amdgpu and radeon drivers can probe before SYSTEM firmware is available. UH-006 demonstrated exactly ten y-to-m transitions (three GPU drivers and seven shared DRM/CEC helpers). Apply only the three explicit GPU module choices and require a fresh isolated olddefconfig from the actual source configuration to reproduce the complete reviewed delta. Retain DRM core, firmware loader, module loading, existing Xe module and disabled Nouveau state. No storage, audio or other normalized configuration change is accepted in this step.
+
+The legacy NVIDIA module's imports from the previous build are inspected against export definitions in the pinned DRM/CEC source for potentially modularized helpers. This is a conservative source-only check, not a proof of the new module's symbol availability or ABI; the next kernel build must verify Module.symvers, module dependencies and modpost, and an ION boot must verify loading, GLX and VDPAU. Kernel overlays are prepared before switch_root; the runtime image must still prove that udev probes the new DRM modules after firmware is visible. No changes to the existing Xorg startup, proprietary driver payload or boot splash in this step. Nouveau remains disabled until conflict prevention is implemented. No full build or physical hardware validation performed here.
+
+Validated normalized delta:
+
+```text
+ CEC_CORE y -> m
+ DRM_AMDGPU y -> m
+ DRM_BUDDY y -> m
+ DRM_DISPLAY_HELPER y -> m
+ DRM_EXEC y -> m
+ DRM_I915 y -> m
+ DRM_PANEL_BACKLIGHT_QUIRKS y -> m
+ DRM_RADEON y -> m
+ DRM_SCHED y -> m
+ DRM_SUBALLOC_HELPER y -> m
+```
