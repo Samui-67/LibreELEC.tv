@@ -144,3 +144,191 @@ Normalized Kconfig delta:
 ```
 
 Include the existing alsa-ucm-conf package in the ION device image for ALSA use-case profiles. This is not a substitute for DSP firmware or binary topology files. The existing kernel recipe embeds only Intel microcode for ION; early GPU firmware and SOF/ACP firmware/topology selection remain open. No new firmware is installed in this commit. Audit the pinned firmware package, boot-phase availability, size and license before changing its selection. Verify UCM installation, module aliases, ALSA playback, Bluetooth and application audio handover after building. No module compilation, target boot, runtime test, or public binary release is claimed.
+
+## UH-004 — Correct SOF bus dependencies and case-sensitive ACP symbols
+
+UH-003 deferred ACP5x/ACP6x and SOF platform options. The pinned kernel scripts/config uppercases symbols unless --keep-case is passed; ACP5x and ACP6x are case-sensitive. Intel SOF platform symbols use full names (e.g. APOLLOLAKE, TIGERLAKE, ALDERLAKE), and PCI/ACPI enumeration must be enabled first. Sources at Linux commit 292ac9b693fa0ccb541abb54c60a8507507ce364: scripts/config, sound/soc/amd/Kconfig, sound/soc/sof/{Kconfig,intel/Kconfig,amd/Kconfig}, drivers/soundwire/Kconfig. Apply modular enumeration, supported platform and codec selections using independent Kconfig groups and verify the source roundtrip. Exclude Intel SOF developer-only Skylake/Kaby Lake, Broadwell (not recommended for distributions) and Merrifield (not a target). Preserve existing SST, AVS and HDA configuration; no forced DSP selection. The only allowed reduction is the AMD SOF tristate menu from y to m when SOUNDWIRE_AMD=m requires that limit; no formerly enabled implementation symbol may be reduced. This is a deliberate documented menu dependency change, not a driver regression waiver.
+
+Group results:
+
+```text
+ACCEPTED amd-acp5: SND_SOC_AMD_ACP5x=m
+ACCEPTED amd-acp6: SND_SOC_AMD_ACP6x=m
+DEFERRED amd-vangogh-machine: SND_SOC_AMD_VANGOGH_MACH=m
+ACCEPTED amd-yellowcarp-machine: SND_SOC_AMD_YC_MACH=m
+ACCEPTED soundwire-amd: SOUNDWIRE_AMD=m SND_SOC_SOF_AMD_TOPLEVEL=m
+ACCEPTED soundwire-intel: SOUNDWIRE_INTEL=m
+ACCEPTED sof-pci: SND_SOC_SOF_PCI=m SND_SOC_SOF_SKYLAKE=n SND_SOC_SOF_KABYLAKE=n SND_SOC_SOF_MERRIFIELD=n
+ACCEPTED sof-acpi: SND_SOC_SOF_ACPI=m SND_SOC_SOF_BAYTRAIL=m SND_SOC_SOF_BROADWELL=n
+ACCEPTED sof-intel-APOLLOLAKE: SND_SOC_SOF_APOLLOLAKE=m
+ACCEPTED sof-intel-GEMINILAKE: SND_SOC_SOF_GEMINILAKE=m
+ACCEPTED sof-intel-CANNONLAKE: SND_SOC_SOF_CANNONLAKE=m
+ACCEPTED sof-intel-COFFEELAKE: SND_SOC_SOF_COFFEELAKE=m
+ACCEPTED sof-intel-COMETLAKE: SND_SOC_SOF_COMETLAKE=m
+ACCEPTED sof-intel-ICELAKE: SND_SOC_SOF_ICELAKE=m
+ACCEPTED sof-intel-JASPERLAKE: SND_SOC_SOF_JASPERLAKE=m
+ACCEPTED sof-intel-TIGERLAKE: SND_SOC_SOF_TIGERLAKE=m
+ACCEPTED sof-intel-ELKHARTLAKE: SND_SOC_SOF_ELKHARTLAKE=m
+ACCEPTED sof-intel-ALDERLAKE: SND_SOC_SOF_ALDERLAKE=m
+ACCEPTED sof-intel-METEORLAKE: SND_SOC_SOF_METEORLAKE=m
+ACCEPTED sof-intel-LUNARLAKE: SND_SOC_SOF_LUNARLAKE=m
+ACCEPTED sof-intel-PANTHERLAKE: SND_SOC_SOF_PANTHERLAKE=m
+ACCEPTED sof-intel-NOVALAKE: SND_SOC_SOF_NOVALAKE=m
+ACCEPTED sof-hda: SND_SOC_SOF_HDA_LINK=y SND_SOC_SOF_HDA_AUDIO_CODEC=y
+ACCEPTED sof-intel-soundwire: SND_SOC_SOF_INTEL_SOUNDWIRE=m
+ACCEPTED sof-amd-RENOIR: SND_SOC_SOF_AMD_RENOIR=m
+ACCEPTED sof-amd-REMBRANDT: SND_SOC_SOF_AMD_REMBRANDT=m
+ACCEPTED sof-amd-VANGOGH: SND_SOC_SOF_AMD_VANGOGH=m
+ACCEPTED sof-amd-ACP63: SND_SOC_SOF_AMD_ACP63=m
+ACCEPTED sof-amd-ACP70: SND_SOC_SOF_AMD_ACP70=m
+ACCEPTED sof-amd-ACP7X: SND_SOC_SOF_AMD_ACP7X=m
+ACCEPTED sof-amd-soundwire: SND_SOC_SOF_AMD_SOUNDWIRE=m
+ACCEPTED acp-soundwire: SND_SOC_AMD_SOUNDWIRE=m
+ACCEPTED codec-RT700_SDW: SND_SOC_RT700_SDW=m
+ACCEPTED codec-RT711_SDW: SND_SOC_RT711_SDW=m
+ACCEPTED codec-RT711_SDCA_SDW: SND_SOC_RT711_SDCA_SDW=m
+ACCEPTED codec-RT712_SDCA_SDW: SND_SOC_RT712_SDCA_SDW=m
+ACCEPTED codec-RT712_SDCA_DMIC_SDW: SND_SOC_RT712_SDCA_DMIC_SDW=m
+ACCEPTED codec-RT715_SDW: SND_SOC_RT715_SDW=m
+ACCEPTED codec-RT715_SDCA_SDW: SND_SOC_RT715_SDCA_SDW=m
+ACCEPTED codec-RT721_SDCA_SDW: SND_SOC_RT721_SDCA_SDW=m
+ACCEPTED codec-RT722_SDCA_SDW: SND_SOC_RT722_SDCA_SDW=m
+ACCEPTED codec-RT1308_SDW: SND_SOC_RT1308_SDW=m
+ACCEPTED codec-RT1316_SDW: SND_SOC_RT1316_SDW=m
+ACCEPTED codec-RT1318_SDW: SND_SOC_RT1318_SDW=m
+ACCEPTED codec-RT1320_SDW: SND_SOC_RT1320_SDW=m
+ACCEPTED codec-RT5682_SDW: SND_SOC_RT5682_SDW=m
+ACCEPTED codec-CS35L56_SDW: SND_SOC_CS35L56_SDW=m
+ACCEPTED codec-MAX98373_SDW: SND_SOC_MAX98373_SDW=m
+
+```
+
+Normalized Kconfig delta:
+
+```text
+ SND_SOC_AMD_ACP5x n -> m
+ SND_SOC_AMD_ACP6x n -> m
+ SND_SOC_CS35L56_SDW n -> m
+ SND_SOC_MAX98373_SDW n -> m
+ SND_SOC_RT1308_SDW n -> m
+ SND_SOC_RT1316_SDW n -> m
+ SND_SOC_RT1318_SDW n -> m
+ SND_SOC_RT1320_SDW n -> m
+ SND_SOC_RT5682_SDW n -> m
+ SND_SOC_RT700_SDW n -> m
+ SND_SOC_RT711_SDCA_SDW n -> m
+ SND_SOC_RT711_SDW n -> m
+ SND_SOC_RT712_SDCA_DMIC_SDW n -> m
+ SND_SOC_RT712_SDCA_SDW n -> m
+ SND_SOC_RT715_SDCA_SDW n -> m
+ SND_SOC_RT715_SDW n -> m
+ SND_SOC_RT721_SDCA_SDW n -> m
+ SND_SOC_RT722_SDCA_SDW n -> m
+ SND_SOC_SOF_ACPI n -> m
+ SND_SOC_SOF_AMD_TOPLEVEL y -> m
+ SND_SOC_SOF_PCI n -> m
+ SOUNDWIRE_AMD n -> m
+ SOUNDWIRE_INTEL n -> m
++CRC8 m
++FUEL_GAUGE_STC3117 n
++FW_CS_DSP m
++REGMAP_SOUNDWIRE m
++REGMAP_SOUNDWIRE_MBQ m
++SND_INTEL_BYT_PREFER_SOF n
++SND_SOC_AMD_SOUNDWIRE m
++SND_SOC_AMD_YC_MACH m
++SND_SOC_CS35L56 m
++SND_SOC_CS35L56_CAL_DEBUGFS n
++SND_SOC_CS35L56_CAL_PERFORM_CTRL n
++SND_SOC_CS35L56_CAL_SET_CTRL n
++SND_SOC_CS35L56_SHARED m
++SND_SOC_CS_AMP_LIB m
++SND_SOC_HDAC_HDA m
++SND_SOC_INTEL_CML_LP_DA7219_MAX98357A_MACH n
++SND_SOC_INTEL_EHL_RT5660_MACH n
++SND_SOC_INTEL_GLK_DA7219_MAX98357A_MACH n
++SND_SOC_INTEL_GLK_RT5682_MAX98357A_MACH n
++SND_SOC_INTEL_SKL_HDA_DSP_GENERIC_MACH n
++SND_SOC_INTEL_SOF_CML_RT1011_RT5682_MACH n
++SND_SOC_INTEL_SOF_CS42L42_MACH n
++SND_SOC_INTEL_SOF_DA7219_MACH n
++SND_SOC_INTEL_SOF_ES8336_MACH n
++SND_SOC_INTEL_SOF_NAU8825_MACH n
++SND_SOC_INTEL_SOF_PCM512x_MACH n
++SND_SOC_INTEL_SOF_RT5682_MACH n
++SND_SOC_INTEL_SOF_SSP_AMP_MACH n
++SND_SOC_INTEL_SOF_WM8804_MACH n
++SND_SOC_MAX98373 m
++SND_SOC_RT700 m
++SND_SOC_RT711 m
++SND_SOC_RT715 m
++SND_SOC_RT_SDW_COMMON m
++SND_SOC_SDW_UTILS m
++SND_SOC_SOF m
++SND_SOC_SOF_ACPI_DEV m
++SND_SOC_SOF_ACP_PROBES m
++SND_SOC_SOF_ALDERLAKE m
++SND_SOC_SOF_AMD_ACP63 m
++SND_SOC_SOF_AMD_ACP70 m
++SND_SOC_SOF_AMD_ACP7X m
++SND_SOC_SOF_AMD_COMMON m
++SND_SOC_SOF_AMD_REMBRANDT m
++SND_SOC_SOF_AMD_RENOIR m
++SND_SOC_SOF_AMD_SOUNDWIRE m
++SND_SOC_SOF_AMD_SOUNDWIRE_LINK_BASELINE m
++SND_SOC_SOF_AMD_VANGOGH m
++SND_SOC_SOF_APOLLOLAKE m
++SND_SOC_SOF_BAYTRAIL m
++SND_SOC_SOF_BROADWELL n
++SND_SOC_SOF_CANNONLAKE m
++SND_SOC_SOF_CLIENT m
++SND_SOC_SOF_COFFEELAKE m
++SND_SOC_SOF_COMETLAKE m
++SND_SOC_SOF_COMPRESS y
++SND_SOC_SOF_DEBUG_PROBES m
++SND_SOC_SOF_DEVELOPER_SUPPORT n
++SND_SOC_SOF_ELKHARTLAKE m
++SND_SOC_SOF_GEMINILAKE m
++SND_SOC_SOF_HDA m
++SND_SOC_SOF_HDA_AUDIO_CODEC y
++SND_SOC_SOF_HDA_COMMON m
++SND_SOC_SOF_HDA_GENERIC m
++SND_SOC_SOF_HDA_LINK y
++SND_SOC_SOF_HDA_LINK_BASELINE m
++SND_SOC_SOF_HDA_MLINK m
++SND_SOC_SOF_HDA_PROBES m
++SND_SOC_SOF_ICELAKE m
++SND_SOC_SOF_INTEL_APL m
++SND_SOC_SOF_INTEL_ATOM_HIFI_EP m
++SND_SOC_SOF_INTEL_CNL m
++SND_SOC_SOF_INTEL_COMMON m
++SND_SOC_SOF_INTEL_HIFI_EP_IPC m
++SND_SOC_SOF_INTEL_ICL m
++SND_SOC_SOF_INTEL_LNL m
++SND_SOC_SOF_INTEL_MTL m
++SND_SOC_SOF_INTEL_NVL m
++SND_SOC_SOF_INTEL_PTL m
++SND_SOC_SOF_INTEL_SOUNDWIRE m
++SND_SOC_SOF_INTEL_SOUNDWIRE_LINK_BASELINE m
++SND_SOC_SOF_INTEL_TGL m
++SND_SOC_SOF_IPC3 y
++SND_SOC_SOF_IPC4 y
++SND_SOC_SOF_JASPERLAKE m
++SND_SOC_SOF_KABYLAKE n
++SND_SOC_SOF_LUNARLAKE m
++SND_SOC_SOF_MERRIFIELD n
++SND_SOC_SOF_METEORLAKE m
++SND_SOC_SOF_NOVALAKE m
++SND_SOC_SOF_PANTHERLAKE m
++SND_SOC_SOF_PCI_DEV m
++SND_SOC_SOF_PROBE_WORK_QUEUE y
++SND_SOC_SOF_SKYLAKE n
++SND_SOC_SOF_TIGERLAKE m
++SND_SOC_SOF_XTENSA m
++SND_SOC_WM_ADSP m
++SND_SOF_SOF_HDA_SDW_BPT m
++SOUNDWIRE_CADENCE m
++SOUNDWIRE_GENERIC_ALLOCATION m
+```
+
+Firmware path declarations are captured in the local log and separate private evidence file. The firmware audit from UH-003 found no intel/sof or intel/sof-tplg in the pinned linux-firmware cache; AMD SOF directories exist but completeness is not verified. Do not build or boot the expanded audio stack until suitable firmware/topology and userspace integration have been resolved. No module compilation, target boot, runtime test, or public binary release is claimed.
