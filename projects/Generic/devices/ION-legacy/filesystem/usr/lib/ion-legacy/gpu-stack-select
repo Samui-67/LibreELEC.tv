@@ -1,0 +1,28 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Select a single Xorg userspace stack; never change kernel driver bindings.
+set -eu
+[ "$#" -le 2 ] || exit 2
+sys=${1:-/sys}
+inventory=${2:-/usr/lib/ion-legacy/hardware-inventory}
+report=$("$inventory" "$sys") || exit 2
+printf '%s\n' "$report" | awk -F '\t' '
+$1=="GPU" { count++; vendor[$2]=$3; device[$2]=$4; driver[$2]=$7; profile[$2]=$8 }
+$1=="CANDIDATE" { chosen=$2; reason=$3; candidates++ }
+END {
+  if (candidates!=1 || chosen=="none" || !(chosen in vendor)) {
+    print "No unambiguous GPU candidate: " reason > "/dev/stderr"; exit 1
+  }
+  v=vendor[chosen]; d=device[chosen]; k=driver[chosen]; p=profile[chosen]
+  # The existing 340.108 udev rule proves only these three unbound PCI IDs.
+  if (v=="0x10de" && (p=="nvidia-340" || (k=="unbound" && (d=="0x0874" || d=="0x0876" || d=="0x087d")))) {
+    stack="nvidia-legacy"; p="nvidia-340"
+  } else if (p=="intel-mesa" && k=="i915") stack="i915"
+  else if (p=="intel-mesa" && k=="xe") stack="modesetting"
+  else if (p=="amd-mesa" && k=="amdgpu") stack="amdgpu"
+  else if (p=="amd-mesa" && k=="radeon") stack="radeon"
+  else if (p=="virtual-mesa" && k=="vmwgfx") stack="vmware"
+  else if (p=="virtual-mesa" && (k=="virtio-pci" || k=="virtio_gpu")) stack="modesetting"
+  else { print "Unsupported or not yet bound: " chosen " " v ":" d " " k " " p > "/dev/stderr"; exit 1 }
+  printf "%s\t%s\t%s\t%s\n", stack, chosen, p, count
+}'

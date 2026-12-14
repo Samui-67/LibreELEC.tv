@@ -1,0 +1,46 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# One serialized systemd ExecStartPre replaces competing udev services.
+set -eu
+state=/run/libreelec/ion-gpu-stack
+args=/run/libreelec/xorg-settings.conf
+marker=/var/run/xorg-configure.done
+if [ -s "$state" ] && [ -s "$args" ] && [ -e "$marker" ]; then
+    exit 0 # Xorg restart: do not switch live libraries.
+fi
+if [ -e "$marker" ] || [ -e "$args" ] || [ -e "$state" ]; then
+    echo 'ION: incomplete or conflicting Xorg setup; reboot required' >&2
+    exit 1
+fi
+mkdir -p /run/libreelec
+# udev may still be binding optional PCI modules. Wait only when unresolved.
+i=0
+while ! selection=$(/usr/lib/ion-legacy/gpu-stack-select); do
+    i=$((i + 1))
+    [ "$i" -lt 10 ] || exit 1
+    sleep 1
+done
+IFS=$(printf '\t') read -r stack bdf profile count <<EOF_SELECTION
+$selection
+EOF_SELECTION
+case "$stack" in nvidia-legacy|i915|amdgpu|radeon|modesetting|vmware) ;; *) exit 1 ;; esac
+# The stack decision is deterministic. A multi-GPU Xorg screen/BusID layout
+# still requires explicit configuration and physical validation.
+if [ "$count" -gt 1 ] && [ ! -s /storage/.config/xorg.conf ] && [ ! -s "/storage/.config/xorg-$stack.conf" ]; then
+    echo "ION: multiple GPUs; selected $stack at $bdf; explicit Xorg configuration required" >&2
+    exit 1
+fi
+if [ "$stack" = nvidia-legacy ]; then
+    /bin/sh /usr/lib/ion-legacy/release-boot-framebuffer
+fi
+if ! /usr/lib/xorg/xorg-configure "$stack"; then
+    rm -f "$marker" "$args"
+    exit 1
+fi
+[ -s "$args" ] && [ -e "$marker" ] || exit 1
+# Verify the GL dispatch link installed by the existing configurator.
+case "$stack" in nvidia-legacy) expected=/usr/lib/libGL_nvidia-legacy.so.1 ;; *) expected=/usr/lib/libGL_glvnd.so.1 ;; esac
+[ "$(readlink /var/lib/libGL.so)" = "$expected" ] && [ -r "$expected" ] || exit 1
+printf '%s\n' "$selection" > "$state.tmp"
+mv -f "$state.tmp" "$state"
+printf 'ION: Xorg stack %s, PCI %s, profile %s\n' "$stack" "$bdf" "$profile"
