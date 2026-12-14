@@ -170,11 +170,28 @@ system as a dedicated Generic device.
 
 After installing the standard LibreELEC build dependencies:
 
+### Linux 6.6.71 — established reference
+
 ```bash
 git clone -b ion-legacy https://github.com/Samui-67/LibreELEC.tv.git
 cd LibreELEC.tv
 PROJECT=Generic DEVICE=ION-legacy ARCH=x86_64 make image
 ```
+
+### Linux 7.4-rc6 — experimental build
+
+```bash
+git clone -b ion-legacy-kernel7 https://github.com/Samui-67/LibreELEC.tv.git
+cd LibreELEC.tv
+ION_K7_EXPERIMENTAL_OBJTOOL=1 PROJECT=Generic DEVICE=ION-legacy ARCH=x86_64 make image
+```
+
+Use a separate clean checkout for each branch. The explicit
+`ION_K7_EXPERIMENTAL_OBJTOOL=1` opt-in is currently required for the
+experimental NVIDIA 340.108 build. It excludes only the linked NVIDIA
+object from objtool validation; the strict default remains unchanged.
+This is for private experimental testing, not a production-ready build.
+Independent clean-checkout reproduction of the command remains pending.
 
 The goal is to build from the published source tree without
 private build environments or privately prepared binary
@@ -224,14 +241,13 @@ establish full driver correctness or production readiness.
 
 ### Build and validation status
 
-For this experimental branch, select `ion-legacy-kernel7` instead of
-`ion-legacy` in the clone command above. The standard LibreELEC build
-procedure remains the target.
-The current experimental package still requires an explicit opt-in;
-the unmodified standard command on a fresh checkout is **not yet
-validated for Linux 7.4**. See the technical documentation for the
-current build checkpoint and limitations. No private scripts or
-prebuilt project binaries are intended to be required in the final
+Use the experimental Linux 7.4-rc6 build command in the Building ION
+Legacy section above. Selecting the branch alone is not sufficient:
+the explicit objtool opt-in is still required. The standard LibreELEC
+build command without the additional option remains the target and
+is **not yet validated for Linux 7.4**. See the technical documentation
+for the current build checkpoint and limitations. No private scripts
+or prebuilt project binaries are intended to be required in the final
 experimental build procedure.
 
 Further validation includes Kodi VDPAU 1080p and 1080i50 deinterlacing,
