@@ -21,6 +21,10 @@ for config in /storage/.config/xorg.conf /storage/.config/xorg-*.conf /etc/X11/x
         break
     fi
 done
+# Only the explicit gate can load Nouveau; never load it beside 340.108.
+if [ "$(/usr/lib/ion-legacy/nouveau-load --policy)" = allow ]; then
+    /usr/sbin/modprobe nouveau || echo 'ION: Nouveau did not load; continuing with available GPUs' >&2
+fi
 i=0
 while ! selection=$(/usr/lib/ion-legacy/gpu-stack-select); do
     i=$((i + 1))
@@ -34,7 +38,7 @@ case "$stack" in nvidia-legacy|i915|amdgpu|radeon|modesetting|vmware) ;; *) exit
 # Preserve explicit user configuration and the tested single-GPU path.
 # Only generate a config for an unambiguous multi-GPU selection.
 generated=
-if [ "$count" -gt 1 ] && [ ! -f /storage/.config/xorg.conf ] && [ ! -f "/storage/.config/xorg-$stack.conf" ]; then
+if { [ "$count" -gt 1 ] || [ "$profile" = nvidia-nouveau ]; } && [ ! -f /storage/.config/xorg.conf ] && [ ! -f "/storage/.config/xorg-$stack.conf" ]; then
     if [ -f /etc/X11/xorg.conf ] || { [ "$stack" != nvidia-legacy ] && [ -f "/etc/X11/xorg-$stack.conf" ]; }; then
         echo "ION: custom system Xorg configuration requires explicit multi-GPU layout" >&2
         exit 1
@@ -49,6 +53,10 @@ if [ "$count" -gt 1 ] && [ ! -f /storage/.config/xorg.conf ] && [ ! -f "/storage
     mv -f "$tmp" "$generated"
 fi
 if [ "$stack" = nvidia-legacy ]; then
+    if [ -d /sys/module/nouveau ]; then
+        echo 'ION: refusing to load NVIDIA 340 while Nouveau is present' >&2
+        exit 1
+    fi
     /bin/sh /usr/lib/ion-legacy/release-boot-framebuffer
 fi
 if ! /usr/lib/xorg/xorg-configure "$stack" "$generated"; then

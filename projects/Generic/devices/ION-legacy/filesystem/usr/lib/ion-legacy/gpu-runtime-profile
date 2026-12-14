@@ -11,6 +11,7 @@ NR==1 && NF==4 && $2 ~ /^[0-9a-f]+:[0-9a-f]+:[0-9a-f]+\.[0-7]$/ && $4 ~ /^[1-9][
     else if (($1=="i915" || $1=="modesetting") && $3=="intel-mesa") p="mesa"
     else if (($1=="amdgpu" || $1=="radeon") && $3=="amd-mesa") p="mesa"
     else if (($1=="vmware" || $1=="modesetting") && $3=="virtual-mesa") p="mesa"
+    else if ($1=="modesetting" && $3=="nvidia-nouveau") p="mesa"
 }
 END { if (NR!=1 || !p) exit 1; print p }
 ' "$state"

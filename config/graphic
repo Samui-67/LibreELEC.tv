@@ -100,6 +100,12 @@ get_graphicdrivers() {
     VAAPI_SUPPORT="yes"
   fi
 
+  # ION universal X11 uses the built-in modesetting DDX for Nouveau.
+  if [ "${DEVICE}" = "ION-legacy" ] && listcontains "${GRAPHIC_DRIVERS}" "nouveau"; then
+    GALLIUM_DRIVERS+=" nouveau"
+    LLVM_SUPPORT="yes"
+  fi
+
   if listcontains "${GRAPHIC_DRIVERS}" "nvidia-legacy"; then
     XORG_DRIVERS+=" nvidia-legacy"
     VDPAU_SUPPORT="yes"

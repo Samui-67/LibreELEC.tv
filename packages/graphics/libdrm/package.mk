@@ -39,6 +39,10 @@ PKG_MESON_OPTS_TARGET="${PKG_MESON_OPTS_COMMON} \
                      -Dtests=true \
                      -Dinstall-test-programs=true"
 
+if [ "${DEVICE}" = "ION-legacy" ] && listcontains "${GRAPHIC_DRIVERS}" "nouveau"; then
+  PKG_MESON_OPTS_TARGET="${PKG_MESON_OPTS_TARGET/-Dnouveau=disabled/-Dnouveau=enabled}"
+fi
+
 listcontains "${GRAPHIC_DRIVERS}" "(crocus|i915|iris)" &&
   PKG_MESON_OPTS_TARGET+=" -Dintel=enabled" || PKG_MESON_OPTS_TARGET+=" -Dintel=disabled"
 

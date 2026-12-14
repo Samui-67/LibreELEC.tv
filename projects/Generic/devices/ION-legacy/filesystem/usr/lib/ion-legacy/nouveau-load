@@ -1,0 +1,30 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Deliberate module loading only; never unload or rebind a live GPU.
+set -eu
+policy() {
+    root=$1
+    [ -d "$root/bus/pci/devices" ] || return 2
+    if [ -d "$root/module/nvidia" ]; then echo blocked; return; fi
+    found=0
+    for p in "$root"/bus/pci/devices/*; do
+        [ -d "$p" ] || continue
+        [ -r "$p/vendor" ] && [ -r "$p/class" ] && [ -r "$p/device" ] || continue
+        [ "$(cat "$p/vendor")" = 0x10de ] || continue
+        case "$(cat "$p/class")" in 0x03????) ;; *) continue ;; esac
+        case "$(cat "$p/device")" in 0x0874|0x0876|0x087d) echo blocked; return ;; esac
+        if [ -L "$p/driver" ]; then
+            driver=$(readlink "$p/driver"); driver=${driver##*/}
+            case "$driver" in nouveau) found=1 ;; nvidia) echo blocked; return ;; esac
+        else
+            found=1
+        fi
+    done
+    if [ "$found" = 1 ]; then echo allow; else echo skip; fi
+}
+case "${1:-}" in
+    --policy) [ "$#" -le 2 ] || exit 2; policy "${2:-/sys}" ;;
+    '') [ "$(policy /sys)" = allow ] || exit 1
+        exec /usr/sbin/modprobe --ignore-install nouveau ;;
+    *) exit 2 ;;
+esac

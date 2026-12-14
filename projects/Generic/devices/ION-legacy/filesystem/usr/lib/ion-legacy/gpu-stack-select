@@ -24,8 +24,10 @@ report=$("$inventory" "$sys") || exit 2
       done
     done
   fi
+  if [ -d "$sys/module/nvidia" ]; then printf 'NVIDIA_LOADED\n'; fi
 } | awk -F '\t' '
-$1=="GPU" { count++; vendor[$2]=$3; device[$2]=$4; driver[$2]=$7; profile[$2]=$8 }
+$1=="NVIDIA_LOADED" { nvidia_loaded=1 }
+$1=="GPU" { count++; vendor[$2]=$3; device[$2]=$4; driver[$2]=$7; profile[$2]=$8; if ($3=="0x10de" && ($4=="0x0874" || $4=="0x0876" || $4=="0x087d")) protected=1; if ($7=="nvidia") nvidia_loaded=1 }
 $1=="CONNECTED" { connected[$2]=1 }
 $1=="CANDIDATE" { chosen=$2; reason=$3; candidates++ }
 END {
@@ -41,7 +43,8 @@ END {
   }
   v=vendor[chosen]; d=device[chosen]; k=driver[chosen]; p=profile[chosen]
   # The existing 340.108 udev rule proves only these three unbound PCI IDs.
-  if (v=="0x10de" && (p=="nvidia-340" || (k=="unbound" && (d=="0x0874" || d=="0x0876" || d=="0x087d")))) {
+  if (p=="nvidia-nouveau" && k=="nouveau" && !protected && !nvidia_loaded) stack="modesetting"
+  else if (v=="0x10de" && (p=="nvidia-340" || (k=="unbound" && (d=="0x0874" || d=="0x0876" || d=="0x087d")))) {
     stack="nvidia-legacy"; p="nvidia-340"
   } else if (p=="intel-mesa" && k=="i915") stack="i915"
   else if (p=="intel-mesa" && k=="xe") stack="modesetting"

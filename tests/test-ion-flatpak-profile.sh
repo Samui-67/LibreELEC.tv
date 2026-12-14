@@ -20,4 +20,6 @@ fail 'nvidia\t0000:01:00.0\tnvidia-other\t1'
 fail 'amdgpu\t0000:01:00.0\tamd-mesa\t0'
 fail 'amdgpu\t0000:01:00.0\tamd-mesa\t1\nextra'
 fail 'amdgpu\tinvalid\tamd-mesa\t1'
+pass 'modesetting\t0000:01:00.0\tnvidia-nouveau\t1' mesa
+fail 'nvidia-legacy\t0000:01:00.0\tnvidia-nouveau\t1'
 echo 'FLATPAK_PROFILE_TESTS=PASS'

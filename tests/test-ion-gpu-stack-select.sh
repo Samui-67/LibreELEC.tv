@@ -31,7 +31,7 @@ reset; add "$a" 0x1af4 0x1050 0x030000 1 virtio-pci; expect virtio modesetting "
 reset; add "$a" 0x1002 0x1900 0x030000 1 amdgpu; add "$b" 0x10de 0x087d 0x030000 0 unbound; expect amd-primary amdgpu "$a" amd-mesa 2
 reset; add "$a" 0x1002 0x1900 0x030000 0 amdgpu; add "$b" 0x8086 0x0116 0x030000 0 i915; reject ambiguous
 reset; add "$a" 0x1002 0x1900 0x030000 1 amdgpu; add "$b" 0x8086 0x0116 0x030000 1 i915; reject conflicting-primary
-reset; add "$a" 0x10de 0x087d 0x030000 1 nouveau; reject nouveau-not-integrated
+reset; add "$a" 0x10de 0x087d 0x030000 1 nouveau; reject nouveau-protected-legacy
 reset; add "$a" 0x1002 0x1900 0x030000 1 unbound; reject wait-for-kernel
 connect() {
     mkdir -p "$sys/class/drm/$2" "$sys/class/drm/$2-$3"
@@ -49,4 +49,7 @@ pair; echo 0 > "$sys/bus/pci/devices/$a/boot_vga"; connect "$a" card0 HDMI-A-1 c
 pair; echo 0 > "$sys/bus/pci/devices/$a/boot_vga"; connect "$b" card1 DP-1 connected; expect no-boot-connected i915 "$b" intel-mesa 2
 pair; connect "$a" card0 HDMI-A-1 unknown; expect unknown-status amdgpu "$a" amd-mesa 2
 pair; add 0000:03:00.0 0x10de 0x2684 0x030000 0 unbound; connect 0000:03:00.0 card2 DP-1 connected; reject unsupported-connected
+reset; rmdir "$sys/module/nvidia"; add "$a" 0x10de 0x2684 0x030000 1 nouveau; expect nouveau-mesa modesetting "$a" nvidia-nouveau 1
+reset; rmdir "$sys/module/nvidia"; add "$a" 0x10de 0x2684 0x030000 1 nouveau; add "$b" 0x10de 0x087d 0x030000 0 unbound; reject nouveau-mixed-legacy
+reset; add "$a" 0x10de 0x2684 0x030000 1 nouveau; reject nouveau-proprietary-loaded
 printf 'GPU_CONNECTOR_TESTS=PASS\n'
