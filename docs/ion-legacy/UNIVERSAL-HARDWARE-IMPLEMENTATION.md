@@ -424,3 +424,180 @@ Symptom: the common external session assumed NVIDIA HDMI and fixed 1080p/60 Hz o
 ### UH-012 — Shared starter dependency coherence and development checkpoint
 
 UNIVERSAL-13 pins all four ION-legacy starter recipes to Flatpak add-on revision 10 (externalhelper revision 19). Chrome/VacuumTube advance to revision 4; Firefox/RetroArch to revision 2. Device-scoped recipe evaluation verifies all four application IDs, dependency versions and absence of sandbox bypasses, and compares non-ION recipe values before/after. The seven-entry starter inventory and all seven recipe versions and dependencies are checked; GnuPG revision 1 remains unchanged. Existing starter and graphics profile tests are rerun before staging. UNIVERSAL-HARDWARE-CHECKPOINT.md records the actual eleven preceding implementation commits and distinguishes source/staging evidence from outstanding compile and hardware acceptance. No runtime or binary compatibility is claimed. No image build or push.
+
+## UH-013 — Expand chipset controllers and audio machine support
+
+The existing ION configuration contains many boot-critical SATA/PATA, USB, NVMe and MMC drivers, but leaves additional PCI storage controllers, chipset SMBus/GPIO and laptop audio machine drivers disabled. Extend the boot storage candidates as built-in and the non-boot candidates as modules, only where the pinned Linux 7.4-rc6 source declares the symbol and Kconfig resolves the request. This includes additional Marvell, Promise, Silicon Image, Intel SCH, ServerWorks, HighPoint and ITE storage candidates; ALi, AMD, Intel, Zhaoxin and ACPI SMBus candidates; and AMD/Intel platform controllers. Review Intel AVS and SOF board-machine drivers and retry the previously deferred Van Gogh machine. Preserve every previously enabled y/m option; no exceptions, no forced probing, no firmware security overrides. Record unavailable or dependency-blocked candidates rather than silently claiming support. No new fan or power policy is applied.
+
+Group results:
+
+```text
+ACCEPTED sata-marvell: SATA_MV=y
+ACCEPTED sata-promise: SATA_PROMISE=y
+ACCEPTED pata-promise: PATA_PDC2027X=y
+ACCEPTED pata-silicon-image: PATA_SIL680=y
+ACCEPTED pata-intel-sch: PATA_SCH=y
+ACCEPTED pata-serverworks: PATA_SERVERWORKS=y
+ACCEPTED pata-highpoint: PATA_HPT37X=y
+ACCEPTED pata-ite: PATA_IT821X=y
+ACCEPTED smbus-ALI1535: I2C_ALI1535=m
+ACCEPTED smbus-ALI1563: I2C_ALI1563=m
+ACCEPTED smbus-ALI15X3: I2C_ALI15X3=m
+ACCEPTED smbus-AMD756: I2C_AMD756=m
+ACCEPTED smbus-AMD8111: I2C_AMD8111=m
+ACCEPTED smbus-AMD_MP2: I2C_AMD_MP2=m
+ACCEPTED smbus-ISMT: I2C_ISMT=m
+ACCEPTED smbus-DESIGNWARE_PCI: I2C_DESIGNWARE_PCI=m
+ACCEPTED smbus-ZHAOXIN: I2C_ZHAOXIN=m
+ACCEPTED smbus-SCMI: I2C_SCMI=m
+DEFERRED amd-pinctrl: PINCTRL_AMD=m
+ACCEPTED amd-gpio: GPIO_AMDPT=m
+ACCEPTED amd-legacy-gpio: GPIO_AMD8111=m
+ACCEPTED intel-lpc: LPC_ICH=m
+ACCEPTED intel-sch-gpio: GPIO_SCH=m
+ACCEPTED acpi-ac: ACPI_AC=m
+ACCEPTED pci-hotplug: HOTPLUG_PCI=y HOTPLUG_PCI_PCIE=y
+ACCEPTED hda-acpi: SND_HDA_ACPI=m
+DEFERRED amd-vangogh-machine: SND_SOC_AMD_VANGOGH_MACH=m
+ACCEPTED avs-DA7219: SND_SOC_INTEL_AVS_MACH_DA7219=m
+ACCEPTED avs-ES8336: SND_SOC_INTEL_AVS_MACH_ES8336=m
+ACCEPTED avs-MAX98927: SND_SOC_INTEL_AVS_MACH_MAX98927=m
+ACCEPTED avs-MAX98357A: SND_SOC_INTEL_AVS_MACH_MAX98357A=m
+ACCEPTED avs-MAX98373: SND_SOC_INTEL_AVS_MACH_MAX98373=m
+ACCEPTED avs-NAU8825: SND_SOC_INTEL_AVS_MACH_NAU8825=m
+ACCEPTED avs-PCM3168A: SND_SOC_INTEL_AVS_MACH_PCM3168A=m
+ACCEPTED avs-RT274: SND_SOC_INTEL_AVS_MACH_RT274=m
+ACCEPTED avs-RT286: SND_SOC_INTEL_AVS_MACH_RT286=m
+ACCEPTED avs-RT298: SND_SOC_INTEL_AVS_MACH_RT298=m
+ACCEPTED avs-RT5514: SND_SOC_INTEL_AVS_MACH_RT5514=m
+ACCEPTED avs-RT5640: SND_SOC_INTEL_AVS_MACH_RT5640=m
+ACCEPTED avs-RT5663: SND_SOC_INTEL_AVS_MACH_RT5663=m
+ACCEPTED avs-RT5682: SND_SOC_INTEL_AVS_MACH_RT5682=m
+ACCEPTED avs-SSM4567: SND_SOC_INTEL_AVS_MACH_SSM4567=m
+ACCEPTED intel-machine-CML_LP_DA7219_MAX98357A: SND_SOC_INTEL_CML_LP_DA7219_MAX98357A_MACH=m
+ACCEPTED intel-machine-EHL_RT5660: SND_SOC_INTEL_EHL_RT5660_MACH=m
+ACCEPTED intel-machine-GLK_DA7219_MAX98357A: SND_SOC_INTEL_GLK_DA7219_MAX98357A_MACH=m
+ACCEPTED intel-machine-GLK_RT5682_MAX98357A: SND_SOC_INTEL_GLK_RT5682_MAX98357A_MACH=m
+ACCEPTED intel-machine-SKL_HDA_DSP_GENERIC: SND_SOC_INTEL_SKL_HDA_DSP_GENERIC_MACH=m
+ACCEPTED intel-machine-SOF_CML_RT1011_RT5682: SND_SOC_INTEL_SOF_CML_RT1011_RT5682_MACH=m
+ACCEPTED intel-machine-SOF_CS42L42: SND_SOC_INTEL_SOF_CS42L42_MACH=m
+ACCEPTED intel-machine-SOF_DA7219: SND_SOC_INTEL_SOF_DA7219_MACH=m
+ACCEPTED intel-machine-SOF_ES8336: SND_SOC_INTEL_SOF_ES8336_MACH=m
+ACCEPTED intel-machine-SOF_NAU8825: SND_SOC_INTEL_SOF_NAU8825_MACH=m
+ACCEPTED intel-machine-SOF_PCM512x: SND_SOC_INTEL_SOF_PCM512x_MACH=m
+ACCEPTED intel-machine-SOF_RT5682: SND_SOC_INTEL_SOF_RT5682_MACH=m
+ACCEPTED intel-machine-SOF_SSP_AMP: SND_SOC_INTEL_SOF_SSP_AMP_MACH=m
+ACCEPTED intel-machine-SOF_WM8804: SND_SOC_INTEL_SOF_WM8804_MACH=m
+
+```
+
+Normalized Kconfig delta:
+
+```text
+ ACPI_AC n -> m
+ GENERIC_PHY n -> y
+ GPIO_AMD8111 n -> m
+ GPIO_AMDPT n -> m
+ GPIO_SCH n -> m
+ HOTPLUG_PCI n -> y
+ I2C_ALI1535 n -> m
+ I2C_ALI1563 n -> m
+ I2C_ALI15X3 n -> m
+ I2C_AMD756 n -> m
+ I2C_AMD8111 n -> m
+ I2C_AMD_MP2 n -> m
+ I2C_DESIGNWARE_PCI n -> m
+ I2C_ISMT n -> m
+ I2C_SCMI n -> m
+ I2C_ZHAOXIN n -> m
+ LPC_ICH n -> m
+ PATA_HPT37X n -> y
+ PATA_IT821X n -> y
+ PATA_PDC2027X n -> y
+ PATA_SCH n -> y
+ PATA_SERVERWORKS n -> y
+ PATA_SIL680 n -> y
+ SATA_MV n -> y
+ SATA_PROMISE n -> y
+ SND_HDA_ACPI n -> m
+ SND_SOC_CS35L41_I2C n -> m
+ SND_SOC_CS42L42 n -> m
+ SND_SOC_ES8326 n -> m
+ SND_SOC_INTEL_AVS_MACH_DA7219 n -> m
+ SND_SOC_INTEL_AVS_MACH_ES8336 n -> m
+ SND_SOC_INTEL_AVS_MACH_MAX98357A n -> m
+ SND_SOC_INTEL_AVS_MACH_MAX98373 n -> m
+ SND_SOC_INTEL_AVS_MACH_MAX98927 n -> m
+ SND_SOC_INTEL_AVS_MACH_NAU8825 n -> m
+ SND_SOC_INTEL_AVS_MACH_PCM3168A n -> m
+ SND_SOC_INTEL_AVS_MACH_RT274 n -> m
+ SND_SOC_INTEL_AVS_MACH_RT286 n -> m
+ SND_SOC_INTEL_AVS_MACH_RT298 n -> m
+ SND_SOC_INTEL_AVS_MACH_RT5514 n -> m
+ SND_SOC_INTEL_AVS_MACH_RT5640 n -> m
+ SND_SOC_INTEL_AVS_MACH_RT5663 n -> m
+ SND_SOC_INTEL_AVS_MACH_RT5682 n -> m
+ SND_SOC_INTEL_AVS_MACH_SSM4567 n -> m
+ SND_SOC_INTEL_CML_LP_DA7219_MAX98357A_MACH n -> m
+ SND_SOC_INTEL_EHL_RT5660_MACH n -> m
+ SND_SOC_INTEL_GLK_DA7219_MAX98357A_MACH n -> m
+ SND_SOC_INTEL_GLK_RT5682_MAX98357A_MACH n -> m
+ SND_SOC_INTEL_SKL_HDA_DSP_GENERIC_MACH n -> m
+ SND_SOC_INTEL_SOF_CML_RT1011_RT5682_MACH n -> m
+ SND_SOC_INTEL_SOF_CS42L42_MACH n -> m
+ SND_SOC_INTEL_SOF_DA7219_MACH n -> m
+ SND_SOC_INTEL_SOF_ES8336_MACH n -> m
+ SND_SOC_INTEL_SOF_NAU8825_MACH n -> m
+ SND_SOC_INTEL_SOF_PCM512x_MACH n -> m
+ SND_SOC_INTEL_SOF_RT5682_MACH n -> m
+ SND_SOC_INTEL_SOF_SSP_AMP_MACH n -> m
+ SND_SOC_INTEL_SOF_WM8804_MACH n -> m
+ SND_SOC_MAX98373_I2C n -> m
+ SND_SOC_MAX98390 n -> m
+ SND_SOC_NAU8315 n -> m
+ SND_SOC_PCM3168A_I2C n -> m
+ SND_SOC_PCM512x_I2C n -> m
+ SND_SOC_SSM4567 n -> m
+ SND_SOC_TAS2781_I2C n -> m
+ SND_SOC_WM8804_I2C n -> m
++ASUS_WMI n
++EEEPC_LAPTOP n
++GPIO_GENERIC m
++GPIO_ICH n
++HOTPLUG_PCI_ACPI n
++HOTPLUG_PCI_CPCI n
++HOTPLUG_PCI_OCTEONEP n
++HOTPLUG_PCI_PCIE y
++HOTPLUG_PCI_SHPC n
++SND_SOC_CS35L41 m
++SND_SOC_CS35L41_LIB m
++SND_SOC_CS42L42_CORE m
++SND_SOC_INTEL_HDA_DSP_COMMON m
++SND_SOC_INTEL_SOF_BOARD_HELPERS m
++SND_SOC_INTEL_SOF_CIRRUS_COMMON m
++SND_SOC_INTEL_SOF_MAXIM_COMMON m
++SND_SOC_INTEL_SOF_NUVOTON_COMMON m
++SND_SOC_INTEL_SOF_REALTEK_COMMON m
++SND_SOC_INTEL_SOF_TI_COMMON m
++SND_SOC_NAU8825 m
++SND_SOC_PCM3168A m
++SND_SOC_PCM512x m
++SND_SOC_RL6347A m
++SND_SOC_RT1011 m
++SND_SOC_RT1015 m
++SND_SOC_RT1015P m
++SND_SOC_RT1308 m
++SND_SOC_RT274 m
++SND_SOC_RT286 m
++SND_SOC_RT298 m
++SND_SOC_RT5514 m
++SND_SOC_RT5660 m
++SND_SOC_RT5663 m
++SND_SOC_RT5682S m
++SND_SOC_TAS2781_COMLIB m
++SND_SOC_TAS2781_COMLIB_I2C m
++SND_SOC_TAS2781_FMWLIB m
++SND_SOC_WM8804 m
+```
+
+The log captures resolved boot storage configuration and source references for audio firmware/topology requirements. UH-005 staged selected runtime firmware and Intel SOF; UH-006 staged early firmware. This does not establish complete AVS/ASoC topology coverage. Remaining firmware, machine quirks, platform power management, network and USB compatibility, boot timing, module compilation and real hardware operation require separate verification. No build, boot, binary release or push is claimed.
