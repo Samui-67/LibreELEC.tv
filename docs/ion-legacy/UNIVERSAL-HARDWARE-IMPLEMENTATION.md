@@ -959,3 +959,42 @@ The existing upstream xorg NVIDIA recipe pins 580.196.11 and SHA256 cb77267538bf
 Initial attempt UNIVERSAL-20 stopped before staging because the build mount root was not writable (mktemp: Permission denied). UNIVERSAL-20b creates an ignored, private temporary directory inside the Kernel 7 NVIDIA source cache on the same filesystem as the verified archive. No sudo, ownership or mount permission changes are required.
 
 Validation: synthetic staging tests including missing members, path escape, invalid ELF, absent GSP and existing destination; verified real installer extraction and private staging with manifest and ELF dependency report; existing Nouveau, GPU and Flatpak selection regressions. The dependency report is an inventory, not proof of resolved runtime dependencies. The modern kernel modules have not been built, their ABI/imports/license have not been validated, and no new graphics stack is selected or installed. A separate module loading design, GLVND/Xorg integration, compatible PCI-ID policy, driver version/runtime extension matching and practical tests remain necessary. No change to legacy or Nouveau loading policies, no image build or public binary/push.
+
+## UH-020 — Modern NVIDIA Linux 7.4 DRM API port and strict reference-kernel compilation
+
+UNIVERSAL-21 failed after compiling the NVIDIA core and UVM sources: Linux 7.4 removed the plane/CRTC reset callbacks and moved drm_fb_helper.h. The guarded private source transformation uses the new atomic_create_state callbacks, retains the NVIDIA subclass allocations, initializes their base state with the unrestricted kernel helpers and propagates allocation failure using ERR_PTR(-ENOMEM). It uses the relocated drm/clients/drm_fbdev_helper.h header. Parallel jobs are capped at 12 and sized from available RAM with a 2 GiB host reserve. The pahole warning was not the cause of the original failure.
+
+Build the verified 580.196.11 proprietary installer kernel source against a private copy of the previously built Linux 7.4.0-rc6 kernel tree, using the existing LibreELEC target compiler and linker. Do not write to the reference tree, install/load modules, alter export licenses, enable modpost warning bypasses or apply the NVIDIA 340 experimental objtool exception. Keep module name collisions isolated by not installing any modern module yet. The initial result concerns the previous kernel configuration, not the subsequently expanded universal kernel configuration. The private kernel copy and extracted installer are removed after the audit. The validated source patch is retained under candidate-patches for later device-specific packaging; it is not automatically applied to the existing generic NVIDIA recipe. No binary is committed or published.
+
+Strict build and metadata/import audit results (reference configuration only):
+
+```text
+MODULE nvidia-drm.ko: name=nvidia_drm license=MIT vermagic=7.4.0-rc6 SMP preempt mod_unload  depends=nvidia-modeset,nvidia version=580.196.11
+SHA256 ee9def49f8d130a16ebf389cb57847d75515fa4c60c92fc39ff8f2d1ca6cb50d nvidia-drm.ko
+IMPORTS nvidia-drm.ko: strong=249 weak=0 unresolved=0 gpl_export=0
+MODULE nvidia-modeset.ko: name=nvidia_modeset license=NVIDIA vermagic=7.4.0-rc6 SMP preempt mod_unload  depends=nvidia version=580.196.11
+SHA256 102df9eca4a09c6feebca51eb9772aa2c9375ca6dac1487777bd6b37ec790a53 nvidia-modeset.ko
+IMPORTS nvidia-modeset.ko: strong=96 weak=0 unresolved=0 gpl_export=0
+MODULE nvidia-peermem.ko: name=nvidia_peermem license=Linux-OpenIB vermagic=7.4.0-rc6 SMP preempt mod_unload  depends= version=580.196.11
+SHA256 b74d9d572dd3d6f8da4a98fcbade26b18b12faba358c7a3b8ff3f54fbfafd26e nvidia-peermem.ko
+IMPORTS nvidia-peermem.ko: strong=3 weak=0 unresolved=0 gpl_export=0
+MODULE nvidia-uvm.ko: name=nvidia_uvm license=Dual MIT/GPL vermagic=7.4.0-rc6 SMP preempt mod_unload  depends=nvidia version=580.196.11
+SHA256 0af3dc326db94d41a427280162eb41ed130809e7d1b884e704d7546f48aa4153 nvidia-uvm.ko
+IMPORTS nvidia-uvm.ko: strong=258 weak=0 unresolved=0 gpl_export=0
+MODULE nvidia.ko: name=nvidia license=NVIDIA vermagic=7.4.0-rc6 SMP preempt mod_unload  depends= version=580.196.11
+SHA256 0e3e3265b6d732d83b8255cc7098664423b29ecfadaa835ca248af69783b23a5 nvidia.ko
+IMPORTS nvidia.ko: strong=281 weak=0 unresolved=0 gpl_export=0
+
+```
+
+The full universal kernel must be rebuilt and the modules revalidated against its exact configuration and exports. Runtime loader, PCI-ID policy, userspace integration, firmware and physical NVIDIA testing remain open.
+
+### UNIVERSAL-21b / 21c validation qualification
+
+The 2026-12-14 reference-kernel build completed with 11 parallel jobs and exit 0. All five modules passed strict modpost, metadata and import checks; there were no unresolved strong imports or GPL-only imports in the audit. However, the log contains 49,243 objtool warning lines (46,737 in nvidia.o and 2,506 in nvidia-modeset.o), including naked returns in a RETHUNK build and calls without frame-pointer setup. This is compilation evidence, not a clean objtool validation or authorization to load/install/distribute the modules. Investigate the open kernel-module variant separately, retaining the vendor's actual license and kernel mitigations; its GPU coverage differs from the proprietary variant. Keep modern NVIDIA disabled in the universal runtime until the warning/compatibility assessment, exact universal-kernel rebuild, loader isolation and hardware tests are complete. No module binaries were retained by the private build workspace.
+
+UNIVERSAL-21b exited 2 only after the successful build, during the outer Git whitespace check on the stored unified diff. UNIVERSAL-21c removes ten single-space blank-context prefixes from the candidate patch (no changed C code); GNU patch and git apply fixture tests verify equivalent output. It does not recompile or modify kernel sources.
+
+UNIVERSAL-21c stopped before modifying the staged files because the original build log was missing from Downloads. UNIVERSAL-21d can recover the exact uploaded original into a private workspace, verify its unchanged SHA256, and run the same checkpoint checks without recompilation. No raw log is added to Git.
+
+Build log SHA256: `82a142e6304d29b3334fa3884f0bd9a104f5988f46ad552049e835a2d8316b3c`. Original candidate patch SHA256: `b7e2970e4bf11a6a586cd7e4596e21295a3838efc13d912b8b7683f131dae3a6`. Normalized candidate patch SHA256: `dac96744410f4f5afb184e4bbc2bc8ef119320f9eff04dd240d2f824dd4cda5d`.
