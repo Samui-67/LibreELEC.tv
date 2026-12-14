@@ -1,0 +1,23 @@
+# Universal x86-64 hardware implementation
+
+## UH-001 — Read-only hardware inventory
+
+Baseline: `a7dd2b9d5394cd4e5a4b1b1a638705ab632c3312` (ion-legacy-kernel7).
+
+Problem: the device name does not identify the active GPU, sound hardware or chipset. The existing Xorg configuration uses a first-event-wins marker, the ION Mesa recipe builds swrast only, and the Flatpak helper requests a fixed NVIDIA 340 GL extension. Changing driver selection before establishing hardware identity would risk the working ION stack.
+
+Change: add `/usr/lib/ion-legacy/hardware-inventory`, a POSIX shell diagnostic included via the existing device filesystem overlay, plus host fixture tests. It reads sysfs only; no driver loads, binds, service changes, dependencies, or startup hooks. PCI devices are identified by BDF, vendor/device IDs, class and bound driver. Non-display devices are classified independently (audio, bridges, storage, network, USB controllers, SMBus, system and other). ALSA card IDs and device paths and USB audio interfaces are reported separately. The NVIDIA profile uses the loaded module version, not a guess based on PCI vendor. A sole boot-VGA hint or sole display device is a candidate only; ambiguous multi-GPU systems are explicitly reported. No candidate is asserted to be the GPU actually driving Xorg.
+
+Output is tab-separated: GPU (BDF, vendor, device, class, boot_vga, bound driver, profile); PCI (BDF, vendor, device, class, bound driver, role); CANDIDATE (BDF or none, reason); ALSA (card, ID, sysfs-relative device path); USB-AUDIO (interface, bound driver). Unknown and unbound states are explicit. Run the helper without arguments for live sysfs; an optional alternate sysfs root is for fixture testing.
+
+Validation: `tests/test-ion-hardware-inventory.sh` exercises twelve synthetic sysfs scenarios, including 340.108, other/unknown NVIDIA versions, i915, Xe, AMD, Nouveau, unknown and ambiguous GPUs, plus independent PCI/ALSA/USB sound and chipset inventory. Host shell fixture tests passed in the preparation environment (dash and BusyBox ash); these are not target image or physical hardware tests. Repeat locally before committing and on the target after a private image build. The commit containing this document identifies the change; no image build or runtime integration is claimed.
+
+Open: ACPI/platform/codec and firmware inventory, actual Xorg GPU and connector selection, NVIDIA module and ABI isolation, hardware Mesa and video decoding, modern/legacy ALSA and Bluetooth userspace, chipset/firmware and boot coverage, Flatpak GPU/audio/display profiles. Do not remove ION-specific behavior until regression-tested. No driver support is added by this diagnostic alone.
+
+## Efficiency and acceptance measurements
+
+Record baseline and candidate using the same machine, media, display mode and settings. Compare compressed image and SYSTEM size, boot time to usable Kodi, idle RAM and CPU, ZRAM behavior, video dropped frames/deinterlacing, loaded modules and firmware, and repeated audio handover. Record actual GL renderer and decode backend independently. Any regression must be explained and investigated; no arbitrary threshold is asserted without measurements. Preserve online add-on compatibility, branding and the x86-64 baseline. Keep boot-critical drivers available early and optional drivers modular when practical. No public binary release without licensing review.
+
+### UH-001 follow-up — FIREBAT host inventory, 2026-12-14
+
+The first twelve fixture scenarios passed locally on the development host. The Debian host inventory reports AMD 1002:1900 (amdgpu), two HDA controllers, AMD 1022:15e2 (snd_pci_ps), SMBus, Intel igc Ethernet, Realtek rtw89_8852be, NVMe, xHCI and USB4 controllers. These are host observations, not LibreELEC target validation. PCI class 0480 was initially classified as other despite the AMD audio binding; class 0c0340 was not distinguished from ordinary USB controllers. Recognize the AMD ACP ID and sound drivers for class 0480, without treating all multimedia-other devices as audio. Report USB4 separately. The additional fixture and live-host assertions passed before this commit. No driver loading or boot integration was changed.
