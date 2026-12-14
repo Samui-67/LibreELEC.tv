@@ -1,0 +1,28 @@
+diff --git a/src/nvidia-modeset/Makefile b/src/nvidia-modeset/Makefile
+index c674508..2bcd87b 100644
+--- a/src/nvidia-modeset/Makefile
++++ b/src/nvidia-modeset/Makefile
+@@ -158,6 +158,10 @@ ifeq ($(TARGET_ARCH),x86_64)
+ endif
+
+ CFLAGS += $(CONDITIONAL_CFLAGS)
++# ION U22c diagnostic: retain Linux return-thunk and frame-pointer instrumentation.
++CFLAGS += -mfunction-return=thunk-extern -fno-omit-frame-pointer -fcf-protection=branch
++# Match x86 kernel unwind-table policy for the OS-independent modeset core.
++CFLAGS += -fno-asynchronous-unwind-tables -fno-unwind-tables
+
+ CC_ONLY_CFLAGS += -Wimplicit
+ CC_ONLY_CFLAGS += -Wstrict-prototypes
+diff --git a/src/nvidia/Makefile b/src/nvidia/Makefile
+index 7579b7f..28e08b5 100644
+--- a/src/nvidia/Makefile
++++ b/src/nvidia/Makefile
+@@ -188,6 +188,8 @@ ifeq ($(TARGET_ARCH),x86_64)
+ endif
+
+ CFLAGS += $(CONDITIONAL_CFLAGS)
++# ION U22c diagnostic: retain Linux return-thunk and frame-pointer instrumentation.
++CFLAGS += -mfunction-return=thunk-extern -fno-omit-frame-pointer -fcf-protection=branch
+
+ CC_ONLY_CFLAGS += --std=gnu11
+ CXX_ONLY_CFLAGS += --std=gnu++11
