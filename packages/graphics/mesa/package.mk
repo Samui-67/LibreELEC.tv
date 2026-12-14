@@ -19,6 +19,11 @@ PKG_REUSABLE_URL="https://github.com/LibreELEC/mesa-reusable/releases/download/$
 
 get_graphicdrivers
 
+# ION keeps the Mesa software fallback alongside the hardware backends.
+if [ "${DEVICE}" = "ION-legacy" ] && [ "${MTADDONBUILD}" != "yes" ]; then
+  GALLIUM_DRIVERS+=" llvmpipe"
+fi
+
 if [ "${DEVICE}" = "Dragonboard" ]; then
   PKG_DEPENDS_TARGET+=" libarchive libxml2 lua54"
 fi
@@ -101,7 +106,9 @@ if listcontains "${GRAPHIC_DRIVERS}" "(imagination|iris|panfrost)"; then
   PKG_MESON_OPTS_TARGET+=" -Dmesa-clc=system -Dprecomp-compiler=system"
 fi
 
-if listcontains "${GRAPHIC_DRIVERS}" "(nvidia|nvidia-ng)" ||
+# ION X11 dispatches between Mesa GLVND and the separate NVIDIA 340 GLX stack.
+if [ "${DEVICE}" = "ION-legacy" ] ||
+   listcontains "${GRAPHIC_DRIVERS}" "(nvidia|nvidia-ng)" ||
               [ "${OPENGL_SUPPORT}" = "yes" -a "${DISPLAYSERVER}" != "x11" ]; then
   PKG_DEPENDS_TARGET+=" libglvnd"
   PKG_MESON_OPTS_TARGET+=" -Dglvnd=enabled"

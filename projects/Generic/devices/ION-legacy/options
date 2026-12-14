@@ -39,7 +39,7 @@
 ################################################################################
 
 TARGET_CPU="x86-64"
-GRAPHIC_DRIVERS="nvidia-legacy"
+GRAPHIC_DRIVERS="crocus i915 iris r300 r600 radeonsi nvidia-legacy vmware virtio"
 ADDITIONAL_PACKAGES+=" ion-legacy-diagnostics mesa-demos vdpauinfo bdj-runtime alsa-ucm-conf ion-intel-sof-firmware"
 ADDON_PROJECT="ION-legacy"
 
