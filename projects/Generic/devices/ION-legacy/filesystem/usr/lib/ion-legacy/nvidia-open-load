@@ -1,0 +1,73 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Explicit, exclusive loading of the private NVIDIA 580 stack. No live switching.
+set -eu
+export LC_ALL=C
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
+policy=${0%/*}/nvidia-boot-policy
+fail() { echo "NVIDIA 580: $*" >&2; exit 1; }
+case "${1:-}" in
+  --plan)
+    [ "$#" = 5 ] || exit 2
+    sys=$2; prefix=$3; firmware=$4; release=$5; mode=plan ;;
+  --activate)
+    [ "$#" = 1 ] && [ "$(id -u)" = 0 ] || exit 2
+    sys=/sys; prefix=/usr/lib/ion-nvidia/580.196.11; firmware=/lib/firmware
+    release=$(uname -r); mode=activate
+    mkdir -p /run/libreelec
+    lock=/run/libreelec/ion-nvidia-open-load.lock
+    mkdir "$lock" || fail 'activation lock busy; no parallel loader allowed'
+    trap 'rmdir "$lock"' EXIT
+    trap 'exit 1' HUP INT TERM ;;
+  *) exit 2 ;;
+esac
+[ "$release" = 7.4.0-rc6 ] || fail 'unexpected running kernel release'
+table=$prefix/metadata/pci-family.tsv
+[ "$("$policy" "$sys" "$table")" = open ] || fail 'boot policy does not permit NVIDIA 580'
+mods=$prefix/modules/$release
+[ -r "$mods/SHA256SUMS" ] || fail 'missing module manifest'
+# Require exactly the five expected filenames, no untrusted paths or duplicates.
+awk 'NF!=2 || length($1)!=64 || $1 !~ /^[0-9a-f]+$/ || $2 !~ /^\.\/(nvidia|nvidia-modeset|nvidia-drm|nvidia-uvm|nvidia-peermem)\.ko$/ {bad=1} {seen[$2]++} END {if (NR!=5 || bad) exit 1; for (n in seen) if (seen[n]!=1) exit 1}' "$mods/SHA256SUMS" || fail 'invalid module manifest'
+for m in nvidia nvidia-modeset nvidia-drm nvidia-uvm nvidia-peermem; do
+  [ -f "$mods/$m.ko" ] && [ ! -L "$mods/$m.ko" ] || fail "missing private module $m"
+done
+(cd "$mods" && sha256sum -c SHA256SUMS >/dev/null) || fail 'module integrity mismatch'
+for f in gsp_ga10x.bin gsp_tu10x.bin; do
+  private=$prefix/firmware/nvidia/580.196.11/$f
+  visible=$firmware/nvidia/580.196.11/$f
+  [ -s "$private" ] && [ -s "$visible" ] || fail "missing firmware $f"
+  cmp -s "$private" "$visible" || fail "incorrect firmware $f"
+done
+[ ! -d "$sys/module/nouveau" ] || fail 'Nouveau is present'
+if [ -d "$sys/module/nvidia_drm" ]; then
+  [ -r "$sys/module/nvidia_drm/parameters/modeset" ] && [ "$(cat "$sys/module/nvidia_drm/parameters/modeset")" = Y ] || fail 'existing DRM module without modesetting; reboot required'
+fi
+for m in nvidia nvidia-modeset nvidia-drm nvidia-uvm; do
+  name=$(printf '%s' "$m" | tr '-' '_')
+  if [ -d "$sys/module/$name" ]; then
+    printf 'PRESENT %s\n' "$m"
+    continue
+  fi
+  if [ "$mode" = plan ]; then
+    case "$m" in nvidia-drm) printf 'LOAD %s modeset=1\n' "$m" ;; *) printf 'LOAD %s\n' "$m" ;; esac
+    continue
+  fi
+  # Re-evaluate the entire hardware policy immediately before each insertion.
+  [ "$("$policy" "$sys" "$table")" = open ] || fail 'policy changed; reboot required'
+  case "$m" in
+    nvidia-drm) insmod "$mods/$m.ko" modeset=1 || fail "insertion failed for $m; reboot required" ;;
+    *) insmod "$mods/$m.ko" || fail "insertion failed for $m; reboot required" ;;
+  esac
+  [ -d "$sys/module/$name" ] || fail "module $m not visible after insertion"
+  [ "$(cat "$sys/module/nvidia/version")" = 580.196.11 ] || fail 'unexpected loaded driver version'
+  printf 'LOADED %s\n' "$m"
+done
+if [ "$mode" = activate ]; then
+  [ "$("$policy" "$sys" "$table")" = open ] || fail 'final policy failed'
+  [ "$(cat "$sys/module/nvidia_drm/parameters/modeset")" = Y ] || fail 'DRM modesetting not enabled'
+  echo NVIDIA_OPEN_LOAD=PASS
+else
+  echo NVIDIA_OPEN_PLAN=PASS
+fi
+# nvidia-peermem is deliberately not loaded: no RDMA requirement for media use.

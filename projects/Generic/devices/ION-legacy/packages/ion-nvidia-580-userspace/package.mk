@@ -31,5 +31,19 @@ makeinstall_target() {
   python3 "${ROOT}/tools/ion-nvidia-eligibility.py" \
     "${PKG_BUILD}/supported-gpus/supported-gpus.json" --emit-table \
     "${INSTALL}/usr/lib/ion-nvidia/${PKG_VERSION}/metadata/pci-family.tsv" || return 1
-  chmod 644 "${INSTALL}/usr/lib/ion-nvidia/${PKG_VERSION}/metadata/pci-family.tsv"
+  chmod 644 "${INSTALL}/usr/lib/ion-nvidia/${PKG_VERSION}/metadata/pci-family.tsv" || return 1
+  ion_install_gsp_links || return 1
+}
+
+# Kernel firmware search path is the base overlay; keep one private copy.
+ion_install_gsp_links() {
+  local dest f source
+  dest="${INSTALL}/$(get_full_firmware_dir)/nvidia/${PKG_VERSION}"
+  mkdir -p "$dest" || return 1
+  for f in gsp_ga10x.bin gsp_tu10x.bin; do
+    source="/usr/lib/ion-nvidia/${PKG_VERSION}/firmware/nvidia/${PKG_VERSION}/$f"
+    [ -s "${INSTALL}$source" ] || return 1
+    [ ! -e "$dest/$f" ] && [ ! -L "$dest/$f" ] || return 1
+    ln -s "$source" "$dest/$f" || return 1
+  done
 }
