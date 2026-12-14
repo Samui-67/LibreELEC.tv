@@ -44,6 +44,9 @@ if [ -f "${XORG_CONF_USER}" ]; then
   XORG_ARGS="${XORG_ARGS} -config ${XORG_CONF_USER}"
 elif [ -f "${XORG_CONF_USER_DRV}" ]; then
   XORG_ARGS="${XORG_ARGS} -config ${XORG_CONF_USER_DRV}"
+elif [ "${2:-}" = "/run/libreelec/ion-xorg.conf" ] && [ -s "${2}" ]; then
+  # Only the central ION startup helper supplies this transient file.
+  XORG_ARGS="${XORG_ARGS} -config ${2}"
 elif [ -f "${XORG_CONF_DEFAULT}" ]; then
   XORG_ARGS="${XORG_ARGS} -config ${XORG_CONF_DEFAULT}"
 elif [ -f "$XORG_CONF_DEFAULT_DRV" ]; then

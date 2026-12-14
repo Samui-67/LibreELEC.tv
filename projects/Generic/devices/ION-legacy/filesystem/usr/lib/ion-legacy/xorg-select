@@ -24,16 +24,27 @@ IFS=$(printf '\t') read -r stack bdf profile count <<EOF_SELECTION
 $selection
 EOF_SELECTION
 case "$stack" in nvidia-legacy|i915|amdgpu|radeon|modesetting|vmware) ;; *) exit 1 ;; esac
-# The stack decision is deterministic. A multi-GPU Xorg screen/BusID layout
-# still requires explicit configuration and physical validation.
-if [ "$count" -gt 1 ] && [ ! -s /storage/.config/xorg.conf ] && [ ! -s "/storage/.config/xorg-$stack.conf" ]; then
-    echo "ION: multiple GPUs; selected $stack at $bdf; explicit Xorg configuration required" >&2
-    exit 1
+# Preserve explicit user configuration and the tested single-GPU path.
+# Only generate a config for an unambiguous multi-GPU selection.
+generated=
+if [ "$count" -gt 1 ] && [ ! -f /storage/.config/xorg.conf ] && [ ! -f "/storage/.config/xorg-$stack.conf" ]; then
+    if [ -f /etc/X11/xorg.conf ] || { [ "$stack" != nvidia-legacy ] && [ -f "/etc/X11/xorg-$stack.conf" ]; }; then
+        echo "ION: custom system Xorg configuration requires explicit multi-GPU layout" >&2
+        exit 1
+    fi
+    generated=/run/libreelec/ion-xorg.conf
+    tmp=$(mktemp /run/libreelec/.ion-xorg.XXXXXXXX)
+    if ! /usr/lib/ion-legacy/xorg-busid-config "$stack" "$bdf" /etc/X11/xorg-nvidia-legacy.conf > "$tmp"; then
+        rm -f "$tmp"
+        exit 1
+    fi
+    chmod 644 "$tmp"
+    mv -f "$tmp" "$generated"
 fi
 if [ "$stack" = nvidia-legacy ]; then
     /bin/sh /usr/lib/ion-legacy/release-boot-framebuffer
 fi
-if ! /usr/lib/xorg/xorg-configure "$stack"; then
+if ! /usr/lib/xorg/xorg-configure "$stack" "$generated"; then
     rm -f "$marker" "$args"
     exit 1
 fi

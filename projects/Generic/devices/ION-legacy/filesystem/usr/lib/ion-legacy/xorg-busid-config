@@ -1,0 +1,58 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Generate a transient, single-screen Xorg configuration; never change bindings.
+set -eu
+[ "$#" -eq 3 ] || exit 2
+stack=$1
+bdf=$2
+template=$3
+printf '%s\n' "$bdf" | grep -Eq '^[0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[01][0-9a-fA-F]\.[0-7]$' || exit 2
+domain=${bdf%%:*}; rest=${bdf#*:}; bus=${rest%%:*}; rest=${rest#*:}; dev=${rest%.*}; func=${rest#*.}
+# Xorg PCI:bus@domain:device:function uses decimal, not lspci hex.
+if [ "$((0x$domain))" -eq 0 ]; then
+    busid=$(printf 'PCI:%d:%d:%d' "$((0x$bus))" "$((0x$dev))" "$func")
+else
+    busid=$(printf 'PCI:%d@%d:%d:%d' "$((0x$bus))" "$((0x$domain))" "$((0x$dev))" "$func")
+fi
+case "$stack" in
+    nvidia-legacy)
+        # Preserve every existing ION option. Reject unreviewed template shapes.
+        [ -s "$template" ] || exit 2
+        awk -v busid="$busid" '
+        BEGIN { n=0; screens=0; driver=0; invalid=0; in_device=0 }
+        /^[[:space:]]*Section[[:space:]]+"Device"[[:space:]]*$/ {
+            n++; in_device=1; print; printf "    BusID \"%s\"\n",busid; next
+        }
+        /^[[:space:]]*Section[[:space:]]+"Screen"[[:space:]]*$/ { screens++ }
+        /^[[:space:]]*Section[[:space:]]+"(ServerFlags|ServerLayout)"/ { invalid=1 }
+        /^[[:space:]]*BusID[[:space:]]/ { invalid=1 }
+        in_device && /^[[:space:]]*Driver[[:space:]]+"nvidia"/ { driver++ }
+        /^[[:space:]]*EndSection/ { in_device=0 }
+        { print }
+        END { if(n!=1 || screens!=1 || driver!=1 || invalid) exit 2 }
+        ' "$template" || exit 2
+        ;;
+    i915|radeon|modesetting) driver=modesetting ;;
+    amdgpu) driver=amdgpu ;;
+    vmware) driver=vmware ;;
+    *) exit 2 ;;
+esac
+if [ "$stack" != nvidia-legacy ]; then
+    cat <<EOF_CONFIG
+Section "Device"
+    Identifier "ion-selected-gpu"
+    Driver "$driver"
+    BusID "$busid"
+EndSection
+Section "Screen"
+    Identifier "ion-selected-screen"
+    Device "ion-selected-gpu"
+    DefaultDepth 24
+EndSection
+EOF_CONFIG
+fi
+cat <<'EOF_FLAGS'
+Section "ServerFlags"
+    Option "AutoAddGPU" "false"
+EndSection
+EOF_FLAGS
