@@ -21,3 +21,32 @@ Record baseline and candidate using the same machine, media, display mode and se
 ### UH-001 follow-up — FIREBAT host inventory, 2026-12-14
 
 The first twelve fixture scenarios passed locally on the development host. The Debian host inventory reports AMD 1002:1900 (amdgpu), two HDA controllers, AMD 1022:15e2 (snd_pci_ps), SMBus, Intel igc Ethernet, Realtek rtw89_8852be, NVMe, xHCI and USB4 controllers. These are host observations, not LibreELEC target validation. PCI class 0480 was initially classified as other despite the AMD audio binding; class 0c0340 was not distinguished from ordinary USB controllers. Recognize the AMD ACP ID and sound drivers for class 0480, without treating all multimedia-other devices as audio. Report USB4 separately. The additional fixture and live-host assertions passed before this commit. No driver loading or boot integration was changed.
+
+## UH-002 — Initial modular audio and chipset coverage
+
+The FIREBAT Debian host reports an AMD ACP device (1022:15e2, snd_pci_ps) and USB4 controllers. Source configuration lacked SND_SOC_AMD_PS and USB4. Enable those options as modules, alongside three disabled legacy SiS SMBus controller drivers (I2C_SIS5595, I2C_SIS630, I2C_SIS96X). Keep existing built-in storage and chipset drivers, audio codecs and NVIDIA MCP support unchanged. The SiS modules are compatibility candidates, not detected FIREBAT devices.
+
+Validation: both baseline and candidate were normalized using the pinned Linux 7.4-rc6 source and target compiler in separate temporary Kconfig output directories. All five requested options remained modular; no previously enabled normalized symbol was disabled or downgraded. Source config records the five requested options; dependency resolution is performed by Kconfig during the real build. Normalized delta:
+
+```text
+ I2C_SIS5595 n -> m
+ I2C_SIS630 n -> m
+ I2C_SIS96X n -> m
+ SND_SOC_AMD_PS n -> m
+ USB4 n -> m
++DRM_DISPLAY_DP_TUNNEL y
++DRM_I915_DP_TUNNEL y
++DRM_XE_DP_TUNNEL y
++SND_AMD_SOUNDWIRE_ACPI m
++SND_SOC_ACPI_AMD_MATCH m
++SND_SOC_ACPI_AMD_SDCA_QUIRKS y
++SND_SOC_AMD_PS_MACH n
++SND_SOC_AMD_SOUNDWIRE_LINK_BASELINE m
++USB4_CONFIGFS m
++USB4_DEBUGFS_WRITE n
++USB4_DMA_TEST n
++USB4_NET n
++USB4_STREAM n
+```
+
+Open: compile and inspect installed modules and aliases, confirm firmware/topology (including AMD ACP and Intel SOF), expand additional audio machine/codec and chipset drivers, and test actual output and USB4 on target hardware. GPU firmware must be available when built-in DRM probes; broad firmware is not enabled blindly here. No image build, Mesa change, active GPU selection, Bluetooth audio or runtime proof is claimed. The existing private image is not rebuilt or replaced.
