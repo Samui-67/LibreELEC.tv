@@ -4,8 +4,46 @@
 
 ![ION Legacy and Beyond](docs/ion-legacy/ION-Legacy.png)
 
-An independent development branch restoring support for legacy
-NVIDIA ION hardware within the current LibreELEC build system.
+An independent, unofficial development branch extending the useful life of
+existing x86-64 hardware within the current LibreELEC build system.
+Starting with NVIDIA ION, the experimental Linux 7.4 branch now extends
+its scope to other Intel, AMD and NVIDIA platforms while preserving the
+established Linux 6.6 ION reference.
+
+## Current milestone — 15 December 2026
+
+**The first universal x86-64 incremental image has been built and its
+basic artifact checks have passed. Private hardware testing is next.**
+
+- LibreELEC 13, Kodi 22 Piers, FFmpeg 9 and experimental Linux 7.4-rc6.
+- Native X11/OpenGL with both GLX and EGL enabled; VDPAU and VAAPI retained.
+- Separate NVIDIA 340.108 legacy and NVIDIA 580.196.11 open-kernel-module
+  stacks, plus Mesa-based Intel, AMD and Nouveau graphics paths.
+- Hardware-scoped GPU selection, independent audio/chipset inventory,
+  selected firmware and modular platform support.
+- Seven integrated external-application starter/helper packages and the
+  official online add-on repository strategy retained.
+- Existing early boot and Kodi splash artwork retained in the image;
+  the new banner above is documentation artwork only.
+
+The image was built from source commit
+[`bd1ea489f9294178c136bf727ebca15bf1c15985`](https://github.com/Samui-67/LibreELEC.tv/commit/bd1ea489f9294178c136bf727ebca15bf1c15985).
+U48b completed the incremental image build; U49 verified the artifacts
+and established that the final source-tree guard failure was attributable
+to the README-only PNG change. The subsequent commits are documentation only.
+
+| Artifact | Size (bytes) |
+| --- | ---: |
+| Compressed disk image | 732,890,267 |
+| SYSTEM | 703,344,640 |
+| KERNEL | 29,881,856 |
+
+SHA-256 manifests, gzip integrity, the SYSTEM Kodi binary and Kodi splash,
+and both source boot artwork hashes were checked successfully.
+The disk-image partition-content audit, fresh full-build reproducibility
+and physical hardware validation remain open. No public binary release
+is being offered. See [the implementation log](docs/ion-legacy/UNIVERSAL-HARDWARE-IMPLEMENTATION.md)
+for exact provenance, hashes, fixes and limitations.
 
 ## Project goals
 
@@ -22,7 +60,30 @@ NVIDIA ION hardware within the current LibreELEC build system.
 - Flatpak applications and RetroArch
 - Access to the original Kodi and LibreELEC add-on repositories
 
-## Beyond ION: preserving legacy NVIDIA hardware
+## Beyond ION: universal x86-64 hardware development
+
+The goal is a single portable x86-64 USB installation with hardware-specific
+boot, graphics, audio and application profiles rather than separate builds
+for every PC. This is a development goal, not a universal compatibility guarantee.
+
+| Graphics path | Intended coverage | Universal candidate status |
+| --- | --- | --- |
+| NVIDIA 340.108 / GLX / VDPAU | Original ION and eligible legacy NVIDIA | Built; original ION regression test pending |
+| NVIDIA 580.196.11 / open kernel modules | Eligible newer NVIDIA GPUs | Integrated; target hardware test pending |
+| Mesa / Intel i915 and Xe | Supported Intel graphics | Integrated; target hardware test pending |
+| Mesa / AMDGPU and Radeon | Supported AMD graphics | Integrated; target hardware test pending |
+| Mesa / Nouveau and virtual graphics | Supported alternative and virtual GPU paths | Integrated; target hardware test pending |
+
+The boot policy isolates NVIDIA driver families and blocks ambiguous or
+unsupported NVIDIA configurations rather than mixing incompatible stacks.
+The 340 automatic path is currently restricted to the protected ION PCI IDs;
+broader legacy NVIDIA eligibility is not yet a runtime support claim.
+Kodi uses a forced GLX context only for the NVIDIA 340 profile; other
+profiles retain EGL/GLX selection. GPU, audio and chipset detection are
+independent. Actual rendering, decoding, firmware, display selection and
+session recovery require verification on each hardware class.
+
+### Preserving legacy NVIDIA hardware
 
 ION is the starting point, not necessarily the limit of this project.
 The NVIDIA 340.108 driver supports a much wider range of GPUs,
@@ -33,9 +94,9 @@ See NVIDIA's [original supported GPU list](https://download.nvidia.com/XFree86/L
 for exact GPU and PCI device IDs.
 
 The x86-64 build is not inherently restricted to Intel Atom processors.
-Owners of other Intel or AMD x86-64 systems with GPUs supported by
-NVIDIA 340.108 are welcome to build and test ION Legacy and report their
-results. Please include the CPU, GPU model and PCI device ID, tested
+Owners of other Intel or AMD x86-64 systems, including systems with
+integrated graphics or supported discrete GPUs, are welcome to build and
+privately test ION Legacy and Beyond and report their results. Please include the CPU, GPU model and PCI device ID, tested
 branch and source commit, and any relevant boot, display, video or audio
 observations. The supported GPU list is a starting point for testing,
 not a guarantee that every listed system will work.
@@ -120,9 +181,14 @@ and RetroArch. The Linux 7.4 candidate has passed its first private image
 build and initial hardware checks. All four Flatpak applications have
 been installed and reported working; detailed regression tests remain open.
 
-The current focus is complete add-on compatibility,
-repository integration, regression testing and
-redistribution compliance.
+The earlier ION-only Linux 7.4 results do not establish the operation of
+the new universal image. The universal incremental build and basic artifact
+verification are complete; the planned first tests are an HP EliteDesk 705
+with Ryzen 5 2400G, then the ASRock ION 330 using the same USB installation.
+Additional Intel, AMD and NVIDIA systems require individual validation.
+
+The current focus is disk-image inspection, GPU and audio regression testing,
+add-on compatibility, clean-build reproducibility and redistribution compliance.
 
 Compatible upstream packages are preferred. Custom packages
 are introduced only where technically necessary.
@@ -163,7 +229,7 @@ Based directly on the upstream LibreELEC source tree,
 with individual, traceable commits and device-specific
 changes wherever possible.
 
-## Building ION Legacy
+## Building ION Legacy and Beyond
 
 ION Legacy is integrated into the standard LibreELEC build
 system as a dedicated Generic device.
@@ -178,7 +244,7 @@ cd LibreELEC.tv
 PROJECT=Generic DEVICE=ION-legacy ARCH=x86_64 make image
 ```
 
-### Linux 7.4-rc6 — experimental build
+### Linux 7.4-rc6 — experimental universal build
 
 ```bash
 git clone -b ion-legacy-kernel7 https://github.com/Samui-67/LibreELEC.tv.git
@@ -191,7 +257,10 @@ Use a separate clean checkout for each branch. The explicit
 experimental NVIDIA 340.108 build. It excludes only the linked NVIDIA
 object from objtool validation; the strict default remains unchanged.
 This is for private experimental testing, not a production-ready build.
-Independent clean-checkout reproduction of the command remains pending.
+The universal image was successfully produced by an incremental continuation
+of a fresh-checkout build after the documented Intel and Kodi corrections.
+Independent full clean-checkout reproduction of the final source commit
+remains pending.
 
 The goal is to build from the published source tree without
 private build environments or privately prepared binary
@@ -205,14 +274,16 @@ https://wiki.libreelec.tv/development/build-basics
 
 ## Linux kernel strategy
 
-ION Legacy maintains two independent development branches:
+ION Legacy and Beyond maintains separate kernel and graphics development branches:
 
 | Branch | Kernel | Status |
 | --- | --- | --- |
 | [ion-legacy](https://github.com/Samui-67/LibreELEC.tv/tree/ion-legacy) | Linux 6.6.71 | Established hardware reference |
-| [ion-legacy-kernel7](https://github.com/Samui-67/LibreELEC.tv/tree/ion-legacy-kernel7) | Linux 7.4-rc6 | Experimental; first private image and initial hardware tests successful |
+| [ion-legacy-kernel7](https://github.com/Samui-67/LibreELEC.tv/tree/ion-legacy-kernel7) | Linux 7.4-rc6 | Experimental universal image built; basic artifact checks passed; new hardware tests pending |
+| [ion-legacy-nouveau](https://github.com/Samui-67/LibreELEC.tv/tree/ion-legacy-nouveau) | Linux 6.6 series | Separate Nouveau development branch |
+| [ion-legacy-kernel7-nouveau](https://github.com/Samui-67/LibreELEC.tv/tree/ion-legacy-kernel7-nouveau) | Linux 7.4 series | Separate experimental Nouveau development branch |
 
-### Experimental Linux 7.4 build — 13 December 2026
+### Historical ION-only Linux 7.4 build — 13 December 2026
 
 The experimental branch integrates NVIDIA 340.108 with Linux 7.4-rc6,
 LibreELEC 13 and Kodi 22 using the existing LibreELEC build system.
@@ -234,15 +305,15 @@ Hardware video decoding in the Flatpak applications remains to be verified.
 The Linux 6.6 configuration remains the reference. The experimental
 branch is available as source code, not as a public binary release.
 
-The current candidate uses an explicitly enabled, module-specific
+The NVIDIA 340.108 path still uses an explicitly enabled, module-specific
 experimental exception: the linked NVIDIA object has not passed objtool
-validation. Successful compilation and initial hardware operation do not
+validation. This exception is not applied to the NVIDIA 580 open modules. Successful compilation and initial hardware operation do not
 establish full driver correctness or production readiness.
 
 ### Build and validation status
 
 Use the experimental Linux 7.4-rc6 build command in the Building ION
-Legacy section above. Selecting the branch alone is not sufficient:
+Legacy and Beyond section above. Selecting the branch alone is not sufficient:
 the explicit objtool opt-in is still required. The standard LibreELEC
 build command without the additional option remains the target and
 is **not yet validated for Linux 7.4**. See the technical documentation
@@ -255,7 +326,16 @@ X11/OpenGL, Flatpak application acceleration, sustained RetroArch tests,
 repeated audio handover cycles, ACPI/power management, ZRAM under load,
 SATA/USB, add-on availability and performance against the Linux 6.6 reference.
 Independent standard-build reproducibility is a mandatory acceptance
-criterion. Other GPU models remain untested.
+criterion. Other GPU models remain untested on the universal candidate.
+Also verify actual GPU binding and GL renderer, VAAPI on supported Intel/AMD
+hardware, correct NVIDIA module-family selection, firmware availability,
+HDMI/DP/analog/USB audio independently of GPU selection, storage and network,
+all seven starter packages, official add-on access, and portability of the
+same USB installation between machines.
+
+- [Universal hardware requirements](docs/ion-legacy/UNIVERSAL-HARDWARE-REQUIREMENTS.md)
+- [Universal hardware checkpoint](docs/ion-legacy/UNIVERSAL-HARDWARE-CHECKPOINT.md)
+- [Universal implementation, incident fixes and image verification](docs/ion-legacy/UNIVERSAL-HARDWARE-IMPLEMENTATION.md)
 
 - [Kernel 7 porting notes](docs/ion-legacy/KERNEL7-PORTING.md)
 - [Kernel 7 build and incident log](docs/ion-legacy/KERNEL7-BUILD-LOG.md)
@@ -291,8 +371,9 @@ who make this project possible.
 
 ## Source and development history
 
-- [Development commits](https://github.com/Samui-67/LibreELEC.tv/commits/ion-legacy/)
-- [Changes against upstream baseline](https://github.com/Samui-67/LibreELEC.tv/compare/e5bcf0982d66f82e8ce08b1626993810268c8a57...ion-legacy)
+- [Kernel 7 universal development commits](https://github.com/Samui-67/LibreELEC.tv/commits/ion-legacy-kernel7/)
+- [Kernel 6.6 reference commits](https://github.com/Samui-67/LibreELEC.tv/commits/ion-legacy/)
+- [Kernel 7 changes against the fork baseline](https://github.com/Samui-67/LibreELEC.tv/compare/e5bcf0982d66f82e8ce08b1626993810268c8a57...ion-legacy-kernel7)
 
 This is an unofficial development project and is not
 an official LibreELEC release.
