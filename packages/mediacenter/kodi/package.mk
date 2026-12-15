@@ -359,7 +359,7 @@ pre_configure_target() {
       dvd_archive="${SOURCES}/${dvd_pkg}/${dvd_pkg}-$(get_pkg_version "${dvd_pkg}").tar.xz"
 
       if [ ! -s "${dvd_archive}" ]; then
-        "${SCRIPTS}/get" "${dvd_pkg}" || die "Unable to restore ${dvd_pkg} source archive"
+        (cd "${ROOT}" && ./scripts/get "${dvd_pkg}") || die "Unable to restore ${dvd_pkg} source archive"
       fi
 
       test -s "${dvd_archive}" || die "Missing ${dvd_pkg} source archive"

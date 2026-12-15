@@ -1154,3 +1154,12 @@ Replace only the second (Kodi) boot splash in the Kernel 7 universal device with
 - U54: Source fix prepared for GitHub synchronization.
 - Automatic recovery runtime test and final image verification pending.
 - Published README build command remains unchanged.
+
+### U55-U56: Source recovery working-directory correction
+
+- U55 confirmed execution of the new recovery hook.
+- Recovery failed because scripts/get was resolved relative to the Kodi build directory.
+- U56 executes the standard downloader from ROOT in a subshell.
+- Published README build command remains unchanged.
+- Syntax and diff checks performed.
+- Full functional validation remains pending.
