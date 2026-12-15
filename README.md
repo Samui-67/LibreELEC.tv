@@ -1,8 +1,8 @@
-# LibreELEC 13 – ION Legacy
+# LibreELEC 13 – ION Legacy and Beyond
 
 **Preserve. Repair. Improve. Reuse.**
 
-![ION Legacy](docs/ion-legacy/ION-Legacy.png)
+![ION Legacy and Beyond](docs/ion-legacy/ION-Legacy.png)
 
 An independent development branch restoring support for legacy
 NVIDIA ION hardware within the current LibreELEC build system.
