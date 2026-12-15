@@ -40,6 +40,30 @@ else
   PKG_CONFIGURE_OPTS_TARGET+=" --with-default-dri=2"
 fi
 
+pre_configure_target() {
+  if [ "${DEVICE}" = "ION-legacy" ]; then
+    python3 - "${PKG_CONFIGURE_SCRIPT}" <<'ION_DRI3_PY'
+from pathlib import Path
+import sys
+
+p = Path(sys.argv[1])
+s = p.read_text()
+
+old = 'CFLAGS="$CFLAGS -I`$PKG_CONFIG --variable=sdkdir xorg-server`"'
+new = 'CFLAGS="$CFLAGS `$PKG_CONFIG --cflags xorg-server`"'
+
+n = s.count(old)
+
+if n:
+    p.write_text(s.replace(old, new))
+elif new not in s:
+    raise SystemExit("Unexpected Xorg SDK macro")
+
+print("ION Xorg SDK macro replacements:", n)
+ION_DRI3_PY
+  fi
+}
+
 post_configure_target() {
   libtool_remove_rpath libtool
 }
