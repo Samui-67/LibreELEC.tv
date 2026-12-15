@@ -23,14 +23,18 @@ basic artifact checks have passed. Private hardware testing is next.**
   selected firmware and modular platform support.
 - Seven integrated external-application starter/helper packages and the
   official online add-on repository strategy retained.
-- Existing early boot and Kodi splash artwork retained in the image;
-  the new banner above is documentation artwork only.
+- The U48b image retains the original early boot and Kodi splash artwork.
+  The branch now also uses the new Magenta-Cyan ION Legacy and Beyond
+  banner as its second (Kodi) splash for subsequent image builds.
+  The early boot splash remains unchanged.
 
 The image was built from source commit
 [`bd1ea489f9294178c136bf727ebca15bf1c15985`](https://github.com/Samui-67/LibreELEC.tv/commit/bd1ea489f9294178c136bf727ebca15bf1c15985).
 U48b completed the incremental image build; U49 verified the artifacts
 and established that the final source-tree guard failure was attributable
-to the README-only PNG change. The subsequent commits are documentation only.
+to the README-only PNG change. U49 and the milestone README update were
+documentation-only changes. The later Kodi splash replacement changes
+the next image's artwork, not the existing verified U48b artifacts.
 
 | Artifact | Size (bytes) |
 | --- | ---: |
