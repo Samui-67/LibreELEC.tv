@@ -14,7 +14,12 @@ case "$profile" in
     set -a
     eval "$envtext"
     set +a ;;
- mesa|nvidia-340) ;;
+ nvidia-340)
+    # The original ION must not attempt EGL initialization in Kodi.
+    if [ "$1" = /usr/lib/kodi/kodi.bin ]; then
+      set -- "$@" --gl-interface=glx
+    fi ;;
+ mesa) ;;
  *) exit 1 ;;
 esac
 exec "$@"

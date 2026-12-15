@@ -4,8 +4,8 @@ Origin: https://github.com/Samui-67/LibreELEC.tv/commit/a04013a90898261036182064
 
 Legacy NVIDIA ION uses native GLX for desktop OpenGL rendering. The
 X11 build currently requires EGL even for this configuration. Require
-GLX for desktop GL, compile EGL sources and methods only when EGL is
-available, and retain the GLX context and video-sync fallback.
+GLX and EGL for desktop GL on the universal branch, compile EGL sources
+and methods when EGL is available, and retain the GLX context and video-sync fallback.
 
 Attribution refers to the recorded integration commit; existing upstream
 code authorship is unchanged.
@@ -21,7 +21,7 @@ diff --git a/cmake/platform/linux/x11.cmake b/cmake/platform/linux/x11.cmake
  if(APP_RENDER_SYSTEM STREQUAL "gl")
 -  list(APPEND PLATFORM_REQUIRED_DEPS OpenGl)
 -  list(APPEND PLATFORM_OPTIONAL_DEPS GLX VDPAU)
-+  list(APPEND PLATFORM_REQUIRED_DEPS OpenGl GLX)
++  list(APPEND PLATFORM_REQUIRED_DEPS OpenGl GLX EGL)
 +  list(APPEND PLATFORM_OPTIONAL_DEPS VDPAU)
  elseif(APP_RENDER_SYSTEM STREQUAL "gles")
    list(APPEND PLATFORM_REQUIRED_DEPS OpenGLES)
