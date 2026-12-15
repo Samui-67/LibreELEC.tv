@@ -1120,3 +1120,19 @@ U46 failed while linking `kodi.bin` (step 1851/1851) with unresolved `eglGetProc
 U47 adds `libglvnd` as an explicit ION-device Kodi dependency, removes the global `ENABLE_EGL=OFF` override, requires EGL alongside OpenGL and GLX in the device CMake patch, and moves the forced GLX runtime argument to the `nvidia-340` profile only. VDPAU and VAAPI remain enabled. The original boot artwork is unchanged.
 
 Evidence: `Universal-47.log` records a successful targeted Kodi build and final link (1864/1864), installed binary SHA256 `cc291c7d6e065e31b31674fd9e89b0b5a0ae807b9211e7441967e9043f158b2b`, EGL and VAAPI ELF dependencies, and matching pinned Kodi splash SHA256 `3db5d4d9927be849ffa71d0fda22586e47dbe34ce05662086f0891a69d18b37d`. U47 exit 0. No image, clean universal build, GitHub synchronization or hardware validation was completed by U47. Runtime dependency resolution and GPU-specific decoding remain to be tested on hardware. U48 attempts the normal incremental image build using this source commit; results will be recorded separately.
+
+### UH-038 incremental image verification (U48b/U49)
+
+Image source commit: `bd1ea489f9294178c136bf727ebca15bf1c15985`.
+
+The normal incremental image build succeeded in U48b. Artifact sizes: compressed disk image 732890267 bytes, SYSTEM 703344640 bytes, KERNEL 29881856 bytes. The final clean-tree guard stopped because the README-only PNG was changed during the operation. U49 rechecked the original artifact manifest, gzip integrity, SYSTEM Kodi binary and second splash hashes, both source boot artwork hashes, and the sole tracked README PNG delta.
+
+Artifact SHA256 values:
+
+```text
+9a6149effed8b73604815b7c278a8e30ce99e0bfaddc8b067b0b482797c8bf7a  LibreELEC-ION-legacy.x86_64-13.0-devel-20261215185006-bd1ea48.img.gz
+5ac6c5a3ccd2e8d8539d626f749e8c3903e195a17b522a128e488dc6c636d8be  LibreELEC-ION-legacy.x86_64-13.0-devel-20261215185006-bd1ea48.kernel
+1b1ebb3d0eb0681171955ed6aee203aa26e257b111bda7de0832cd485492bad3  LibreELEC-ION-legacy.x86_64-13.0-devel-20261215185006-bd1ea48.system
+```
+
+README artwork is isolated in documentation commit `771cf7bd59bfe2278f162cc2de985b6254f38c62`; neither source boot image was modified. No fresh full build, disk-partition content audit, or hardware/runtime verification is claimed. Private USB testing remains required.
