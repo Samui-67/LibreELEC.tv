@@ -346,6 +346,26 @@ makeinstall_host() {
 }
 
 pre_configure_target() {
+  # Kodi consumes the DVD source archives directly through CMake.
+  # Restore missing archives even when dependencies are already built.
+  if [ "${DEVICE}" = "ION-legacy" ]; then
+    local dvd_pkg dvd_archive
+
+    for dvd_pkg in libdvdread libdvdnav libdvdcss; do
+      if [ "${dvd_pkg}" = "libdvdcss" ] && [ "${KODI_DVDCSS_SUPPORT}" != "yes" ]; then
+        continue
+      fi
+
+      dvd_archive="${SOURCES}/${dvd_pkg}/${dvd_pkg}-$(get_pkg_version "${dvd_pkg}").tar.xz"
+
+      if [ ! -s "${dvd_archive}" ]; then
+        "${SCRIPTS}/get" "${dvd_pkg}" || die "Unable to restore ${dvd_pkg} source archive"
+      fi
+
+      test -s "${dvd_archive}" || die "Missing ${dvd_pkg} source archive"
+    done
+  fi
+
   if [ "${DEVICE}" = "ION-legacy" ] && [ "${KODI_BLURAY_SUPPORT}" = "yes" ]; then
     local bluray_version="$(get_pkg_version libbluray)"
     local bdj_dir="$(get_install_dir libbluray)/usr/share/java"

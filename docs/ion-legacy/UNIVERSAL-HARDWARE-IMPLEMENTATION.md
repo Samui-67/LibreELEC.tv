@@ -1140,3 +1140,17 @@ README artwork is isolated in documentation commit `771cf7bd59bfe2278f162cc2de98
 ### Kernel 7 branding follow-up — 2026-12-15
 
 Replace only the second (Kodi) boot splash in the Kernel 7 universal device with the existing Magenta-Cyan ION Legacy and Beyond README PNG, byte-for-byte (1672 x 941, 8-bit RGB). The source is documentation blob `fcbbe722fddc9db32d1d0a51064aea7252ec808c`. Update the corresponding SHA-256 entry from `3db5d4d9927be849ffa71d0fda22586e47dbe34ce05662086f0891a69d18b37d` to `477217cdd70c7a0d785c9186285285a9d2488e2e854a4288d18f2da15feac252`; retain the first Syslinux boot splash and its checksum unchanged. The Kodi package already installs the branding PNG as `/usr/share/kodi/media/splash.png`, and the image recipe checks both source artwork hashes and the staged Kodi splash. No change to either recipe or to the driver stack is necessary. PNG headers and the old/new SHA-256 values were checked against repository bytes. The existing U48b artifact retains its original splash and historical checksums. A subsequent image build, final image-content check and actual display test of the new splash remain pending. Kernel 6.6 and the separate Nouveau branches are not changed.
+
+### U50-U54: Incremental Kodi source archive recovery
+
+- U50: Published README build command executed at 224272cfab.
+- All seven starter packages passed.
+- Kodi build failed because required DVD source archives were missing.
+- U51: Restored libdvdcss, libdvdread and libdvdnav using scripts/get.
+- All three SHA-256 checks passed.
+- U52: Identified direct CMake references to local DVD source archives.
+- U53: Added device-scoped automatic recovery before Kodi configuration.
+- Shell syntax and git diff checks passed.
+- U54: Source fix prepared for GitHub synchronization.
+- Automatic recovery runtime test and final image verification pending.
+- Published README build command remains unchanged.
