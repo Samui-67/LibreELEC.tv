@@ -380,6 +380,12 @@ if [ "${DEVICE}" = "ION-legacy" ]; then
   unset ion_public_dir ion_public_file ion_mode
 fi
 
+# Audit public SYSTEM directories before SquashFS packaging.
+if [ "${DEVICE}" = "ION-legacy" ]; then
+  bash "${ROOT}/tools/ion-legacy-permission-audit.sh" "${INSTALL}" ||
+    die "ION SYSTEM permission audit failed"
+fi
+
 # Set mksquashfs options for each compression method
 if [ -z "${SQUASHFS_COMPRESSION_OPTION}" ]; then
   if [ "${SQUASHFS_COMPRESSION:-gzip}" = "gzip" ]; then
