@@ -359,7 +359,7 @@ fi
 # Reject the U67/U68 permission regression before packaging SYSTEM.
 # Existing package caches can retain bad modes even after fixing the umask.
 if [ "${DEVICE}" = "ION-legacy" ]; then
-  for ion_public_dir in etc etc/dbus-1 usr/share/dbus-1 usr/share/dbus-1/system-services usr/lib/gconv; do
+  for ion_public_dir in . etc etc/dbus-1 usr usr/lib usr/share usr/share/dbus-1 usr/share/dbus-1/interfaces usr/share/dbus-1/services usr/share/dbus-1/system-services usr/lib/gconv usr/lib/gconv/gconv-modules.d; do
     [ -d "${INSTALL}/${ion_public_dir}" ] || die "Missing public SYSTEM directory: ${ion_public_dir}"
     ion_mode=$(stat -c '%a' "${INSTALL}/${ion_public_dir}") || die "Cannot stat ${ion_public_dir}"
     (( (8#${ion_mode} & 0005) == 0005 )) ||
