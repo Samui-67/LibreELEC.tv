@@ -72,6 +72,12 @@ if [ "${PROJECT:-}" = "Generic" ] &&
 fi
 
 . config/options ""
+
+# Apply normal permissions after project/device configuration.
+if [ "${PROJECT:-}" = "Generic" ] && [ "${DEVICE:-}" = "ION-legacy" ]; then
+  umask 022
+fi
+
 . config/multithread
 . config/show_config
 
