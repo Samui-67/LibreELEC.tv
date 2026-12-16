@@ -59,8 +59,11 @@ configure_package() {
     KODI_PLATFORM="-DCORE_PLATFORM_NAME=x11 \
                    -DAPP_RENDER_SYSTEM=gl"
     if [ "${DEVICE}" = "ION-legacy" ]; then
-      PKG_DEPENDS_TARGET+=" libglvnd"
-      KODI_PLATFORM+=" -DENABLE_GLX=ON -DENABLE_OPENGL=ON"
+      # Kodi's upstream Platform.cmake accepts a semicolon-separated list.
+      # Keep the X11/VDPAU path and compile the GBM/KMS OpenGL backend too.
+      # Runtime selection and HDR still require separate hardware validation.
+      PKG_DEPENDS_TARGET+=" libglvnd libinput libdisplay-info"
+      KODI_PLATFORM="-DCORE_PLATFORM_NAME=x11;gbm -DAPP_RENDER_SYSTEM=gl -DENABLE_GLX=ON -DENABLE_OPENGL=ON"
     fi
   elif [ "${DISPLAYSERVER}" = "wl" ]; then
     PKG_DEPENDS_TARGET+=" wayland waylandpp"
