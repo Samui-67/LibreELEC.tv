@@ -1,0 +1,13 @@
+[Unit]
+Description=Prepare selected ION universal graphics stack
+After=multi-user.target
+Before=xorg.service kodi.service graphical.target
+ConditionKernelCommandLine=!installer
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/ion-legacy/xorg-select
+RemainAfterExit=yes
+
+[Install]
+WantedBy=graphical.target
