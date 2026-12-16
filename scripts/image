@@ -6,6 +6,12 @@
 
 unset _CACHE_PACKAGE_LOCAL _CACHE_PACKAGE_GLOBAL _DEBUG_DEPENDS_LIST _DEBUG_PACKAGE_LIST
 
+# ION universal images contain files traversed by unprivileged services.
+# Do not inherit a private log/archive umask into package or image staging.
+if [ "${PROJECT:-}" = "Generic" ] && [ "${DEVICE:-}" = "ION-legacy" ]; then
+  umask 022
+fi
+
 # Bound the default package/compiler fan-out for ION image builds.
 # Respect explicit tuning; do not change defaults for other devices.
 if [ "${PROJECT:-}" = "Generic" ] &&
@@ -348,6 +354,24 @@ if [ "${DEVICE}" = "ION-legacy" ]; then
   cmp -s "${PROJECT_DIR}/${PROJECT}/devices/${DEVICE}/branding/ION-Legacy.png" \
     "${INSTALL}/usr/share/kodi/media/splash.png" ||
     die "ION SYSTEM Kodi splash mismatch"
+fi
+
+# Reject the U67/U68 permission regression before packaging SYSTEM.
+# Existing package caches can retain bad modes even after fixing the umask.
+if [ "${DEVICE}" = "ION-legacy" ]; then
+  for ion_public_dir in etc etc/dbus-1 usr/share/dbus-1 usr/share/dbus-1/system-services usr/lib/gconv; do
+    [ -d "${INSTALL}/${ion_public_dir}" ] || die "Missing public SYSTEM directory: ${ion_public_dir}"
+    ion_mode=$(stat -c '%a' "${INSTALL}/${ion_public_dir}") || die "Cannot stat ${ion_public_dir}"
+    (( (8#${ion_mode} & 0005) == 0005 )) ||
+      die "SYSTEM directory inaccessible to unprivileged services: ${ion_public_dir} (mode ${ion_mode}); rebuild affected package staging with umask 022"
+  done
+  for ion_public_file in etc/passwd etc/group etc/dbus-1/system.conf; do
+    [ -f "${INSTALL}/${ion_public_file}" ] || die "Missing public SYSTEM file: ${ion_public_file}"
+    ion_mode=$(stat -Lc '%a' "${INSTALL}/${ion_public_file}") || die "Cannot stat ${ion_public_file}"
+    (( (8#${ion_mode} & 0004) == 0004 )) ||
+      die "SYSTEM file unreadable by unprivileged services: ${ion_public_file} (mode ${ion_mode})"
+  done
+  unset ion_public_dir ion_public_file ion_mode
 fi
 
 # Set mksquashfs options for each compression method
