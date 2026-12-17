@@ -17,13 +17,12 @@ PKG_CONFIGURE_OPTS_TARGET="--disable-systemd \
                            --with-losetup-prog=/usr/sbin/losetup \
                            --with-setfacl-prog=/usr/bin/setfacl"
 
-# The gold linker fails to resolve glibc linker-script paths in this cross sysroot.
-# Autoconf accepts LDFLAGS as a configure variable; PKG_LDFLAGS_TARGET is not
-# consumed by this package. Use the current LibreELEC sysroot and bfd only for ION udevil.
-if [ "${DEVICE}" = "ION-legacy" ]; then
-  PKG_CONFIGURE_OPTS_TARGET="${PKG_CONFIGURE_OPTS_TARGET} LDFLAGS=\"--sysroot=${SYSROOT_PREFIX} -fuse-ld=bfd\""
-fi
-
+# This relocated build tree has a GCC default sysroot from its former path.
+# Override only udevil's configure environment, using LibreELEC's current
+# sysroot and the bfd linker verified by the standalone U97 link test.
+pre_configure_target() {
+  export LDFLAGS="--sysroot=${SYSROOT_PREFIX} -fuse-ld=bfd -Wl,--as-needed"
+}
 
 makeinstall_target() {
   : # nothing to install
