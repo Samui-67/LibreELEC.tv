@@ -157,9 +157,9 @@ fi
 
 if [ -n "${PKG_INSTALL}" -a -d "${PKG_INSTALL}" ]; then
   tar_extract_permissions=()
-  if [ "${DEVICE}" = "ION-legacy" ]; then
-    # GNU tar otherwise applies the caller's umask on non-root extraction.
-    # Preserve package-declared modes, including intentionally private paths.
+  # Limit mode preservation to SYSTEM. The initramfs is packed outside
+  # fakeroot and must not inherit setuid bits with the builder's UID.
+  if [ "${DEVICE}" = "ION-legacy" ] && [ "${TARGET}" = "target" ]; then
     tar_extract_permissions+=(--same-permissions)
   fi
   tar \
