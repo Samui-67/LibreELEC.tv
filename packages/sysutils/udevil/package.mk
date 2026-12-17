@@ -12,9 +12,10 @@ PKG_DEPENDS_TARGET="toolchain systemd glib"
 PKG_LONGDESC="Mounts and unmounts removable devices and networks without a password."
 
 # The gold linker fails to resolve glibc linker-script paths in this cross sysroot.
-# Limit the proven bfd workaround to udevil; leave the global linker unchanged.
+# Autoconf accepts LDFLAGS as a configure variable; PKG_LDFLAGS_TARGET is not
+# consumed by this package. Override the linker only for ION udevil.
 if [ "${DEVICE}" = "ION-legacy" ]; then
-  PKG_LDFLAGS_TARGET="${PKG_LDFLAGS_TARGET:-} -fuse-ld=bfd"
+  PKG_CONFIGURE_OPTS_TARGET="${PKG_CONFIGURE_OPTS_TARGET} LDFLAGS=-fuse-ld=bfd"
 fi
 
 PKG_CONFIGURE_OPTS_TARGET="--disable-systemd \
