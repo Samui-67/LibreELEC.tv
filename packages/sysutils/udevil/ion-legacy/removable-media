@@ -34,7 +34,6 @@ while [ -n "$disk" ]; do
     break
   fi
   if [ -L "$disk/subsystem" ] && [ "$(readlink -f "$disk/subsystem")" = /sys/bus/pci ] &&
-     [ "$(cat "$disk/vendor")" = 0x10de ] && [ "$(cat "$disk/device")" = 0x0ab9 ] &&
      [ "$(readlink -f "$disk/driver")" = /sys/bus/pci/drivers/ahci ]; then
     bus=sata
     break
