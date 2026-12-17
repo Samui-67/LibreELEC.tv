@@ -14,7 +14,7 @@ PKG_LONGDESC="Mounts and unmounts removable devices and networks without a passw
 # The gold linker fails to resolve glibc linker-script paths in this cross sysroot.
 # Limit the proven bfd workaround to udevil; leave the global linker unchanged.
 if [ "${DEVICE}" = "ION-legacy" ]; then
-  PKG_LDFLAGS_TARGET="${PKG_LDFLAGS_TARGET} -fuse-ld=bfd"
+  PKG_LDFLAGS_TARGET="${PKG_LDFLAGS_TARGET:-} -fuse-ld=bfd"
 fi
 
 PKG_CONFIGURE_OPTS_TARGET="--disable-systemd \
