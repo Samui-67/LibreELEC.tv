@@ -19,9 +19,9 @@ PKG_CONFIGURE_OPTS_TARGET="--disable-systemd \
 
 # The gold linker fails to resolve glibc linker-script paths in this cross sysroot.
 # Autoconf accepts LDFLAGS as a configure variable; PKG_LDFLAGS_TARGET is not
-# consumed by this package. Override the linker only for ION udevil.
+# consumed by this package. Use the current LibreELEC sysroot and bfd only for ION udevil.
 if [ "${DEVICE}" = "ION-legacy" ]; then
-  PKG_CONFIGURE_OPTS_TARGET="${PKG_CONFIGURE_OPTS_TARGET} LDFLAGS=-fuse-ld=bfd"
+  PKG_CONFIGURE_OPTS_TARGET="${PKG_CONFIGURE_OPTS_TARGET} LDFLAGS=\"--sysroot=${SYSROOT_PREFIX} -fuse-ld=bfd\""
 fi
 
 
