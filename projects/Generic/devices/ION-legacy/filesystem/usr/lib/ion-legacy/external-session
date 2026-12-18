@@ -843,9 +843,6 @@ def preflight_browser():
     command(policy, "--check-extension", scope, flatpak, expected)
     if os.environ.get("FLATPAK_GL_DRIVERS") != expected:
         raise RuntimeError("Flatpak GL driver policy does not match the selected graphics stack")
-    if profile == "nvidia-340" and gpu:
-        extension = "org.freedesktop.Platform.GL.nvidia-340-108//1.4"
-        command(flatpak, "info", extension)
     print(f"{app}: graphics profile {profile}, GL drivers {expected}", flush=True)
     if app == "org.mozilla.firefox":
         locale_name = "org.mozilla.firefox.Locale/x86_64/stable"
