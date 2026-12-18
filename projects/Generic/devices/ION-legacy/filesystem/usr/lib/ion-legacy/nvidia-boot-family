@@ -51,7 +51,7 @@ if [ ! -e "$prefix" ] && [ ! -L "$prefix" ]; then
   echo off
   exit 0
 fi
-[ -r "$prefix/metadata/pci-family.tsv" && [ -s "$prefix/modules/$release/SHA256SUMS" ] || { echo blocked; exit 0; }
+[ -r "$prefix/metadata/pci-family.tsv" ] && [ -s "$prefix/modules/$release/SHA256SUMS" ] || { echo blocked; exit 0; }
 family=$("${0%/*}/nvidia-boot-policy" "$sys" "$prefix/metadata/pci-family.tsv") || exit 1
 case "$family" in
  legacy)
