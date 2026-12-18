@@ -49,6 +49,21 @@ apply_overlay() {
   fi
 }
 
+# ION Legacy and Beyond: stage Hades-style PCI selection at the same early
+# kernel-overlay boundary used by Hades. Only the ION device ships this script.
+# This is read-only: do not switch modules until versioned overlay and userspace
+# manifests have been verified together. A failed probe must not block boot.
+ION_NVIDIA_SELECTOR=/usr/lib/ion-legacy/hades-nvidia-family
+if [ -f "${ION_NVIDIA_SELECTOR}" ]; then
+  ion_nvidia_family=$(sh "${ION_NVIDIA_SELECTOR}" 2>/dev/null) || ion_nvidia_family=unavailable
+  case "${ion_nvidia_family}" in
+    340|580|nouveau|none|mixed|unsupported|unavailable) ;;
+    *) ion_nvidia_family=unavailable ;;
+  esac
+  printf '%s\\n' "${ion_nvidia_family}" > "${RUNTIME_DIR}/nvidia-family"
+  log "ION Hades PCI family: ${ion_nvidia_family} (diagnostic; no module switching)"
+fi
+
 # setup system base modules
 
 log "setup base modules"
