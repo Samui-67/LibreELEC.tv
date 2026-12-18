@@ -114,6 +114,27 @@ fi
 # Verify the GL dispatch link installed by the existing configurator.
 case "$stack" in nvidia-legacy) expected=/usr/lib/libGL_nvidia-legacy.so.1 ;; *) expected=/usr/lib/libGL_glvnd.so.1 ;; esac
 [ "$(readlink /var/lib/libGL.so)" = "$expected" ] && [ -r "$expected" ] || exit 1
+# Hades principle: kernel module, Xorg vendor driver and GLX/VDPAU
+# dispatch must resolve to one selected family before Xorg starts.
+case "$stack" in
+    nvidia-open)
+        prefix=/usr/lib/ion-nvidia/580.196.11
+        [ "$(cat /sys/module/nvidia/version 2>/dev/null || true)" = 580.196.11 ] || exit 1
+        [ "$(readlink /var/lib/nvidia_drv.so)" = "$prefix/xorg/drivers/nvidia_drv.so" ] || exit 1
+        [ "$(readlink /var/lib/libGLX_indirect.so.0)" = "$prefix/lib/libGLX_nvidia.so.0" ] || exit 1
+        [ "$(readlink /var/lib/libvdpau_nvidia.so.1)" = "$prefix/lib/vdpau/libvdpau_nvidia.so.1" ] || exit 1
+        ;;
+    nvidia-legacy)
+        [ "$(cat /sys/module/nvidia/version 2>/dev/null || true)" = 340.108 ] || exit 1
+        [ "$(readlink /var/lib/nvidia_drv.so)" = /usr/lib/xorg/modules/drivers/nvidia-legacy_drv.so ] || exit 1
+        [ "$(readlink /var/lib/libGLX_indirect.so.0)" = /usr/lib/libGL_nvidia-legacy.so.1 ] || exit 1
+        [ "$(readlink /var/lib/libvdpau_nvidia.so.1)" = /usr/lib/vdpau/libvdpau_nvidia-legacy.so.1 ] || exit 1
+        ;;
+    *)
+        [ "$(readlink /var/lib/libglx.so)" = /usr/lib/xorg/modules/extensions/libglx_mesa.so ] || exit 1
+        [ "$(readlink /var/lib/libGLX_indirect.so.0)" = /usr/lib/libGLX_mesa.so.0 ] || exit 1
+        ;;
+esac
 printf '%s\n' "$selection" > "$state.tmp"
 mv -f "$state.tmp" "$state"
 printf 'ION: Xorg stack %s, PCI %s, profile %s\n' "$stack" "$bdf" "$profile"
