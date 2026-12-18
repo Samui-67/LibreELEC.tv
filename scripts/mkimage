@@ -168,6 +168,18 @@ LABEL run
   APPEND boot=UUID=${UUID_SYSTEM} disk=UUID=${UUID_STORAGE} portable quiet${ION_SYSLINUX_ARGS}
 EOF
 
+  # Opt-in VBE mode discovery; never change the normal BIOS boot mode.
+  if [ "${DEVICE}" = "ION-legacy" ]; then
+    ION_VIDEO_TEST_ARGS="${SYSLINUX_PARAMETERS/vga=0x318/vga=ask}"
+    cat <<EOF >>"${IMG_TMP}/syslinux.cfg"
+
+SAY run-video: select a BIOS video mode (press Enter, then type scan)
+LABEL run-video
+  KERNEL /${KERNEL_NAME}
+  APPEND boot=UUID=${UUID_SYSTEM} disk=UUID=${UUID_STORAGE} portable quiet ${ION_VIDEO_TEST_ARGS}
+EOF
+  fi
+
   cat <<EOF >"${IMG_TMP}/grub.cfg"
 set timeout="25"
 set default="Installer"
