@@ -41,6 +41,7 @@ repo=$(CDPATH= cd -- "$(dirname -- "$0")/../../.." && pwd)
 cd "$repo"
 for script in \
   projects/Generic/devices/ION-legacy/filesystem/usr/lib/ion-legacy/hades-nvidia-family \
+  projects/Generic/devices/ION-legacy/filesystem/usr/lib/ion-legacy/hades-stack-prepare \
   projects/Generic/devices/ION-legacy/filesystem/usr/lib/ion-legacy/nvidia-boot-family \
   projects/Generic/devices/ION-legacy/filesystem/usr/lib/ion-legacy/nvidia-boot-policy \
   projects/Generic/devices/ION-legacy/filesystem/usr/lib/ion-legacy/nvidia-legacy-load \
@@ -51,7 +52,8 @@ for script in \
   packages/x11/xserver/xorg-server/scripts/xorg-configure \
   docs/ion-legacy/tests/test-hades-nvidia-family.sh \
   docs/ion-legacy/tests/test-nvidia-boot-family-no-nvidia.sh \
-  docs/ion-legacy/tests/test-nvidia-open-x11-session.sh
+  docs/ion-legacy/tests/test-nvidia-open-x11-session.sh \
+  docs/ion-legacy/tests/test-hades-stack-prepare.sh
 do
   sh -n "$script"
   printf 'SYNTAX_PASS %s\n' "$script"
@@ -59,7 +61,8 @@ done
 for test in \
   docs/ion-legacy/tests/test-hades-nvidia-family.sh \
   docs/ion-legacy/tests/test-nvidia-boot-family-no-nvidia.sh \
-  docs/ion-legacy/tests/test-nvidia-open-x11-session.sh
+  docs/ion-legacy/tests/test-nvidia-open-x11-session.sh \
+  docs/ion-legacy/tests/test-hades-stack-prepare.sh
 do
   sh "$test"
   printf 'FIXTURE_PASS %s\n' "$test"
