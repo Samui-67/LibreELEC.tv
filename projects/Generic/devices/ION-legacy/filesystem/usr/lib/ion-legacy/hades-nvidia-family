@@ -15,11 +15,16 @@ for pci in "$sys"/bus/pci/devices/*; do
   [ "$(cat "$pci/vendor")" = 0x10de ] || continue
   case "$(cat "$pci/class")" in 0x03????) ;; *) continue ;; esac
   device=$(cat "$pci/device")
+  case "$device" in 0x[0-9a-f][0-9a-f][0-9a-f][0-9a-f]) ;; *) echo unsupported; exit 0 ;; esac
   subsystem_vendor=$(cat "$pci/subsystem_vendor" 2>/dev/null || echo missing)
   subsystem_device=$(cat "$pci/subsystem_device" 2>/dev/null || echo missing)
   case "$device" in
     0x0874|0x0876|0x087d) candidate=340 ;;
     *)
+      case "$subsystem_vendor:$subsystem_device" in
+        0x[0-9a-f][0-9a-f][0-9a-f][0-9a-f]:0x[0-9a-f][0-9a-f][0-9a-f][0-9a-f]) ;;
+        *) echo unsupported; exit 0 ;;
+      esac
       if [ ! -r "$table" ]; then echo unavailable; exit 0; fi
       candidate=$(awk -F '\t' -v d="$device" -v sv="$subsystem_vendor" -v sd="$subsystem_device" '
         $1==d && $2==sv && $3==sd { exact=$4 }
