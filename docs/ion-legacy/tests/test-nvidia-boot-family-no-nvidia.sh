@@ -1,0 +1,33 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# AMD/Intel-only systems must not depend on the optional NVIDIA 580 package.
+set -eu
+repo=$(CDPATH= cd -- "$(dirname -- "$0")/../../.." && pwd)
+helper="$repo/projects/Generic/devices/ION-legacy/filesystem/usr/lib/ion-legacy/nvidia-boot-family"
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT HUP INT TERM
+sys="$tmp/sys"
+mkdir -p "$sys/bus/pci/devices/0000:00:02.0" "$sys/module"
+printf '0x1002\n' > "$sys/bus/pci/devices/0000:00:02.0/vendor"
+printf '0x030000\n' > "$sys/bus/pci/devices/0000:00:02.0/class"
+check() {
+  expected=$1
+  actual=$(sh "$helper" "$sys" "$tmp/missing-nvidia-580" 7.4.0-rc6)
+  [ "$actual" = "$expected" ] || {
+    printf 'FAIL expected=%s actual=%s\n' "$expected" "$actual" >&2
+    exit 1
+  }
+  printf 'PASS %s\n' "$expected"
+}
+check skip
+# Also skip when the optional package exists but is incomplete.
+mkdir -p "$tmp/missing-nvidia-580"
+check skip
+# A loaded NVIDIA module without a corresponding PCI device is ambiguous.
+mkdir -p "$sys/module/nvidia"
+check blocked
+rmdir "$sys/module/nvidia"
+# NVIDIA display hardware must not bypass the existing package integrity gate.
+printf '0x10de\n' > "$sys/bus/pci/devices/0000:00:02.0/vendor"
+check blocked
+printf 'NVIDIA_BOOT_FAMILY_NO_NVIDIA=PASS\n'
