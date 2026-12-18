@@ -8,7 +8,7 @@ set -eu
 if [ "${ION_HADES_TEST_LOGGED:-0}" != 1 ]; then
   logdir="${HOME:?}/Downloads"
   mkdir -p "$logdir"
-  log="$logdir/U152-Hades-Startup-$(date +%Y%m%d-%H%M%S)-$.log"
+  log="$logdir/U152-Hades-Startup-$(date +%Y%m%d-%H%M%S)-$$.log"
   status_file=$(mktemp)
   trap 'rm -f "$status_file"' EXIT HUP INT TERM
   (
@@ -16,7 +16,7 @@ if [ "${ION_HADES_TEST_LOGGED:-0}" != 1 ]; then
     printf '%s\n' "$?" > "$status_file"
   ) 2>&1 | tee "$log"
   status=$(cat "$status_file" 2>/dev/null || echo 1)
-  printf 'LOG: %s\\n' "$log"
+  printf 'LOG: %s\n' "$log"
   exit "$status"
 fi
 repo=$(CDPATH= cd -- "$(dirname -- "$0")/../../.." && pwd)
