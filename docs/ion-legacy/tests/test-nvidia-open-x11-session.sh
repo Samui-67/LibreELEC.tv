@@ -33,4 +33,16 @@ if sh "$helper" --check "$tmp" >/dev/null 2>&1; then
   exit 1
 fi
 printf 'PASS missing GLX rejected\n'
+# Verify X11 PCI BusID generation and NVIDIA GLX/EGL/VDPAU environment.
+config=$(sh "$helper" --config 0000:01:00.0)
+printf '%s\n' "$config" | grep -Fq 'BusID "PCI:1:0:0"'
+printf '%s\n' "$config" | grep -Fq 'ModulePath "/usr/lib/xorg/modules"'
+if sh "$helper" --config invalid >/dev/null 2>&1; then
+  echo 'FAIL invalid PCI address accepted' >&2
+  exit 1
+fi
+envtext=$(sh "$helper" --environment)
+printf '%s\n' "$envtext" | grep -Fq '__GLX_VENDOR_LIBRARY_NAME=nvidia'
+printf '%s\n' "$envtext" | grep -Fq 'VDPAU_DRIVER=nvidia'
+printf 'PASS X11 PCI configuration and GLX/VDPAU environment\n'
 printf 'NVIDIA_OPEN_X11_FIXTURES=PASS\n'
