@@ -41,6 +41,14 @@ printf '0x10de\n' > "$sys/bus/pci/devices/0000:00:02.0/vendor"
 check blocked
 rmdir "$tmp/missing-nvidia-580"
 check off
+# Without the 580 package, a loaded 340 module is the only supported
+# proprietary fallback. A loaded 580/unknown module must be rejected.
+mkdir -p "$sys/module/nvidia"
+printf '580.196.11\n' > "$sys/module/nvidia/version"
+check blocked
+printf '340.108\n' > "$sys/module/nvidia/version"
+check off
+rm -rf "$sys/module/nvidia"
 # An unavailable PCI inventory must never be treated as an AMD/Intel system.
 mv "$sys/bus/pci/devices" "$sys/bus/pci/devices.hidden"
 check blocked
