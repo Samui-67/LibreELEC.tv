@@ -32,7 +32,9 @@ for pci in "$sys"/bus/pci/devices/*; do
         END { print exact!="" ? exact : (generic!="" ? generic : "unknown") }
       ' "$table")
       case "$candidate" in
-        340-candidate) candidate=340 ;;
+        # The packaged 340 module is approved only for the three ION PCI IDs.
+        # Do not advertise other 340-candidate devices as bootable legacy.
+        340-candidate) candidate=unsupported ;;
         580-open-candidate) candidate=580 ;;
         580-proprietary-only-candidate|other-legacy-candidate) candidate=nouveau ;;
         *) candidate=unsupported ;;
