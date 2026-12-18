@@ -54,5 +54,8 @@ UDEVIL="yes"
 SWAP_SUPPORT="yes"
 SWAP_ENABLED_DEFAULT="no"
 
-# Initialize the BIOS framebuffer for the early ION splash.
-SYSLINUX_PARAMETERS="vga=0x318 fbcon=map:1 vt.global_cursor_default=0"
+# Keep the known-good 1024x768 VBE mode for legacy BIOS (ION 330).
+# On EFI-stub boots, request Full HD through GOP when the firmware offers it.
+# If that mode is unavailable, the EFI stub retains the current firmware mode.
+# Do not force framebuffer mode changes after bootloader handoff.
+SYSLINUX_PARAMETERS="vga=0x318 fbcon=map:1 vt.global_cursor_default=0 video=efifb:1920x1080"
