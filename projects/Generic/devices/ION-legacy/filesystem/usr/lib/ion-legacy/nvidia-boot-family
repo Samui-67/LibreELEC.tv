@@ -6,6 +6,8 @@ set -eu
 sys=${1:-/sys}
 prefix=${2:-/usr/lib/ion-nvidia/580.196.11}
 release=${3:-$(uname -r)}
+# Missing PCI inventory is not evidence that the system has no NVIDIA GPU.
+[ -d "$sys/bus/pci/devices" ] || { echo blocked; exit 0; }
 # A broken optional NVIDIA 580 package must not prevent AMD/Intel-only
 # systems from starting Xorg. Detect NVIDIA display-class PCI devices first.
 nvidia_display=no
