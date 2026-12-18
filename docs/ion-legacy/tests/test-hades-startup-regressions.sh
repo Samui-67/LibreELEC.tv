@@ -64,4 +64,6 @@ do
   sh "$test"
   printf 'FIXTURE_PASS %s\n' "$test"
 done
+python3 docs/ion-legacy/tests/test-xorg-select-restart.py
+printf 'FIXTURE_PASS docs/ion-legacy/tests/test-xorg-select-restart.py\n'
 printf 'HADES_STARTUP_REGRESSIONS=PASS\n'

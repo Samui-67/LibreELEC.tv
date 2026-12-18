@@ -5,6 +5,30 @@ set -eu
 state=/run/libreelec/ion-gpu-stack
 args=/run/libreelec/xorg-settings.conf
 marker=/var/run/xorg-configure.done
+mkdir -p /run/libreelec
+lock=/run/libreelec/ion-xorg-select.lock
+mkdir "$lock" || { echo 'ION: Xorg setup already running' >&2; exit 1; }
+started=no
+committed=no
+generated=
+tmp=
+state_tmp=
+cleanup() {
+    rc=$?
+    trap - EXIT
+    if [ "$started" = yes ] && [ "$committed" = no ]; then
+        # The kernel driver is left alone. Roll back only unpublished Xorg
+        # bookkeeping so a retry can revalidate the already-active driver.
+        rm -f "$marker" "$args" "$state" || true
+        [ -z "$generated" ] || rm -f "$generated" || true
+    fi
+    [ -z "$tmp" ] || rm -f "$tmp" || true
+    [ -z "$state_tmp" ] || rm -f "$state_tmp" || true
+    rmdir "$lock" || true
+    exit "$rc"
+}
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
 if [ -s "$state" ] && [ -s "$args" ] && [ -e "$marker" ]; then
     exit 0 # Xorg restart: do not switch live libraries.
 fi
@@ -12,7 +36,7 @@ if [ -e "$marker" ] || [ -e "$args" ] || [ -e "$state" ]; then
     echo 'ION: incomplete or conflicting Xorg setup; reboot required' >&2
     exit 1
 fi
-mkdir -p /run/libreelec
+started=yes
 # udev may still be binding optional PCI modules. Wait only when unresolved.
 # Preserve the previous firmware-based selection when users provide a layout.
 for config in /storage/.config/xorg.conf /storage/.config/xorg-*.conf /etc/X11/xorg.conf; do
@@ -86,6 +110,7 @@ if [ "$stack" = nvidia-open ]; then
     if ! /usr/lib/ion-legacy/nvidia-open-session --config "$bdf" > "$tmp"; then rm -f "$tmp"; exit 1; fi
     chmod 644 "$tmp"
     mv -f "$tmp" "$generated"
+    tmp=
 elif { [ "$count" -gt 1 ] || [ "$profile" = nvidia-nouveau ]; } && [ ! -f /storage/.config/xorg.conf ] && [ ! -f "/storage/.config/xorg-$stack.conf" ]; then
     if [ -f /etc/X11/xorg.conf ] || { [ "$stack" != nvidia-legacy ] && [ -f "/etc/X11/xorg-$stack.conf" ]; }; then
         echo "ION: custom system Xorg configuration requires explicit multi-GPU layout" >&2
@@ -99,6 +124,7 @@ elif { [ "$count" -gt 1 ] || [ "$profile" = nvidia-nouveau ]; } && [ ! -f /stora
     fi
     chmod 644 "$tmp"
     mv -f "$tmp" "$generated"
+    tmp=
 fi
 if [ "$stack" = nvidia-legacy ]; then
     if [ -d /sys/module/nouveau ]; then
@@ -137,6 +163,10 @@ case "$stack" in
         [ "$(readlink /var/lib/libGLX_indirect.so.0)" = /usr/lib/libGLX_mesa.so.0 ] || exit 1
         ;;
 esac
-printf '%s\n' "$selection" > "$state.tmp"
-mv -f "$state.tmp" "$state"
+state_tmp=$(mktemp /run/libreelec/.ion-gpu-stack.XXXXXXXX)
+printf '%s\n' "$selection" > "$state_tmp"
+chmod 644 "$state_tmp"
+mv -f "$state_tmp" "$state"
+state_tmp=
+committed=yes
 printf 'ION: Xorg stack %s, PCI %s, profile %s\n' "$stack" "$bdf" "$profile"
