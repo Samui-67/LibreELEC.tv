@@ -30,4 +30,6 @@ rmdir "$sys/module/nvidia"
 # NVIDIA display hardware must not bypass the existing package integrity gate.
 printf '0x10de\n' > "$sys/bus/pci/devices/0000:00:02.0/vendor"
 check blocked
+rmdir "$tmp/missing-nvidia-580"
+check off
 printf 'NVIDIA_BOOT_FAMILY_NO_NVIDIA=PASS\n'
