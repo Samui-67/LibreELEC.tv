@@ -61,6 +61,29 @@ mkdir -p "$sys/module/nvidia_drm"
 check blocked
 rmdir "$sys/module/nvidia_drm"
 rm -rf "$sys/module/nvidia"
+# Bound Nouveau is usable with Mesa even when the optional 580 package
+# is absent. Never permit this for an ION ID or a mixed/competing stack.
+gpu="$sys/bus/pci/devices/0000:00:02.0"
+mkdir -p "$sys/module/nouveau" "$sys/bus/pci/drivers/nouveau"
+ln -s "$sys/bus/pci/drivers/nouveau" "$gpu/driver"
+check blocked # protected ION ID
+printf '0x1b80\n' > "$gpu/device"
+check off
+mkdir "$sys/module/nvidia_modeset"
+check blocked
+rmdir "$sys/module/nvidia_modeset"
+rm "$gpu/driver"
+check blocked # absent driver binding
+ln -s "$sys/bus/pci/drivers/nouveau" "$gpu/driver"
+printf '0xGGGG\n' > "$gpu/device"
+check blocked
+printf '0x1b80\n' > "$gpu/device"
+mkdir "$sys/bus/pci/devices/0000:00:04.0"
+printf '0x10de\n' > "$sys/bus/pci/devices/0000:00:04.0/vendor"
+printf '0x030000\n' > "$sys/bus/pci/devices/0000:00:04.0/class"
+printf '0x1e04\n' > "$sys/bus/pci/devices/0000:00:04.0/device"
+check blocked # second device unbound
+rm -rf "$sys/bus/pci/devices/0000:00:04.0" "$sys/module/nouveau" "$gpu/driver"
 # An unavailable PCI inventory must never be treated as an AMD/Intel system.
 mv "$sys/bus/pci/devices" "$sys/bus/pci/devices.hidden"
 check blocked

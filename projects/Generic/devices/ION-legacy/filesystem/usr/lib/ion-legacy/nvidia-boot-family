@@ -48,7 +48,30 @@ if [ ! -e "$prefix" ] && [ ! -L "$prefix" ]; then
       esac
     done
   fi
-  # Never report 'off' while a competing NVIDIA/Nouveau stack is live.
+  # An already bound Nouveau stack can be retained without the optional
+  # proprietary package. Do not select or rebind any unverified device.
+  if [ -d "$sys/module/nouveau" ]; then
+    for m in nvidia nvidia_modeset nvidia_drm nvidia_uvm nvidia_peermem; do
+      [ ! -d "$sys/module/$m" ] || { echo blocked; exit 0; }
+    done
+    for p in "$sys"/bus/pci/devices/*; do
+      [ -d "$p" ] || continue
+      [ "$(cat "$p/vendor" 2>/dev/null || true)" = 0x10de ] || continue
+      case "$(cat "$p/class" 2>/dev/null || true)" in 0x03????) ;; *) continue ;; esac
+      case "$(cat "$p/device" 2>/dev/null || true)" in
+        0x0874|0x0876|0x087d) echo blocked; exit 0 ;;
+        0x[0-9a-f][0-9a-f][0-9a-f][0-9a-f]) ;;
+        *) echo blocked; exit 0 ;;
+      esac
+      [ -L "$p/driver" ] || { echo blocked; exit 0; }
+      driver=$(readlink "$p/driver") || { echo blocked; exit 0; }
+      [ "${driver##*/}" = nouveau ] || { echo blocked; exit 0; }
+    done
+    # 'off' is intentional: select_stack uses Mesa without the absent table.
+    echo off
+    exit 0
+  fi
+  # Never report 'off' while a competing NVIDIA stack is live.
   # The 340 module alone is permitted for the supported ION fallback.
   for m in nouveau nvidia_modeset nvidia_drm nvidia_uvm nvidia_peermem; do
     [ ! -d "$sys/module/$m" ] || { echo blocked; exit 0; }
