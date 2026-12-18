@@ -15,3 +15,11 @@ The new storage-inventory helper reads sysfs and mountinfo and reports block nam
 Validation: fixture tests cover SCSI, NVMe and MMC partitions, boot/storage and other mounts, unknown sysfs properties and missing mountinfo. They test the helper only, not hardware detection by drivers or device mounting. BusyBox and target-hardware testing remain open.
 
 Next: collect the helper output on the actual target, then compare its disks, partitions and mount results with Hades policy and targeted udev diagnostics. Before changing automatic mounting, add fixture coverage for boot-device exclusion, removable and internal devices, duplicate UUIDs, read-only safety, service failures, and physical target regression tests.
+
+## Ryzen 2400G: earlier target-device evidence
+
+The saved U60-Ryzen-Diagnostics(2).log records a LibreELEC portable boot with Linux 7.4.0-rc6 on 16 December. This was an earlier image, not the current source revision. Its PCI listing shows an SK hynix NVMe controller bound to the nvme driver. Its lsblk and /proc/partitions output shows an internal 238.5 GiB nvme0n1 and four partitions. The approximately 237.5 GiB NTFS partition is present in blkid but has no mountpoint in that lsblk snapshot. The USB system and storage partitions are separate.
+
+Conclusion: in this particular session, the hardware and NTFS filesystem were detected; the missing step was visibility or mounting. This does not establish why mounting did not occur or describe later boots. The current ION helper and udev rules do not accept nvme names, making their scope a concrete integration gap. Do not mount firmware, reserved or recovery partitions automatically, and do not infer filesystem safety from identification alone.
+
+U106 on 18 December independently tested the read-only inventory on the Firebat host, not on LibreELEC or the Ryzen: fixture tests passed and the host NVMe and partitions were listed. This is diagnostic validation, not a mount or target-device test.
