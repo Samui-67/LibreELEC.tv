@@ -168,16 +168,22 @@ LABEL run
   APPEND boot=UUID=${UUID_SYSTEM} disk=UUID=${UUID_STORAGE} portable quiet${ION_SYSLINUX_ARGS}
 EOF
 
-  # Opt-in EFI GOP mode selection. The kernel EFI stub chooses the highest
-  # firmware-supported resolution; the ordinary portable entry remains intact.
+  # The normal ION entry requests the highest supported GOP mode. Offer
+  # explicit Full HD and a recovery entry that makes no EFI mode request.
   if [ "${DEVICE}" = "ION-legacy" ]; then
-    ION_EFI_HD_ARGS="${SYSLINUX_PARAMETERS/video=efifb:1920x1080/video=efifb:auto}"
+    ION_EFI_HD_ARGS="${SYSLINUX_PARAMETERS/video=efifb:auto/video=efifb:1920x1080}"
+    ION_VIDEO_SAFE_ARGS="${SYSLINUX_PARAMETERS/ video=efifb:auto/}"
     cat <<EOF >>"${IMG_TMP}/syslinux.cfg"
 
-SAY run-efi-hd: request the best EFI firmware graphics mode (EFI stub only)
+SAY run-efi-hd: request 1920x1080 (EFI stub only)
 LABEL run-efi-hd
   KERNEL /${KERNEL_NAME}
   APPEND boot=UUID=${UUID_SYSTEM} disk=UUID=${UUID_STORAGE} portable quiet ${ION_EFI_HD_ARGS}
+
+SAY run-safe: use the firmware default on EFI or the tested VBE mode on BIOS
+LABEL run-safe
+  KERNEL /${KERNEL_NAME}
+  APPEND boot=UUID=${UUID_SYSTEM} disk=UUID=${UUID_STORAGE} portable quiet ${ION_VIDEO_SAFE_ARGS}
 EOF
   fi
 
@@ -193,6 +199,10 @@ LABEL run-video
 EOF
   fi
 
+  ION_GRUB_PAYLOAD=""
+  if [ "${DEVICE}" = "ION-legacy" ]; then
+    ION_GRUB_PAYLOAD="set gfxpayload=1920x1080,1280x720,auto"
+  fi
   cat <<EOF >"${IMG_TMP}/grub.cfg"
 set timeout="25"
 set default="Installer"
@@ -205,10 +215,21 @@ menuentry "Live" {
 	linux /KERNEL boot=UUID=${UUID_SYSTEM} grub_live quiet vga=current
 }
 menuentry "Run" {
+	${ION_GRUB_PAYLOAD}
 	search --set -f /KERNEL
 	linux /KERNEL boot=UUID=${UUID_SYSTEM} disk=UUID=${UUID_STORAGE} grub_portable quiet
 }
 EOF
+
+  if [ "${DEVICE}" = "ION-legacy" ]; then
+    cat <<EOF >>"${IMG_TMP}/grub.cfg"
+menuentry "Run-safe" {
+	unset gfxpayload
+	search --set -f /KERNEL
+	linux /KERNEL boot=UUID=${UUID_SYSTEM} disk=UUID=${UUID_STORAGE} grub_portable quiet
+}
+EOF
+  fi
 
   mcopy "${IMG_TMP}/syslinux.cfg" :: >"${SAVE_ERROR}" 2>&1 || show_error
 
