@@ -30,6 +30,9 @@ check() {
   printf 'PASS %s\n' "$expected"
 }
 check none
+mv "$table" "$table.saved"
+check none
+mv "$table.saved" "$table"
 # Non-NVIDIA graphics must not change the NVIDIA-family decision.
 gpu 0000:00:02.0 0x8086 0x1234
 check none
@@ -43,6 +46,9 @@ mv "$table.saved" "$table"
 rm -rf "$sys/bus/pci/devices/0000:01:00.0"
 gpu 0000:01:00.0 0x10de 0x1e04
 check 580
+mv "$table" "$table.saved"
+check unavailable
+mv "$table.saved" "$table"
 rm -rf "$sys/bus/pci/devices/0000:01:00.0"
 gpu 0000:01:00.0 0x10de 0x1b80
 check nouveau
