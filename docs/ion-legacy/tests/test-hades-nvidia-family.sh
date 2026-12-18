@@ -55,6 +55,13 @@ check nouveau
 rm -rf "$sys/bus/pci/devices/0000:01:00.0"
 gpu 0000:01:00.0 0x10de 0xffff
 check unsupported
+# Reject malformed PCI device and subsystem identifiers before table lookup.
+printf '0xGGGG\n' > "$sys/bus/pci/devices/0000:01:00.0/device"
+check unsupported
+printf '0x1e04\n' > "$sys/bus/pci/devices/0000:01:00.0/device"
+printf 'missing\n' > "$sys/bus/pci/devices/0000:01:00.0/subsystem_vendor"
+check unsupported
+printf '0x0000\n' > "$sys/bus/pci/devices/0000:01:00.0/subsystem_vendor"
 gpu 0000:02:00.0 0x10de 0x0876
 check mixed
 # All supported legacy PCI IDs must map to the same 340 family.
