@@ -52,6 +52,14 @@ printf '0x1e04\n' > "$sys/bus/pci/devices/0000:00:02.0/device"
 check blocked
 printf '0x0874\n' > "$sys/bus/pci/devices/0000:00:02.0/device"
 check off
+# An already loaded Nouveau stack or NVIDIA companion module must not
+# silently pass the package-absent fallback.
+mkdir -p "$sys/module/nouveau"
+check blocked
+rmdir "$sys/module/nouveau"
+mkdir -p "$sys/module/nvidia_drm"
+check blocked
+rmdir "$sys/module/nvidia_drm"
 rm -rf "$sys/module/nvidia"
 # An unavailable PCI inventory must never be treated as an AMD/Intel system.
 mv "$sys/bus/pci/devices" "$sys/bus/pci/devices.hidden"
