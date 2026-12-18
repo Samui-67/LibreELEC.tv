@@ -168,6 +168,19 @@ LABEL run
   APPEND boot=UUID=${UUID_SYSTEM} disk=UUID=${UUID_STORAGE} portable quiet${ION_SYSLINUX_ARGS}
 EOF
 
+  # Opt-in EFI GOP mode selection. The kernel EFI stub chooses the highest
+  # firmware-supported resolution; the ordinary portable entry remains intact.
+  if [ "${DEVICE}" = "ION-legacy" ]; then
+    ION_EFI_HD_ARGS="${SYSLINUX_PARAMETERS/video=efifb:1920x1080/video=efifb:auto}"
+    cat <<EOF >>"${IMG_TMP}/syslinux.cfg"
+
+SAY run-efi-hd: request the best EFI firmware graphics mode (EFI stub only)
+LABEL run-efi-hd
+  KERNEL /${KERNEL_NAME}
+  APPEND boot=UUID=${UUID_SYSTEM} disk=UUID=${UUID_STORAGE} portable quiet ${ION_EFI_HD_ARGS}
+EOF
+  fi
+
   # Opt-in VBE mode discovery; never change the normal BIOS boot mode.
   if [ "${DEVICE}" = "ION-legacy" ]; then
     ION_VIDEO_TEST_ARGS="${SYSLINUX_PARAMETERS/vga=0x318/vga=ask}"
