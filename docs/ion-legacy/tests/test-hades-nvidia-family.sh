@@ -46,6 +46,11 @@ mv "$table.saved" "$table"
 rm -rf "$sys/bus/pci/devices/0000:01:00.0"
 gpu 0000:01:00.0 0x10de 0x1e04
 check 580
+# A subsystem-specific PCI entry must take precedence over a generic one.
+printf '0x1e04\t0x0000\t0x0000\tother-legacy-candidate\n' >> "$table"
+check nouveau
+sed -i '$d' "$table"
+check 580
 mv "$table" "$table.saved"
 check unavailable
 mv "$table.saved" "$table"
