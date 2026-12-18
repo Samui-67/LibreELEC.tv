@@ -7,6 +7,24 @@ sys=${1:-/sys}
 prefix=${2:-/usr/lib/ion-nvidia/580.196.11}
 release=${3:-$(uname -r)}
 if [ ! -e "$prefix" ] && [ ! -L "$prefix" ]; then echo off; exit 0; fi
+# A broken optional NVIDIA 580 package must not prevent AMD/Intel-only
+# systems from starting Xorg. Detect NVIDIA display-class PCI devices first.
+nvidia_display=no
+for p in "$sys"/bus/pci/devices/*; do
+  [ -d "$p" ] || continue
+  [ "$(cat "$p/vendor" 2>/dev/null || true)" = 0x10de ] || continue
+  case "$(cat "$p/class" 2>/dev/null || true)" in
+    0x03????) nvidia_display=yes; break ;;
+  esac
+done
+if [ "$nvidia_display" = no ]; then
+  # Preserve fail-closed behavior if NVIDIA kernel modules are already loaded.
+  for m in nvidia nvidia_modeset nvidia_drm nvidia_uvm nvidia_peermem nouveau; do
+    [ ! -d "$sys/module/$m" ] || { echo blocked; exit 0; }
+  done
+  echo skip
+  exit 0
+fi
 [ -r "$prefix/metadata/pci-family.tsv" ] && [ -s "$prefix/modules/$release/SHA256SUMS" ] || { echo blocked; exit 0; }
 family=$("${0%/*}/nvidia-boot-policy" "$sys" "$prefix/metadata/pci-family.tsv") || exit 1
 case "$family" in
