@@ -37,6 +37,12 @@ mv "$table.saved" "$table"
 gpu 0000:00:02.0 0x8086 0x1234
 check none
 rm -rf "$sys/bus/pci/devices/0000:00:02.0"
+# AMD display and NVIDIA audio must not trigger NVIDIA graphics selection.
+gpu 0000:00:02.0 0x1002 0x15dd
+gpu 0000:00:03.0 0x10de 0x10f8
+printf '0x040300\n' > "$sys/bus/pci/devices/0000:00:03.0/class"
+check none
+rm -rf "$sys/bus/pci/devices/0000:00:02.0" "$sys/bus/pci/devices/0000:00:03.0"
 gpu 0000:01:00.0 0x10de 0x0874
 check 340
 # NVIDIA 340 must be recognized even without the optional 580 metadata.
