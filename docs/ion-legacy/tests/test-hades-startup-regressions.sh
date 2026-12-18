@@ -13,7 +13,7 @@ if [ "${ION_HADES_TEST_LOGGED:-0}" != 1 ]; then
   trap 'rm -f "$status_file"' EXIT HUP INT TERM
   (
     ION_HADES_TEST_LOGGED=1 sh "$0"
-    printf '%s\\n' "$?" > "$status_file"
+    printf '%s\n' "$?" > "$status_file"
   ) 2>&1 | tee "$log"
   status=$(cat "$status_file" 2>/dev/null || echo 1)
   printf 'LOG: %s\\n' "$log"
