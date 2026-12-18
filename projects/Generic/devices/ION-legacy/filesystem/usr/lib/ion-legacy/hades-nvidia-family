@@ -1,0 +1,43 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Based on the PCI-first selection approach in Hades' nvidia/stack-select.
+# ION adaptation: report the supported NVIDIA family without loading modules
+# or changing the active graphics stack. Not yet wired into early boot.
+set -eu
+export LC_ALL=C
+sys=${1:-/sys}
+table=${2:-/usr/lib/ion-nvidia/580.196.11/metadata/pci-family.tsv}
+[ "$#" -le 2 ] && [ -d "$sys/bus/pci/devices" ] || exit 2
+[ -r "$table" ] || { echo unavailable; exit 0; }
+found=0
+family=
+for pci in "$sys"/bus/pci/devices/*; do
+  [ -r "$pci/vendor" ] && [ -r "$pci/class" ] && [ -r "$pci/device" ] || continue
+  [ "$(cat "$pci/vendor")" = 0x10de ] || continue
+  case "$(cat "$pci/class")" in 0x03????) ;; *) continue ;; esac
+  device=$(cat "$pci/device")
+  subsystem_vendor=$(cat "$pci/subsystem_vendor" 2>/dev/null || echo missing)
+  subsystem_device=$(cat "$pci/subsystem_device" 2>/dev/null || echo missing)
+  case "$device" in
+    0x0874|0x0876|0x087d) candidate=340 ;;
+    *)
+      candidate=$(awk -F '\t' -v d="$device" -v sv="$subsystem_vendor" -v sd="$subsystem_device" '
+        $1==d && $2==sv && $3==sd { exact=$4 }
+        $1==d && $2=="-" && $3=="-" { generic=$4 }
+        END { print exact!="" ? exact : (generic!="" ? generic : "unknown") }
+      ' "$table")
+      case "$candidate" in
+        340-candidate) candidate=340 ;;
+        580-open-candidate) candidate=580 ;;
+        580-proprietary-only-candidate|other-legacy-candidate) candidate=nouveau ;;
+        *) candidate=unsupported ;;
+      esac ;;
+  esac
+  found=$((found + 1))
+  if [ -n "$family" ] && [ "$family" != "$candidate" ]; then
+    echo mixed
+    exit 0
+  fi
+  family=$candidate
+done
+if [ "$found" -eq 0 ]; then echo none; else echo "$family"; fi
