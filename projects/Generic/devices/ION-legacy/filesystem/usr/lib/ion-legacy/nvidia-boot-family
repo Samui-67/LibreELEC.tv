@@ -26,7 +26,18 @@ if [ "$nvidia_display" = no ]; then
   echo skip
   exit 0
 fi
-if [ ! -e "$prefix" ] && [ ! -L "$prefix" ]; then echo off; exit 0; fi
+if [ ! -e "$prefix" ] && [ ! -L "$prefix" ]; then
+  # The package-absent fallback is compatible with the ION 340 module,
+  # but must not silently accept a loaded modern/unknown NVIDIA driver.
+  if [ -d "$sys/module/nvidia" ]; then
+    [ "$(cat "$sys/module/nvidia/version" 2>/dev/null || true)" = 340.108 ] || {
+      echo blocked
+      exit 0
+    }
+  fi
+  echo off
+  exit 0
+fi
 [ -r "$prefix/metadata/pci-family.tsv" ] && [ -s "$prefix/modules/$release/SHA256SUMS" ] || { echo blocked; exit 0; }
 family=$("${0%/*}/nvidia-boot-policy" "$sys" "$prefix/metadata/pci-family.tsv") || exit 1
 case "$family" in
