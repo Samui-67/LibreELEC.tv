@@ -153,7 +153,10 @@ def route_audio(state, device, rate, channels):
         if result.returncode == 0:
             break
         if time.monotonic() >= deadline:
-            raise RuntimeError(f"Could not open the external ALSA output: {result.stderr.strip()}")
+            raise RuntimeError(
+                f"Could not open external ALSA output device={device} "
+                f"rate={rate} channels={channels}: {result.stderr.strip()}"
+            )
         time.sleep(0.15)
     command("pactl", "set-default-sink", state["sink"])
     if command("pactl", "get-default-sink").stdout.strip() != state["sink"]:
