@@ -68,12 +68,13 @@ fi
 
 log "setup base modules"
 apply_overlay base
+# Hades upstream pattern: base already has modules.dep; track only added overlays.
+GOT_MODULE_OVERLAY="no"
 
 # apply user-configured module overlays
 
 if [ -d "${OVERLAY_CONFIG_DIR}" ]; then
   log "adding overlays from ${OVERLAY_CONFIG_DIR}"
-  GOT_MODULE_OVERLAY="no"
 
   for conf in "${OVERLAY_CONFIG_DIR}/"*.conf; do
     if [ -e "$conf" ]; then
@@ -83,10 +84,13 @@ if [ -d "${OVERLAY_CONFIG_DIR}" ]; then
     fi
   done
 
-  if [ "yes" = "$GOT_MODULE_OVERLAY" ]; then
-    log "running depmod"
-    /usr/sbin/depmod -a >/dev/kmsg 2>&1
-  fi
+fi
+
+# As in Hades, regenerate dependencies whenever an additional module overlay
+# was installed, independently of whether a user configuration directory exists.
+if [ "yes" = "$GOT_MODULE_OVERLAY" ]; then
+  log "running depmod"
+  /usr/sbin/depmod -a >/dev/kmsg 2>&1
 fi
 
 if [ -d "${USER_FIRMWARE_DIR}" ] && [ -n "$(ls ${USER_FIRMWARE_DIR})" ]; then
