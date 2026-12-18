@@ -42,6 +42,7 @@ cd "$repo"
 for script in \
   projects/Generic/devices/ION-legacy/filesystem/usr/lib/ion-legacy/hades-nvidia-family \
   projects/Generic/devices/ION-legacy/filesystem/usr/lib/ion-legacy/hades-stack-prepare \
+  projects/Generic/devices/ION-legacy/filesystem/usr/lib/ion-legacy/hades-stack-activate \
   projects/Generic/devices/ION-legacy/filesystem/usr/lib/ion-legacy/nvidia-boot-family \
   projects/Generic/devices/ION-legacy/filesystem/usr/lib/ion-legacy/nvidia-boot-policy \
   projects/Generic/devices/ION-legacy/filesystem/usr/lib/ion-legacy/nvidia-legacy-load \
@@ -53,7 +54,8 @@ for script in \
   docs/ion-legacy/tests/test-hades-nvidia-family.sh \
   docs/ion-legacy/tests/test-nvidia-boot-family-no-nvidia.sh \
   docs/ion-legacy/tests/test-nvidia-open-x11-session.sh \
-  docs/ion-legacy/tests/test-hades-stack-prepare.sh
+  docs/ion-legacy/tests/test-hades-stack-prepare.sh \
+  docs/ion-legacy/tests/test-hades-stack-activate.sh
 do
   sh -n "$script"
   printf 'SYNTAX_PASS %s\n' "$script"
@@ -62,7 +64,8 @@ for test in \
   docs/ion-legacy/tests/test-hades-nvidia-family.sh \
   docs/ion-legacy/tests/test-nvidia-boot-family-no-nvidia.sh \
   docs/ion-legacy/tests/test-nvidia-open-x11-session.sh \
-  docs/ion-legacy/tests/test-hades-stack-prepare.sh
+  docs/ion-legacy/tests/test-hades-stack-prepare.sh \
+  docs/ion-legacy/tests/test-hades-stack-activate.sh
 do
   sh "$test"
   printf 'FIXTURE_PASS %s\n' "$test"

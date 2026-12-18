@@ -1,0 +1,87 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Hades-style boot overlay and userspace publication, adapted to the pinned ION payloads.
+# Runs after base/user overlays and before udev. No module loading or GPU rebinding.
+set -eu
+[ "$#" -eq 4 ] || exit 2
+family=$1
+root=${2%/}
+release=$3
+run=$4
+case "$2:$run" in /*:/*) ;; *) exit 2 ;; esac
+case "$release" in ''|*[!0-9A-Za-z._+-]*) exit 2 ;; esac
+case "$family" in 340|580|none|nouveau) ;; *) exit 2 ;; esac
+modules="$run/modules/$release"
+old="$modules/nvidia"
+published="$run/ion-nvidia-stack"
+base="$root/usr/lib/kernel-overlays/base/lib/modules/$release/nvidia/nvidia.ko"
+[ -d "$modules" ] && [ ! -L "$modules" ] || exit 1
+[ ! -e "$published" ] && [ ! -L "$published" ] || exit 1
+# The early owner must never replace a stack that was already loaded.
+for module in nvidia nvidia_modeset nvidia_drm nvidia_uvm nvidia_peermem nouveau; do
+    [ ! -d "$root/sys/module/$module" ] || {
+        echo "ION: GPU module already active: $module" >&2; exit 1;
+    }
+done
+mkdir "$run/.ion-activate.lock" || exit 1
+work=
+moved=no
+installed=no
+committed=no
+cleanup() {
+    rc=$?
+    preserve=no
+    trap - EXIT
+    if [ "$committed" = no ]; then
+        if [ "$installed" = yes ]; then rm -rf "$old"; fi
+        if [ "$moved" = yes ] && ! mv "$work/previous" "$old"; then
+            echo "ION: rollback failed; original overlay retained at $work/previous" >&2
+            rc=1
+            preserve=yes
+        fi
+        if [ "$installed" = yes ] || [ "$moved" = yes ]; then
+            "$root/usr/sbin/depmod" -a || rc=1
+        fi
+    fi
+    [ -z "$work" ] || [ "$preserve" = yes ] || rm -rf "$work"
+    rmdir "$run/.ion-activate.lock" || rc=1
+    exit "$rc"
+}
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
+work=$(mktemp -d "$run/.ion-activate.XXXXXXXX")
+# Refuse to replace unexpected user-supplied NVIDIA modules, wherever they
+# appeared in the runtime tree. The U157 image contains one base 340 module.
+find "$modules" \( -name 'nvidia.ko*' -o -name 'nvidia-modeset.ko*' -o -name 'nvidia_modeset.ko*' -o -name 'nvidia-drm.ko*' -o -name 'nvidia_drm.ko*' -o -name 'nvidia-uvm.ko*' -o -name 'nvidia_uvm.ko*' -o -name 'nvidia-peermem.ko*' -o -name 'nvidia_peermem.ko*' \) -print > "$work/existing"
+while IFS= read -r path; do
+    [ "$path" = "$old/nvidia.ko" ] || { echo "ION: conflicting NVIDIA overlay $path" >&2; exit 1; }
+done < "$work/existing"
+if [ -e "$old" ] || [ -L "$old" ]; then
+    [ -d "$old" ] && [ ! -L "$old" ] || exit 1
+    [ "$(find "$old" -mindepth 1 -maxdepth 1 | wc -l)" -eq 1 ] || exit 1
+    [ -L "$old/nvidia.ko" ] && [ "$(readlink "$old/nvidia.ko")" = "$base" ] || exit 1
+    [ -s "$base" ] || exit 1
+    cmp -s "$base" "$root/usr/lib/nvidia-legacy/nvidia.ko" || exit 1
+elif [ "$family" = 340 ]; then
+    echo 'ION: expected legacy base module missing' >&2
+    exit 1
+fi
+# Prepare and validate the complete stack before changing the overlay.
+sh "${0%/*}/hades-stack-prepare" "$family" "$2" "$release" "$work/stack"
+mkdir "$work/modules"
+for path in "$work/stack/modules/"*.ko; do
+    [ -L "$path" ] || continue
+    target=$(readlink "$path")
+    ln -s "$target" "$work/modules/${path##*/}"
+done
+if [ -d "$old" ]; then
+    mv "$old" "$work/previous"
+    moved=yes
+fi
+mv "$work/modules" "$old"
+installed=yes
+# The normal LibreELEC depmod path must succeed before publishing the links.
+"$root/usr/sbin/depmod" -a
+mv "$work/stack" "$published"
+committed=yes
+printf 'ION_STACK_ACTIVATE=PASS family=%s\n' "$family"

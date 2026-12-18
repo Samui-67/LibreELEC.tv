@@ -48,30 +48,6 @@ apply_overlay() {
   fi
 }
 
-# ION Legacy and Beyond: stage Hades-style PCI selection at the same early
-# kernel-overlay boundary used by Hades. This BusyBox script is shared;
-# the optional /usr/lib/ion-legacy helper gates the device-specific probe.
-# This is read-only: do not switch modules until versioned overlay and userspace
-# manifests have been verified together. A failed probe must not block boot.
-ION_NVIDIA_SELECTOR=/usr/lib/ion-legacy/hades-nvidia-family
-if [ -f "${ION_NVIDIA_SELECTOR}" ]; then
-  ion_nvidia_family=$(sh "${ION_NVIDIA_SELECTOR}" 2>/dev/null) || ion_nvidia_family=unavailable
-  case "${ion_nvidia_family}" in
-    340|580|nouveau|none|mixed|unsupported|unavailable) ;;
-    *) ion_nvidia_family=unavailable ;;
-  esac
-  # A partially written result must never influence the later Xorg selector.
-  if family_tmp=$(mktemp "${RUNTIME_DIR}/.nvidia-family.XXXXXXXX") &&
-     printf '%s\n' "${ion_nvidia_family}" > "${family_tmp}" &&
-     chmod 644 "${family_tmp}" &&
-     mv -f "${family_tmp}" "${RUNTIME_DIR}/nvidia-family"; then
-    log "ION Hades PCI family: ${ion_nvidia_family} (diagnostic; no module switching)"
-  else
-    [ -z "${family_tmp}" ] || rm -f "${family_tmp}"
-    log "ION Hades PCI family could not be recorded; retaining existing boot policy"
-  fi
-fi
-
 # setup system base modules
 
 log "setup base modules"
@@ -92,6 +68,36 @@ if [ -d "${OVERLAY_CONFIG_DIR}" ]; then
     fi
   done
 
+fi
+
+# Hades: choose and publish the module overlay and matching vendor tree in
+# early boot. Apply after user overlays so an unexpected NVIDIA module is
+# rejected instead of silently overriding the selected vendor family.
+ION_NVIDIA_SELECTOR=/usr/lib/ion-legacy/hades-nvidia-family
+ION_STACK_ACTIVATE=/usr/lib/ion-legacy/hades-stack-activate
+if [ -f "${ION_NVIDIA_SELECTOR}" ] && [ -f "${ION_STACK_ACTIVATE}" ]; then
+  ion_nvidia_family=$(sh "${ION_NVIDIA_SELECTOR}" 2>/dev/null) || ion_nvidia_family=unavailable
+  case "${ion_nvidia_family}" in
+    340|580|nouveau|none)
+      if sh "${ION_STACK_ACTIVATE}" "${ion_nvidia_family}" / "${KVER}" "${RUNTIME_DIR}" >/dev/kmsg 2>&1; then
+        # The helper has already regenerated dependencies for all overlays.
+        GOT_MODULE_OVERLAY="no"
+      else
+        log "ION Hades stack activation failed: ${ion_nvidia_family}"
+        ion_nvidia_family=unsupported
+      fi ;;
+    mixed|unsupported|unavailable) ion_nvidia_family=unsupported ;;
+    *) ion_nvidia_family=unsupported ;;
+  esac
+  if family_tmp=$(mktemp "${RUNTIME_DIR}/.nvidia-family.XXXXXXXX") &&
+     printf '%s\n' "${ion_nvidia_family}" > "${family_tmp}" &&
+     chmod 644 "${family_tmp}" &&
+     mv -f "${family_tmp}" "${RUNTIME_DIR}/nvidia-family"; then
+    log "ION Hades PCI family: ${ion_nvidia_family}"
+  else
+    [ -z "${family_tmp}" ] || rm -f "${family_tmp}"
+    log "ION Hades PCI family could not be recorded"
+  fi
 fi
 
 # As in Hades, regenerate dependencies whenever an additional module overlay
