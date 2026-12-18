@@ -61,12 +61,13 @@ if [ -f "${ION_NVIDIA_SELECTOR}" ]; then
     *) ion_nvidia_family=unavailable ;;
   esac
   # A partially written result must never influence the later Xorg selector.
-  family_tmp="${RUNTIME_DIR}/.nvidia-family.$"
-  if printf '%s\n' "${ion_nvidia_family}" > "${family_tmp}" &&
+  if family_tmp=$(mktemp "${RUNTIME_DIR}/.nvidia-family.XXXXXXXX") &&
+     printf '%s\n' "${ion_nvidia_family}" > "${family_tmp}" &&
+     chmod 644 "${family_tmp}" &&
      mv -f "${family_tmp}" "${RUNTIME_DIR}/nvidia-family"; then
     log "ION Hades PCI family: ${ion_nvidia_family} (diagnostic; no module switching)"
   else
-    rm -f "${family_tmp}"
+    [ -z "${family_tmp}" ] || rm -f "${family_tmp}"
     log "ION Hades PCI family could not be recorded; retaining existing boot policy"
   fi
 fi
