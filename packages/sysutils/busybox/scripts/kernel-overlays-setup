@@ -60,7 +60,7 @@ if [ -f "${ION_NVIDIA_SELECTOR}" ]; then
     340|580|nouveau|none|mixed|unsupported|unavailable) ;;
     *) ion_nvidia_family=unavailable ;;
   esac
-  printf '%s\\n' "${ion_nvidia_family}" > "${RUNTIME_DIR}/nvidia-family"
+  printf '%s\n' "${ion_nvidia_family}" > "${RUNTIME_DIR}/nvidia-family"
   log "ION Hades PCI family: ${ion_nvidia_family} (diagnostic; no module switching)"
 fi
 
