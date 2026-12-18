@@ -30,6 +30,10 @@ check() {
   printf 'PASS %s\n' "$expected"
 }
 check none
+# Non-NVIDIA graphics must not change the NVIDIA-family decision.
+gpu 0000:00:02.0 0x8086 0x1234
+check none
+rm -rf "$sys/bus/pci/devices/0000:00:02.0"
 gpu 0000:01:00.0 0x10de 0x0874
 check 340
 rm -rf "$sys/bus/pci/devices/0000:01:00.0"
@@ -43,4 +47,9 @@ gpu 0000:01:00.0 0x10de 0xffff
 check unsupported
 gpu 0000:02:00.0 0x10de 0x0876
 check mixed
+# All supported legacy PCI IDs must map to the same 340 family.
+rm -rf "$sys/bus/pci/devices/0000:01:00.0" "$sys/bus/pci/devices/0000:02:00.0"
+gpu 0000:01:00.0 0x10de 0x0876
+gpu 0000:02:00.0 0x10de 0x087d
+check 340
 printf 'HADES_NVIDIA_FAMILY_FIXTURES=PASS\n'
