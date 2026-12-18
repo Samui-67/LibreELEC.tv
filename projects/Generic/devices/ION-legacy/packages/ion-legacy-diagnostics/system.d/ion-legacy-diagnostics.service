@@ -3,7 +3,7 @@ Description=Collect local ION Legacy diagnostics
 After=xorg.service
 RequiresMountsFor=/storage
 ConditionKernelCommandLine=!installer
-ConditionPathExists=/storage/.config/ion-legacy-diagnostics.enabled
+ConditionPathExists=!/storage/.config/ion-legacy-diagnostics.disabled
 
 [Service]
 Type=oneshot

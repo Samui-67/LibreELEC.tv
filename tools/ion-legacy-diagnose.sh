@@ -118,6 +118,10 @@ playback_report() {
     printf 'Kodi log absent or unreadable. Supply --kodi-log PATH if needed.\n'
   fi
 
+  section 'Flatpak handoff and recovery from the current boot'
+  probe systemctl show kodi-run-external.service ion-external-recovery.service -p Id -p ActiveState -p SubState -p Result -p ExecMainStatus
+  probe journalctl -b -u kodi-run-external.service -u ion-external-recovery.service --no-pager -n 100
+
   section 'Active ALSA playback parameters'
   for params in /proc/asound/card*/pcm*p/sub*/hw_params; do
     [ -r "$params" ] || continue
@@ -247,6 +251,10 @@ probe systemctl show kodi-run-external -p ActiveState -p Result -p ExecMainStatu
 probe journalctl -b -u kodi-run-external -u ion-external-recovery --no-pager -n 100
 probe pactl list short sinks
 probe cat /proc/net/snmp
+
+section 'Storage devices and core service state'
+probe /usr/lib/ion-legacy/storage-inventory
+probe systemctl show dbus.service dbus.socket systemd-udevd.service connman.service kodi.service -p Id -p ActiveState -p SubState -p Result -p ExecMainStatus
 
 section 'Services and recent boot events'
 run_probe dmesg 2>&1 | tail -n 200 | redact

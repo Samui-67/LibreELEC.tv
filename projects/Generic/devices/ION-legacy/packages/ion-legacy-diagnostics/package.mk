@@ -18,4 +18,5 @@ makeinstall_target() {
 
 post_install() {
   enable_service ion-legacy-cpu-policy.service
+  enable_service ion-legacy-diagnostics.timer
 }
