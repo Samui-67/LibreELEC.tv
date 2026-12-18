@@ -45,29 +45,28 @@ for config in /storage/.config/xorg.conf /storage/.config/xorg-*.conf /etc/X11/x
         break
     fi
 done
-# Only one NVIDIA family may be activated; preserve original path without packages.
-family=$(/usr/lib/ion-legacy/nvidia-boot-family) || exit 1
-# Hades-style early PCI selection is recorded by kernel-overlays-setup.
-# Until module and userspace manifests are unified, cross-check the early
-# NVIDIA family before loading a driver. Never reinterpret an ambiguous
-# or missing early record as permission to switch stacks.
+# The early Hades selection owns the module and userspace family. The old
+# policy is now only a safety check against the live PCI/module state.
 early_family_file=/run/kernel-overlays/nvidia-family
-if [ -r "$early_family_file" ]; then
-    IFS= read -r early_family < "$early_family_file" || early_family=
-    case "$early_family:$family" in
-        # Missing optional NVIDIA 580 packages may legitimately yield off.
-        # Preserve the existing Nouveau fallback; never activate 580 from off.
-        340:legacy|340:off|580:open|580:off|nouveau:nouveau|nouveau:off|none:skip|none:off) ;;
-        unavailable:*)
-            echo "ION: early Hades PCI probe unavailable; retaining verified boot-family policy" >&2 ;;
-        unsupported:*|mixed:*)
-            echo "ION: early Hades PCI selection is $early_family; refusing ambiguous NVIDIA startup" >&2
-            exit 1 ;;
-        *)
-            echo "ION: early Hades PCI family $early_family conflicts with boot policy $family" >&2
-            exit 1 ;;
-    esac
-fi
+prepared=/run/kernel-overlays/ion-nvidia-stack
+[ -r "$early_family_file" ] && [ -r "$prepared/driver" ] || {
+    echo 'ION: early Hades activation missing; refusing late driver switching' >&2
+    exit 1
+}
+IFS= read -r early_family < "$early_family_file" || exit 1
+[ "$(cat "$prepared/driver")" = "$early_family" ] || exit 1
+case "$early_family" in
+    340) family=legacy ;;
+    580) family=open ;;
+    nouveau) family=nouveau ;;
+    none) family=skip ;;
+    *) echo "ION: invalid early Hades family $early_family" >&2; exit 1 ;;
+esac
+verified=$(/usr/lib/ion-legacy/nvidia-boot-family) || exit 1
+case "$family:$verified" in
+    legacy:legacy|legacy:off|open:open|nouveau:nouveau|nouveau:off|skip:skip) ;;
+    *) echo "ION: early Hades family $family conflicts with live policy $verified" >&2; exit 1 ;;
+esac
 case "$family" in
     open)
         /usr/lib/ion-legacy/nvidia-open-session --check /usr/lib/ion-nvidia/580.196.11
@@ -84,6 +83,12 @@ select_stack() {
     # gpu-stack-select accepts a third argument only when that table exists.
     case "$family" in
         off|skip) /usr/lib/ion-legacy/gpu-stack-select ;;
+        legacy)
+            if [ -r /usr/lib/ion-nvidia/580.196.11/metadata/pci-family.tsv ]; then
+                /usr/lib/ion-legacy/gpu-stack-select /sys /usr/lib/ion-legacy/hardware-inventory /usr/lib/ion-nvidia/580.196.11/metadata/pci-family.tsv
+            else
+                /usr/lib/ion-legacy/gpu-stack-select
+            fi ;;
         *) /usr/lib/ion-legacy/gpu-stack-select /sys /usr/lib/ion-legacy/hardware-inventory /usr/lib/ion-nvidia/580.196.11/metadata/pci-family.tsv ;;
     esac
 }
@@ -139,29 +144,31 @@ if ! /usr/lib/xorg/xorg-configure "$stack" "$generated"; then
     exit 1
 fi
 [ -s "$args" ] && [ -e "$marker" ] || exit 1
-# Verify the GL dispatch link installed by the existing configurator.
-case "$stack" in nvidia-legacy) expected=/usr/lib/libGL_nvidia-legacy.so.1 ;; *) expected=/usr/lib/libGL_glvnd.so.1 ;; esac
-[ "$(readlink /var/lib/libGL.so)" = "$expected" ] && [ -r "$expected" ] || exit 1
-# Hades principle: kernel module, Xorg vendor driver and GLX/VDPAU
-# dispatch must resolve to one selected family before Xorg starts.
+# Validate the actual public aliases against the one published early tree.
 case "$stack" in
-    nvidia-open)
-        prefix=/usr/lib/ion-nvidia/580.196.11
-        [ "$(cat /sys/module/nvidia/version 2>/dev/null || true)" = 580.196.11 ] || exit 1
-        [ "$(readlink /var/lib/nvidia_drv.so)" = "$prefix/xorg/drivers/nvidia_drv.so" ] || exit 1
-        [ "$(readlink /var/lib/libGLX_indirect.so.0)" = "$prefix/lib/libGLX_nvidia.so.0" ] || exit 1
-        [ "$(readlink /var/lib/libvdpau_nvidia.so.1)" = "$prefix/lib/vdpau/libvdpau_nvidia.so.1" ] || exit 1
-        ;;
+    nvidia-legacy|nvidia-open) links="$prepared" ;;
+    *) links="$prepared/mesa" ;;
+esac
+check_link() {
+    [ "$(readlink "/var/lib/$1")" = "$links/$2" ] &&
+      [ -s "$links/$2" ] &&
+      [ "$(readlink -f "/var/lib/$1")" = "$(readlink -f "$links/$2")" ]
+}
+for link in libGL.so libGLX.so libGLX_indirect.so.0 libglx.so; do
+    check_link "$link" "$link" || exit 1
+done
+case "$stack" in
     nvidia-legacy)
-        [ "$(cat /sys/module/nvidia/version 2>/dev/null || true)" = 340.108 ] || exit 1
-        [ "$(readlink /var/lib/nvidia_drv.so)" = /usr/lib/xorg/modules/drivers/nvidia-legacy_drv.so ] || exit 1
-        [ "$(readlink /var/lib/libGLX_indirect.so.0)" = /usr/lib/libGL_nvidia-legacy.so.1 ] || exit 1
-        [ "$(readlink /var/lib/libvdpau_nvidia.so.1)" = /usr/lib/vdpau/libvdpau_nvidia-legacy.so.1 ] || exit 1
-        ;;
-    *)
-        [ "$(readlink /var/lib/libglx.so)" = /usr/lib/xorg/modules/extensions/libglx_mesa.so ] || exit 1
-        [ "$(readlink /var/lib/libGLX_indirect.so.0)" = /usr/lib/libGLX_mesa.so.0 ] || exit 1
-        ;;
+        [ "$(cat /sys/module/nvidia/version 2>/dev/null || true)" = 340.108 ] || exit 1 ;;
+    nvidia-open)
+        [ "$(cat /sys/module/nvidia/version 2>/dev/null || true)" = 580.196.11 ] || exit 1 ;;
+esac
+case "$stack" in
+    nvidia-legacy|nvidia-open)
+        for link in nvidia_drv.so libnvidia-ml.so.1 libvdpau_nvidia.so.1 nvidia-smi; do
+            check_link "$link" "$link" || exit 1
+        done
+        check_link libvdpau_nvidia.so libvdpau_nvidia.so.1 || exit 1 ;;
 esac
 state_tmp=$(mktemp /run/libreelec/.ion-gpu-stack.XXXXXXXX)
 printf '%s\n' "$selection" > "$state_tmp"

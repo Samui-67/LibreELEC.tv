@@ -13,20 +13,25 @@ for variant in [root]:
   def write(path,s,mode=0o644):
    t=f/path;t.write_text(s);t.chmod(mode)
   write('run/kernel-overlays/nvidia-family','none\n')
+  (f/'run/kernel-overlays/ion-nvidia-stack/mesa').mkdir(parents=True)
+  write('run/kernel-overlays/ion-nvidia-stack/driver','none\n')
   write('usr/lib/ion-legacy/nvidia-boot-family','#!/bin/sh\necho skip\n',0o755)
   write('usr/lib/ion-legacy/gpu-stack-select','#!/bin/sh\nprintf "amdgpu\\t0000:01:00.0\\tamd-mesa\\t1\\n"\n',0o755)
-  for name in ['usr/lib/libGL_glvnd.so.1','usr/lib/libGLX_mesa.so.0','usr/lib/xorg/modules/extensions/libglx_mesa.so']:
+  for name in ['usr/lib/libGL_glvnd.so.1','usr/lib/libGLX_glvnd.so.0','usr/lib/libGLX_mesa.so.0','usr/lib/xorg/modules/extensions/libglx_mesa.so']:
    write(name,'fixture')
+  for name,target in {'libGL.so':'usr/lib/libGL_glvnd.so.1','libGLX.so':'usr/lib/libGLX_glvnd.so.0','libGLX_indirect.so.0':'usr/lib/libGLX_mesa.so.0','libglx.so':'usr/lib/xorg/modules/extensions/libglx_mesa.so'}.items():
+   (f/'run/kernel-overlays/ion-nvidia-stack/mesa'/name).symlink_to(f/target)
   write('usr/lib/xorg/xorg-configure',f'''#!/bin/sh
 if [ -e "{f}/wait" ]; then
   touch "{f}/waiting"
   while [ -e "{f}/wait" ]; do sleep 0.05; done
 fi
 touch "{f}/var/run/xorg-configure.done"
-printf 'XORG_ARGS=""\\n' > "{f}/run/libreelec/xorg-settings.conf"
-ln -sf "{f}/usr/lib/xorg/modules/extensions/libglx_mesa.so" "{f}/var/lib/libglx.so"
-ln -sf "{f}/usr/lib/libGLX_mesa.so.0" "{f}/var/lib/libGLX_indirect.so.0"
-if [ -e "{f}/fail" ]; then ln -sf "{f}/wrong" "{f}/var/lib/libGL.so"; else ln -sf "{f}/usr/lib/libGL_glvnd.so.1" "{f}/var/lib/libGL.so"; fi
+printf 'XORG_ARGS=""\n' > "{f}/run/libreelec/xorg-settings.conf"
+for link in libGL.so libGLX.so libGLX_indirect.so.0 libglx.so; do
+  ln -sf "{f}/run/kernel-overlays/ion-nvidia-stack/mesa/$link" "{f}/var/lib/$link"
+done
+if [ -e "{f}/fail" ]; then ln -sf "{f}/wrong" "{f}/var/lib/libGL.so"; fi
 ''',0o755)
   # Relocate the production selector only; do not invoke real Xorg or modules.
   s=(variant/p).read_text()

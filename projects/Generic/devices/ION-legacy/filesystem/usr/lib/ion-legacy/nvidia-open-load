@@ -23,15 +23,11 @@ case "${1:-}" in
   *) exit 2 ;;
 esac
 [ "$release" = 7.4.0-rc6 ] || fail 'unexpected running kernel release'
-# Respect the Hades-style early PCI choice even when invoked outside Xorg.
-# Missing/unavailable diagnostics retain the existing verified boot policy.
-early=/run/kernel-overlays/nvidia-family
-if [ "$mode" = activate ] && [ -r "$early" ]; then
-  IFS= read -r early_family < "$early" || early_family=
-  case "$early_family" in
-    580|unavailable) ;;
-    *) fail "early PCI family $early_family does not authorize NVIDIA 580" ;;
-  esac
+# The early overlay is authoritative; never insert a private module outside it.
+prepared=/run/kernel-overlays/ion-nvidia-stack
+if [ "$mode" = activate ]; then
+  [ "$(cat /run/kernel-overlays/nvidia-family 2>/dev/null)" = 580 ] &&
+  [ "$(cat "$prepared/driver" 2>/dev/null)" = 580 ] || fail 'early Hades selection does not authorize 580'
 fi
 table=$prefix/metadata/pci-family.tsv
 [ "$("$policy" "$sys" "$table")" = open ] || fail 'boot policy does not permit NVIDIA 580'
@@ -41,6 +37,10 @@ mods=$prefix/modules/$release
 awk 'NF!=2 || length($1)!=64 || $1 !~ /^[0-9a-f]+$/ || $2 !~ /^\.\/(nvidia|nvidia-modeset|nvidia-drm|nvidia-uvm|nvidia-peermem)\.ko$/ {bad=1} {seen[$2]++} END {if (NR!=5 || bad) exit 1; for (n in seen) if (seen[n]!=1) exit 1}' "$mods/SHA256SUMS" || fail 'invalid module manifest'
 for m in nvidia nvidia-modeset nvidia-drm nvidia-uvm nvidia-peermem; do
   [ -f "$mods/$m.ko" ] && [ ! -L "$mods/$m.ko" ] || fail "missing private module $m"
+  if [ "$mode" = activate ]; then
+    [ "$(readlink "$prepared/modules/$m.ko")" = "$mods/$m.ko" ] &&
+      [ "$(readlink "/run/kernel-overlays/modules/$release/nvidia/$m.ko")" = "$mods/$m.ko" ] || fail "early module link mismatch $m"
+  fi
 done
 (cd "$mods" && sha256sum -c SHA256SUMS >/dev/null) || fail 'module integrity mismatch'
 for f in gsp_ga10x.bin gsp_tu10x.bin; do
@@ -66,8 +66,8 @@ for m in nvidia nvidia-modeset nvidia-drm nvidia-uvm; do
   # Re-evaluate the entire hardware policy immediately before each insertion.
   [ "$("$policy" "$sys" "$table")" = open ] || fail 'policy changed; reboot required'
   case "$m" in
-    nvidia-drm) insmod "$mods/$m.ko" modeset=1 || fail "insertion failed for $m; reboot required" ;;
-    *) insmod "$mods/$m.ko" || fail "insertion failed for $m; reboot required" ;;
+    nvidia-drm) insmod "$prepared/modules/$m.ko" modeset=1 || fail "insertion failed for $m; reboot required" ;;
+    *) insmod "$prepared/modules/$m.ko" || fail "insertion failed for $m; reboot required" ;;
   esac
   [ -d "$sys/module/$name" ] || fail "module $m not visible after insertion"
   [ "$(cat "$sys/module/nvidia/version")" = 580.196.11 ] || fail 'unexpected loaded driver version'

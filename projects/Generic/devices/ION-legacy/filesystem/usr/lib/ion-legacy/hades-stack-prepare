@@ -41,6 +41,13 @@ mesa_links() {
     link_member libGLX.so /usr/lib/libGLX_glvnd.so.0
     link_member libglx.so /usr/lib/xorg/modules/extensions/libglx_mesa.so
 }
+# The display may be driven by an AMD/Intel GPU even when the selected NVIDIA
+# module family is present. Neutral Mesa links are immutable in every stack.
+mkdir "$tmp/mesa"
+link_member mesa/libGL.so /usr/lib/libGL_glvnd.so.1
+link_member mesa/libGLX.so /usr/lib/libGLX_glvnd.so.0
+link_member mesa/libGLX_indirect.so.0 /usr/lib/libGLX_mesa.so.0
+link_member mesa/libglx.so /usr/lib/xorg/modules/extensions/libglx_mesa.so
 case "$family" in
   340)
     link_member modules/nvidia.ko /usr/lib/nvidia-legacy/nvidia.ko

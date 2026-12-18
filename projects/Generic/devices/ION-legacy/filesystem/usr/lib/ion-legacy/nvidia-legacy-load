@@ -4,13 +4,13 @@
 set -eu
 # Apply the same early PCI-family guard as the modern NVIDIA loader.
 early=/run/kernel-overlays/nvidia-family
-if [ -r "$early" ]; then
-  IFS= read -r early_family < "$early" || early_family=
-  case "$early_family" in
-    340|unavailable) ;;
-    *) echo "ION: early PCI family $early_family does not authorize NVIDIA 340" >&2; exit 1 ;;
-  esac
-fi
+prepared=/run/kernel-overlays/ion-nvidia-stack
+[ "$(cat "$early" 2>/dev/null)" = 340 ] &&
+  [ "$(cat "$prepared/driver" 2>/dev/null)" = 340 ] &&
+  [ "$(readlink "$prepared/modules/nvidia.ko")" = /usr/lib/nvidia-legacy/nvidia.ko ] &&
+  [ "$(readlink "/run/kernel-overlays/modules/$(uname -r)/nvidia/nvidia.ko")" = /usr/lib/nvidia-legacy/nvidia.ko ] || {
+    echo 'ION: legacy module is not selected by early Hades activation' >&2; exit 1;
+  }
 case "$(/usr/lib/ion-legacy/nvidia-boot-family)" in
  off|legacy) ;;
  *) echo 'ION: NVIDIA 340 modprobe rejected by boot-family policy' >&2; exit 1 ;;
