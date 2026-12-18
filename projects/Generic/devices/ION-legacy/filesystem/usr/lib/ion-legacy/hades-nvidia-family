@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-2.0-only
 # Based on the PCI-first selection approach in Hades' nvidia/stack-select.
 # ION adaptation: report the supported NVIDIA family without loading modules
-# or changing the active graphics stack. Not yet wired into early boot; this selector is diagnostic only.
+# or changing the active graphics stack. Invoked during kernel-overlay setup; does not activate any driver.
 set -eu
 export LC_ALL=C
 sys=${1:-/sys}
