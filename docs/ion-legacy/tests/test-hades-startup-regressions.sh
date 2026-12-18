@@ -8,16 +8,34 @@ set -eu
 if [ "${ION_HADES_TEST_LOGGED:-0}" != 1 ]; then
   logdir="${HOME:?}/Downloads"
   mkdir -p "$logdir"
-  log="$logdir/U152-Hades-Startup-$(date +%Y%m%d-%H%M%S)-$$.log"
+  log=$(mktemp "$logdir/U152-Hades-Startup-$(date +%Y%m%d-%H%M%S)-XXXXXXXX.log")
   status_file=$(mktemp)
-  trap 'rm -f "$status_file"' EXIT HUP INT TERM
-  (
-    ION_HADES_TEST_LOGGED=1 sh "$0"
-    printf '%s\n' "$?" > "$status_file"
-  ) 2>&1 | tee "$log"
-  status=$(cat "$status_file" 2>/dev/null || echo 1)
-  printf 'LOG: %s\n' "$log"
-  exit "$status"
+  trap 'rm -f "$status_file"' EXIT
+  trap 'exit 1' HUP INT TERM
+  if (
+    if ION_HADES_TEST_LOGGED=1 sh "$0"; then
+      child_status=0
+    else
+      child_status=$?
+    fi
+    printf '%s\n' "$child_status" > "$status_file"
+    printf 'TEST_EXIT=%s\n' "$child_status"
+  ) 2>&1 | tee "$log"; then
+    tee_status=0
+  else
+    tee_status=$?
+  fi
+  status=$(cat "$status_file" 2>/dev/null || true)
+  case "$status" in
+    ''|*[!0-9]*) status=125 ;;
+  esac
+  # Record the logger's own exit status and propagate a logging failure too.
+  if ! printf 'TEE_EXIT=%s\nLOG: %s\n' "$tee_status" "$log" >> "$log"; then
+    [ "$tee_status" -ne 0 ] || tee_status=1
+  fi
+  printf 'TEE_EXIT=%s\nLOG: %s\n' "$tee_status" "$log"
+  [ "$status" -eq 0 ] || exit "$status"
+  exit "$tee_status"
 fi
 repo=$(CDPATH= cd -- "$(dirname -- "$0")/../../.." && pwd)
 cd "$repo"
