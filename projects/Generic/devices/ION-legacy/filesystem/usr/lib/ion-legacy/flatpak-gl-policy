@@ -19,11 +19,11 @@ case "${1:-}" in
     scope=$2; flatpak=$3; driver=$4
     case "$scope" in --system|--user) ;; *) exit 2 ;; esac
     case "$driver" in
-      default|nvidia-340-108) exit 0 ;; # existing 340 checks remain unchanged
-      nvidia-580-196-11) ;;
+      default) exit 0 ;;
+      nvidia-340-108|nvidia-580-196-11) ;;
       *) exit 2 ;;
     esac
-    ref=runtime/org.freedesktop.Platform.GL.nvidia-580-196-11/x86_64/1.4
+    ref="runtime/org.freedesktop.Platform.GL.$driver/x86_64/1.4"
     actual=$("$0" --exec "$flatpak" info "$scope" --show-ref "$ref" 2>/dev/null) || actual=
     if [ "$actual" != "$ref" ] && [ "$scope" = --user ]; then
         actual=$("$0" --exec "$flatpak" info --system --show-ref "$ref" 2>/dev/null) || actual=
