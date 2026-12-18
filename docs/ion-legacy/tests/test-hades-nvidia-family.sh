@@ -52,10 +52,10 @@ mv "$table.saved" "$table"
 rm -rf "$sys/bus/pci/devices/0000:01:00.0"
 gpu 0000:01:00.0 0x10de 0x1e04
 check 580
-# A different 340-candidate PCI ID is not supported by the ION-only 340 loader.
+# A non-ION 340-candidate PCI ID must fall back to Nouveau, not 340.
 printf '0x1234\t-\t-\t340-candidate\n' >> "$table"
 printf '0x1234\n' > "$sys/bus/pci/devices/0000:01:00.0/device"
-check unsupported
+check nouveau
 printf '0x1e04\n' > "$sys/bus/pci/devices/0000:01:00.0/device"
 sed -i '$d' "$table"
 check 580
