@@ -31,9 +31,8 @@ apply_overlay() {
   esac
 
   if [ -d "${modules_overlay_dir}" ]; then
-    GOT_MODULE_OVERLAY="yes"
-
     if cp -rfs "${modules_overlay_dir}"/* "${MODULES_DIR}"; then
+      GOT_MODULE_OVERLAY="yes"
       log "added modules from $modules_overlay_dir"
     else
       log "failed to add modules from $modules_overlay_dir"
