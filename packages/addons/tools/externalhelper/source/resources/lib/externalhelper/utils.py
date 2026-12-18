@@ -272,12 +272,23 @@ def run_external_program(
                 os.path.join(addon.getAddonInfo('path'), 'bin', 'start-plain-session'),
                 executable, *(args or [])]
         try:
-            subprocess.run(cmd, capture_output=True, text=True, timeout=15, check=True)
+            result = subprocess.run(cmd, capture_output=True, text=True, timeout=15)
         except (OSError, subprocess.SubprocessError) as error:
-            xbmc.log(f'ION X11 session start failed: {error}', xbmc.LOGERROR)
+            xbmc.log(f'ION X11 session submission failed: {error}', xbmc.LOGERROR)
             xbmcgui.Dialog().notification(name, addon.getLocalizedString(30304),
                                           xbmcgui.NOTIFICATION_ERROR)
             return False
+        if result.returncode:
+            xbmc.log(
+                f'ION X11 session submission failed (exit {result.returncode}): '
+                f'{result.stderr.strip() or result.stdout.strip()}',
+                xbmc.LOGERROR)
+            xbmcgui.Dialog().notification(name, addon.getLocalizedString(30304),
+                                          xbmcgui.NOTIFICATION_ERROR)
+            return False
+        # A successful systemd-run submission does not mean the Flatpak launched.
+        # The unit's later failures are recorded in the system journal.
+        xbmc.log('ION X11 external session submitted to kodi-run-external.service', xbmc.LOGINFO)
         return True
 
     if displayconfig is not None:
