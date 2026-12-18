@@ -54,9 +54,12 @@ case "$family" in
     *) echo 'ION: incomplete packages or conflicting NVIDIA hardware; refusing automatic startup' >&2; exit 1 ;;
 esac
 select_stack() {
-    if [ "$family" = off ]; then /usr/lib/ion-legacy/gpu-stack-select
-    else /usr/lib/ion-legacy/gpu-stack-select /sys /usr/lib/ion-legacy/hardware-inventory /usr/lib/ion-nvidia/580.196.11/metadata/pci-family.tsv
-    fi
+    # No NVIDIA display GPU: do not require the optional NVIDIA PCI table.
+    # gpu-stack-select accepts a third argument only when that table exists.
+    case "$family" in
+        off|skip) /usr/lib/ion-legacy/gpu-stack-select ;;
+        *) /usr/lib/ion-legacy/gpu-stack-select /sys /usr/lib/ion-legacy/hardware-inventory /usr/lib/ion-nvidia/580.196.11/metadata/pci-family.tsv ;;
+    esac
 }
 i=0
 while ! selection=$(select_stack); do
