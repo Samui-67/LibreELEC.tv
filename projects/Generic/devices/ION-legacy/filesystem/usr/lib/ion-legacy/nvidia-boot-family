@@ -35,10 +35,23 @@ if [ ! -e "$prefix" ] && [ ! -L "$prefix" ]; then
       exit 0
     }
   fi
+  # With a loaded 340 driver, every NVIDIA display function must be one
+  # of the three ION PCI IDs approved for the proprietary legacy package.
+  if [ -d "$sys/module/nvidia" ]; then
+    for p in "$sys"/bus/pci/devices/*; do
+      [ -d "$p" ] || continue
+      [ "$(cat "$p/vendor" 2>/dev/null || true)" = 0x10de ] || continue
+      case "$(cat "$p/class" 2>/dev/null || true)" in 0x03????) ;; *) continue ;; esac
+      case "$(cat "$p/device" 2>/dev/null || true)" in
+        0x0874|0x0876|0x087d) ;;
+        *) echo blocked; exit 0 ;;
+      esac
+    done
+  fi
   echo off
   exit 0
 fi
-[ -r "$prefix/metadata/pci-family.tsv" ] && [ -s "$prefix/modules/$release/SHA256SUMS" ] || { echo blocked; exit 0; }
+[ -r "$prefix/metadata/pci-family.tsv" && [ -s "$prefix/modules/$release/SHA256SUMS" ] || { echo blocked; exit 0; }
 family=$("${0%/*}/nvidia-boot-policy" "$sys" "$prefix/metadata/pci-family.tsv") || exit 1
 case "$family" in
  legacy)
