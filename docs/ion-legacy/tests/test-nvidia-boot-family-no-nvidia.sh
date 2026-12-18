@@ -41,4 +41,8 @@ printf '0x10de\n' > "$sys/bus/pci/devices/0000:00:02.0/vendor"
 check blocked
 rmdir "$tmp/missing-nvidia-580"
 check off
+# An unavailable PCI inventory must never be treated as an AMD/Intel system.
+mv "$sys/bus/pci/devices" "$sys/bus/pci/devices.hidden"
+check blocked
+mv "$sys/bus/pci/devices.hidden" "$sys/bus/pci/devices"
 printf 'NVIDIA_BOOT_FAMILY_NO_NVIDIA=PASS\n'
