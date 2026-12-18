@@ -8,7 +8,6 @@ export LC_ALL=C
 sys=${1:-/sys}
 table=${2:-/usr/lib/ion-nvidia/580.196.11/metadata/pci-family.tsv}
 [ "$#" -le 2 ] && [ -d "$sys/bus/pci/devices" ] || exit 2
-[ -r "$table" ] || { echo unavailable; exit 0; }
 found=0
 family=
 for pci in "$sys"/bus/pci/devices/*; do
@@ -21,6 +20,7 @@ for pci in "$sys"/bus/pci/devices/*; do
   case "$device" in
     0x0874|0x0876|0x087d) candidate=340 ;;
     *)
+      if [ ! -r "$table" ]; then echo unavailable; exit 0; fi
       candidate=$(awk -F '\t' -v d="$device" -v sv="$subsystem_vendor" -v sd="$subsystem_device" '
         $1==d && $2==sv && $3==sd { exact=$4 }
         $1==d && $2=="-" && $3=="-" { generic=$4 }
