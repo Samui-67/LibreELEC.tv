@@ -23,6 +23,16 @@ case "${1:-}" in
   *) exit 2 ;;
 esac
 [ "$release" = 7.4.0-rc6 ] || fail 'unexpected running kernel release'
+# Respect the Hades-style early PCI choice even when invoked outside Xorg.
+# Missing/unavailable diagnostics retain the existing verified boot policy.
+early=/run/kernel-overlays/nvidia-family
+if [ "$mode" = activate ] && [ -r "$early" ]; then
+  IFS= read -r early_family < "$early" || early_family=
+  case "$early_family" in
+    580|unavailable) ;;
+    *) fail "early PCI family $early_family does not authorize NVIDIA 580" ;;
+  esac
+fi
 table=$prefix/metadata/pci-family.tsv
 [ "$("$policy" "$sys" "$table")" = open ] || fail 'boot policy does not permit NVIDIA 580'
 mods=$prefix/modules/$release
