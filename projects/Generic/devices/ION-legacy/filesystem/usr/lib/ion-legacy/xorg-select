@@ -31,7 +31,7 @@ early_family_file=/run/kernel-overlays/nvidia-family
 if [ -r "$early_family_file" ]; then
     IFS= read -r early_family < "$early_family_file" || early_family=
     case "$early_family:$family" in
-        340:legacy|340:off|580:open|nouveau:nouveau|none:skip|none:off) ;;
+        # Missing optional NVIDIA 580 packages may legitimately yield off.\n        # Preserve the existing Nouveau fallback; never activate 580 from off.\n        340:legacy|340:off|580:open|580:off|nouveau:nouveau|nouveau:off|none:skip|none:off) ;;
         unavailable:*)
             echo "ION: early Hades PCI probe unavailable; retaining verified boot-family policy" >&2 ;;
         unsupported:*|mixed:*)
