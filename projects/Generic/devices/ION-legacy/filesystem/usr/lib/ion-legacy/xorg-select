@@ -23,6 +23,23 @@ for config in /storage/.config/xorg.conf /storage/.config/xorg-*.conf /etc/X11/x
 done
 # Only one NVIDIA family may be activated; preserve original path without packages.
 family=$(/usr/lib/ion-legacy/nvidia-boot-family) || exit 1
+# Hades-style early PCI selection is recorded by kernel-overlays-setup.
+# Until module and userspace manifests are unified, cross-check the early
+# NVIDIA family before loading a driver. Never reinterpret an ambiguous
+# or missing early record as permission to switch stacks.
+early_family_file=/run/kernel-overlays/nvidia-family
+if [ -r "$early_family_file" ]; then
+    IFS= read -r early_family < "$early_family_file" || early_family=
+    case "$early_family:$family" in
+        340:legacy|340:off|580:open|nouveau:nouveau|none:skip|none:off) ;;
+        unavailable:*|unsupported:*|mixed:*)
+            echo "ION: early Hades PCI selection is $early_family; refusing ambiguous NVIDIA startup" >&2
+            exit 1 ;;
+        *)
+            echo "ION: early Hades PCI family $early_family conflicts with boot policy $family" >&2
+            exit 1 ;;
+    esac
+fi
 case "$family" in
     open)
         /usr/lib/ion-legacy/nvidia-open-session --check /usr/lib/ion-nvidia/580.196.11
