@@ -47,6 +47,10 @@ mkdir -p "$sys/module/nvidia"
 printf '580.196.11\n' > "$sys/module/nvidia/version"
 check blocked
 printf '340.108\n' > "$sys/module/nvidia/version"
+# Only ION PCI IDs may use the already-loaded 340 fallback.
+printf '0x1e04\n' > "$sys/bus/pci/devices/0000:00:02.0/device"
+check blocked
+printf '0x0874\n' > "$sys/bus/pci/devices/0000:00:02.0/device"
 check off
 rm -rf "$sys/module/nvidia"
 # An unavailable PCI inventory must never be treated as an AMD/Intel system.
