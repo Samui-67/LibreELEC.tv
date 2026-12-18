@@ -2,6 +2,23 @@
 # SPDX-License-Identifier: GPL-2.0-only
 # Run from the repository; no image build, module load or GPU modification.
 set -eu
+# Capture both stdout and stderr in a uniquely numbered Downloads log.
+# Re-exec once with tee; PIPESTATUS is unavailable in POSIX sh, so write
+# the child exit status to a separate file and propagate it.
+if [ "${ION_HADES_TEST_LOGGED:-0}" != 1 ]; then
+  logdir="${HOME:?}/Downloads"
+  mkdir -p "$logdir"
+  log="$logdir/U152-Hades-Startup-$(date +%Y%m%d-%H%M%S)-$.log"
+  status_file=$(mktemp)
+  trap 'rm -f "$status_file"' EXIT HUP INT TERM
+  (
+    ION_HADES_TEST_LOGGED=1 sh "$0"
+    printf '%s\\n' "$?" > "$status_file"
+  ) 2>&1 | tee "$log"
+  status=$(cat "$status_file" 2>/dev/null || echo 1)
+  printf 'LOG: %s\\n' "$log"
+  exit "$status"
+fi
 repo=$(CDPATH= cd -- "$(dirname -- "$0")/../../.." && pwd)
 cd "$repo"
 for script in \
