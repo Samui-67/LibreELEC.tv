@@ -20,6 +20,15 @@ check() {
   printf 'PASS %s\n' "$expected"
 }
 check skip
+# Intel-only display hardware follows the same package-independent path.
+printf '0x8086\n' > "$sys/bus/pci/devices/0000:00:02.0/vendor"
+check skip
+printf '0x1002\n' > "$sys/bus/pci/devices/0000:00:02.0/vendor"
+# NVIDIA non-display PCI functions must not force a display-driver policy.
+mkdir -p "$sys/bus/pci/devices/0000:00:03.0"
+printf '0x10de\n' > "$sys/bus/pci/devices/0000:00:03.0/vendor"
+printf '0x040300\n' > "$sys/bus/pci/devices/0000:00:03.0/class"
+check skip
 # Also skip when the optional package exists but is incomplete.
 mkdir -p "$tmp/missing-nvidia-580"
 check skip
