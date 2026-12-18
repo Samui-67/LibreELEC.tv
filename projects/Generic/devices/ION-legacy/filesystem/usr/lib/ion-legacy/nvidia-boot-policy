@@ -39,7 +39,7 @@ $1=="GPU" {
     else {
         k=d SUBSEP sv SUBSEP sd; b=d SUBSEP "-" SUBSEP "-"
         c=(k in entry)?entry[k]:((b in entry)?entry[b]:"unknown")
-        if (c=="340-candidate") family="legacy"
+        if (c=="340-candidate") family="nouveau" # ION-only 340 IDs handled above
         else if (c=="580-open-candidate") family="open"
         else if (c=="580-proprietary-only-candidate" || c=="other-legacy-candidate") family="nouveau"
         else { bad=1; next }
