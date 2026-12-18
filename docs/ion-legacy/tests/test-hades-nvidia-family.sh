@@ -36,6 +36,10 @@ check none
 rm -rf "$sys/bus/pci/devices/0000:00:02.0"
 gpu 0000:01:00.0 0x10de 0x0874
 check 340
+# NVIDIA 340 must be recognized even without the optional 580 metadata.
+mv "$table" "$table.saved"
+check 340
+mv "$table.saved" "$table"
 rm -rf "$sys/bus/pci/devices/0000:01:00.0"
 gpu 0000:01:00.0 0x10de 0x1e04
 check 580
