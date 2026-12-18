@@ -48,6 +48,11 @@ if [ ! -e "$prefix" ] && [ ! -L "$prefix" ]; then
       esac
     done
   fi
+  # Never report 'off' while a competing NVIDIA/Nouveau stack is live.
+  # The 340 module alone is permitted for the supported ION fallback.
+  for m in nouveau nvidia_modeset nvidia_drm nvidia_uvm nvidia_peermem; do
+    [ ! -d "$sys/module/$m" ] || { echo blocked; exit 0; }
+  done
   echo off
   exit 0
 fi
