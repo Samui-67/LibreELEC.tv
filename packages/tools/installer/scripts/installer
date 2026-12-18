@@ -279,6 +279,17 @@ LABEL linux
  APPEND boot=UUID=$UUID_SYSTEM disk=UUID=$UUID_STORAGE $SYSLINUX_PARAMETERS quiet
 EOF
 
+    # Keep the normal entry and offer VBE mode discovery for ION installs.
+    if grep -qx 'DISTRO_DEVICE="ION-legacy"' /etc/os-release; then
+      ION_VIDEO_TEST_ARGS="$(printf '%s\n' "$SYSLINUX_PARAMETERS" | sed 's/^vga=0x318 /vga=ask /')"
+      cat << EOF >> $TMPDIR/part1/syslinux.cfg
+
+LABEL linux-video
+ KERNEL /KERNEL
+ APPEND boot=UUID=$UUID_SYSTEM disk=UUID=$UUID_STORAGE $ION_VIDEO_TEST_ARGS quiet
+EOF
+    fi
+
     cat << EOF > $TMPDIR/part1/EFI/BOOT/grub.cfg
 set timeout="0"
 set default="@DISTRONAME@"
