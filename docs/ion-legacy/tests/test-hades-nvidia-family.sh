@@ -1,0 +1,46 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Read-only fixture tests for the staged Hades-style NVIDIA PCI selector.
+# Usage: sh docs/ion-legacy/tests/test-hades-nvidia-family.sh
+set -eu
+repo=$(CDPATH= cd -- "$(dirname -- "$0")/../../.." && pwd)
+selector="$repo/projects/Generic/devices/ION-legacy/filesystem/usr/lib/ion-legacy/hades-nvidia-family"
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT HUP INT TERM
+sys="$tmp/sys"
+mkdir -p "$sys/bus/pci/devices"
+table="$tmp/pci-family.tsv"
+printf '0x1e04\t-\t-\t580-open-candidate\n0x1b80\t-\t-\t580-proprietary-only-candidate\n' > "$table"
+gpu() {
+  path="$sys/bus/pci/devices/$1"
+  mkdir -p "$path"
+  printf '%s\n' "$2" > "$path/vendor"
+  printf '%s\n' "$3" > "$path/device"
+  printf '0x030000\n' > "$path/class"
+  printf '0x0000\n' > "$path/subsystem_vendor"
+  printf '0x0000\n' > "$path/subsystem_device"
+}
+check() {
+  expected=$1
+  actual=$(sh "$selector" "$sys" "$table")
+  [ "$actual" = "$expected" ] || {
+    printf 'FAIL expected=%s actual=%s\n' "$expected" "$actual" >&2
+    exit 1
+  }
+  printf 'PASS %s\n' "$expected"
+}
+check none
+gpu 0000:01:00.0 0x10de 0x0874
+check 340
+rm -rf "$sys/bus/pci/devices/0000:01:00.0"
+gpu 0000:01:00.0 0x10de 0x1e04
+check 580
+rm -rf "$sys/bus/pci/devices/0000:01:00.0"
+gpu 0000:01:00.0 0x10de 0x1b80
+check nouveau
+rm -rf "$sys/bus/pci/devices/0000:01:00.0"
+gpu 0000:01:00.0 0x10de 0xffff
+check unsupported
+gpu 0000:02:00.0 0x10de 0x0876
+check mixed
+printf 'HADES_NVIDIA_FAMILY_FIXTURES=PASS\n'
