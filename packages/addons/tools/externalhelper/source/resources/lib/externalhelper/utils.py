@@ -146,7 +146,18 @@ def choose_external_alsa(profile, preference, audiodevice, hdmi_names=()):
     if preference == 'pulse':
         return None
     if preference == 'kodi':
-        return alsa or None
+        if profile == 'nvidia-340' or not alsa:
+            return alsa or None
+        # Kodi's saved ALSA choice may refer to a different machine. Never
+        # hand a stale HDMI PCM to the external PulseAudio session.
+        if alsa.startswith('hdmi:CARD='):
+            names = sorted(set(hdmi_names))
+            if alsa in names:
+                return alsa
+            if len(names) == 1:
+                return names[0]
+            raise ValueError('Kodi HDMI PCM is unavailable; select a valid audio output')
+        return alsa
     if preference != 'hdmi':
         raise ValueError('Unknown external audio preference')
     if profile == 'nvidia-340':
@@ -191,7 +202,7 @@ def ion_session_options(app, displayconfig, audiodevice, pulseaudio):
                                      settings.getString('ion_refresh'), app, displayconfig)
     if pulseaudio and settings.getBool('ion_audio_release'):
         audio = settings.getString('ion_audio')
-        names = listed_hdmi_pcm() if audio == 'hdmi' and profile == 'mesa' else ()
+        names = listed_hdmi_pcm() if profile != 'nvidia-340' and audio in ('hdmi', 'kodi', 'auto') else ()
         device = choose_external_alsa(profile, audio, audiodevice, names)
         if device:
             options['ION_EXTERNAL_ALSA'] = device
