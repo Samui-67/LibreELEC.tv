@@ -10,7 +10,31 @@ Starting with NVIDIA ION, the experimental Linux 7.4 branch now extends
 its scope to other Intel, AMD and NVIDIA platforms while preserving the
 established Linux 6.6 ION reference.
 
-## Current milestone — 15 December 2026
+## Current milestone — 18–19 December 2026
+
+The [Hades-inspired graphics initialization](docs/ion-legacy/HADES-U157-U159.md)
+has reached physical testing with U161. The pinned
+[LibreELEC-Hades reference](https://github.com/hadesdevls/LibreELEC-Hades/tree/221ceeda886afcf69747b9f8226c9f792a3f68d2)
+was adapted for the existing ION package structure, retaining X11,
+the native NVIDIA and Mesa stacks, and LibreELEC's bootloader.
+
+The private U161 image (source `5bb60c4970867298e90aaefbee5236f374e4443b`)
+boots on the HP EliteDesk 705 G4 (Ryzen 5 2400G, Radeon Vega 11).
+U163 verifies direct AMDGPU/Mesa rendering, network, D-Bus and
+RetroArch installation; the physical early splash is reported visible.
+The ASRock ION 330 is also a test target; the maintainer reports a
+pre-launch failure affecting the shared Flatpak launchers.
+The Firebat is solely the compilation and remote management host,
+not a hardware test target.
+
+The new NVMe automount and Flatpak graphics-runtime corrections
+have passed isolated source regression tests. Hardware mount,
+application startup, actual accelerated video decoding, optical
+media and cross-device regression tests remain open. See
+[the U163–U166 validation log](docs/ion-legacy/U163-U166-RUNTIME-VALIDATION.md).
+No public binary release is offered.
+
+## Historical milestone — 15 December 2026
 
 **The first universal x86-64 incremental image has been built and its
 basic artifact checks have passed. Private hardware testing is next.**
@@ -186,10 +210,10 @@ build and initial hardware checks. All four Flatpak applications have
 been installed and reported working; detailed regression tests remain open.
 
 The earlier ION-only Linux 7.4 results do not establish the operation of
-the new universal image. The universal incremental build and basic artifact
-verification are complete; the planned first tests are an HP EliteDesk 705
-with Ryzen 5 2400G, then the ASRock ION 330 using the same USB installation.
-Additional Intel, AMD and NVIDIA systems require individual validation.
+the new universal image. U161 has booted on the Ryzen test system; storage
+and external application issues remain under investigation. The HP EliteDesk
+705 G4 and ASRock ION 330 are the two physical test devices. Additional
+Intel, AMD and NVIDIA systems require individual validation.
 
 The current focus is disk-image inspection, GPU and audio regression testing,
 add-on compatibility, clean-build reproducibility and redistribution compliance.
@@ -283,7 +307,7 @@ ION Legacy and Beyond maintains separate kernel and graphics development branche
 | Branch | Kernel | Status |
 | --- | --- | --- |
 | [ion-legacy](https://github.com/Samui-67/LibreELEC.tv/tree/ion-legacy) | Linux 6.6.71 | Established hardware reference |
-| [ion-legacy-kernel7](https://github.com/Samui-67/LibreELEC.tv/tree/ion-legacy-kernel7) | Linux 7.4-rc6 | Experimental universal image built; basic artifact checks passed; new hardware tests pending |
+| [ion-legacy-kernel7](https://github.com/Samui-67/LibreELEC.tv/tree/ion-legacy-kernel7) | Linux 7.4-rc6 | Experimental universal image boots on Ryzen; storage and external app regression tests remain open |
 | [ion-legacy-nouveau](https://github.com/Samui-67/LibreELEC.tv/tree/ion-legacy-nouveau) | Linux 6.6 series | Separate Nouveau development branch |
 | [ion-legacy-kernel7-nouveau](https://github.com/Samui-67/LibreELEC.tv/tree/ion-legacy-kernel7-nouveau) | Linux 7.4 series | Separate experimental Nouveau development branch |
 
