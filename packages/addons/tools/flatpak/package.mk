@@ -49,7 +49,7 @@ PKG_MESON_OPTS_TARGET="--prefix=${PKG_LE_PATH} \
                        -Dwayland_security_context=disabled"
 
 if [ "${DEVICE}" = "ION-legacy" ]; then
-  PKG_REV="11"
+  PKG_REV="12"
   PKG_ADDON_VERSION="${ADDON_VERSION}.${PKG_REV}"
   PKG_ADDON_REQUIRES="tools.gnupg:0.0.0 tools.externalhelper:${ADDON_VERSION}.20"
   PKG_DEPENDS_TARGET+=" libseccomp libXau"

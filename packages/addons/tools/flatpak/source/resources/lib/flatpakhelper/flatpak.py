@@ -11,6 +11,11 @@ import xbmc
 ION_FIREFOX = "org.mozilla.firefox"
 ION_CHROMIUM = {"com.google.Chrome", "rocks.shy.VacuumTube"}
 ION_RETROARCH = "org.libretro.RetroArch"
+ION_MANAGED = ION_CHROMIUM | {ION_FIREFOX, ION_RETROARCH}
+ION_GL_POLICY = "/usr/lib/ion-legacy/flatpak-gl-policy"
+ION_NVIDIA_DRIVERS = {"nvidia-340-108", "nvidia-580-196-11"}
+OFFICIAL_FLATHUB = {"https://dl.flathub.org/repo", "https://dl.flathub.org/repo/",
+                    "https://flathub.org/repo", "https://flathub.org/repo/"}
 
 
 class Flatpak:
@@ -27,12 +32,84 @@ class Flatpak:
             cmd = [policy, '--exec', *cmd]
         return subprocess.run(cmd, capture_output=True, text=True)
 
-    def _run_dbus(self, args: list):
+    def _run_dbus(self, args: list, driver: str | None = None):
         cmd = ['dbus-run-session', '--', self.flatpak, *args]
         policy = '/usr/lib/ion-legacy/flatpak-gl-policy'
         if os.path.isfile(policy):
             cmd = [policy, '--exec', *cmd]
-        return subprocess.run(cmd, capture_output=True, text=True)
+        env = None
+        if driver is not None:
+            env = dict(os.environ, FLATPAK_GL_DRIVERS=driver)
+        return subprocess.run(cmd, capture_output=True, text=True, env=env)
+
+    def _graphics_driver(self, appid: str, gpu: bool) -> tuple[str, str]:
+        profile = subprocess.check_output(
+            ['/usr/lib/ion-legacy/gpu-runtime-profile'], text=True).strip()
+        if profile not in {'nvidia-340', 'nvidia-580', 'mesa'}:
+            raise ValueError('Unsupported graphics profile')
+        if os.path.isfile(ION_GL_POLICY):
+            driver = subprocess.check_output(
+                [ION_GL_POLICY, '--driver', profile, appid, '1' if gpu else '0'],
+                text=True).strip()
+        elif profile != 'nvidia-580':
+            # Compatibility with older ION images predating the policy helper.
+            driver = 'nvidia-340-108' if profile == 'nvidia-340' and not (
+                appid == ION_RETROARCH and not gpu) else 'default'
+        else:
+            raise OSError('NVIDIA 580 policy helper missing')
+        if driver != 'default' and driver not in ION_NVIDIA_DRIVERS:
+            raise ValueError('Unsupported Flatpak graphics driver')
+        return profile, driver
+
+    def _transaction_driver(self) -> str | None:
+        if not getattr(eh, 'is_ion_legacy', lambda: False)():
+            return None
+        # The official Flatpak active-gl-driver condition selects/downloads
+        # graphics extensions during install/update. Supply our selected
+        # native vendor even when a particular application uses software GL.
+        # This is scoped to the transaction, not the host or app session.
+        try:
+            _, driver = self._graphics_driver(ION_RETROARCH, True)
+            return driver if driver in ION_NVIDIA_DRIVERS else None
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            xbmc.log(f'ION Flatpak transaction graphics detection failed: {error}', xbmc.LOGWARNING)
+            return None
+
+    def required_graphics_runtime(self, appid: str) -> tuple[str, str] | None:
+        if appid not in ION_MANAGED or not getattr(eh, 'is_ion_legacy', lambda: False)():
+            return None
+        _, driver = self._graphics_driver(appid, eh.settings.getBool('ion_gpu'))
+        if driver == 'default':
+            return None
+        return self.app_scope(appid), driver
+
+    def graphics_runtime_present(self, scope: str, driver: str) -> bool:
+        if scope not in ('--system', '--user') or driver not in ION_NVIDIA_DRIVERS:
+            return False
+        return subprocess.run(
+            [ION_GL_POLICY, '--check-extension', scope, self.flatpak, driver],
+            capture_output=True, text=True).returncode == 0
+
+    def install_graphics_runtime(self, scope: str, driver: str) -> bool:
+        if scope not in ('--system', '--user') or driver not in ION_NVIDIA_DRIVERS:
+            return False
+        if self.graphics_runtime_present(scope, driver):
+            return True
+        # Do not introduce a new or arbitrary repository to repair a runtime.
+        result = self._run(['remotes', scope, '--columns=name,url'])
+        urls = [parts[1] for line in result.stdout.splitlines()
+                if len(parts := line.split()) == 2 and parts[0] == 'flathub']
+        if result.returncode or len(urls) != 1 or urls[0] not in OFFICIAL_FLATHUB:
+            xbmc.log('ION graphics runtime: official Flathub remote not available in selected scope',
+                     xbmc.LOGERROR)
+            return False
+        ref = f'runtime/org.freedesktop.Platform.GL.{driver}/x86_64/1.4'
+        result = self._run_dbus(['install', scope, '--noninteractive', '-y', 'flathub', ref],
+                                driver=driver)
+        if result.returncode:
+            xbmc.log(f'ION graphics runtime installation failed: {result.stderr.strip()}', xbmc.LOGERROR)
+            return False
+        return self.graphics_runtime_present(scope, driver)
 
     def ion_scopes(self):
         if getattr(eh, 'is_ion_legacy', lambda: False)():
@@ -69,7 +146,7 @@ class Flatpak:
             args.append('--reinstall')
         args.extend([remote, appid])
 
-        result = self._run_dbus(args)
+        result = self._run_dbus(args, driver=self._transaction_driver())
         if result.returncode != 0:
             xbmc.log(f'failed to install {appid} from {remote}: {result.stderr.strip()}', xbmc.LOGERROR)
         else:
@@ -79,7 +156,8 @@ class Flatpak:
     def uninstall_unused(self, scope: str | None = None) -> bool:
         ok = True
         for target in (scope,) if scope else (self.target,):
-            result = self._run_dbus(['uninstall', target, '--noninteractive', '-y', '--unused'])
+            result = self._run_dbus(['uninstall', target, '--noninteractive', '-y', '--unused'],
+                                    driver=self._transaction_driver())
             if result.returncode:
                 xbmc.log(f'failed to uninstall unused {target} runtimes: {result.stderr}', xbmc.LOGERROR)
                 ok = False
@@ -111,7 +189,7 @@ class Flatpak:
             args = ['update', scope, '--noninteractive', '-y']
             if appid:
                 args.append(appid)
-            result = self._run_dbus(args)
+            result = self._run_dbus(args, driver=self._transaction_driver())
             if result.returncode:
                 xbmc.log(f'failed to update {appid or "applications"} in {scope}: {result.stderr.strip()}',
                          xbmc.LOGERROR)
@@ -207,11 +285,9 @@ class Flatpak:
             return False
         if ion_browser or ion_retroarch:
             # The selected Xorg stack, not the distro device name, defines GL policy.
+            gpu = eh.settings.getBool('ion_gpu')
             try:
-                profile = subprocess.check_output(
-                    ['/usr/lib/ion-legacy/gpu-runtime-profile'], text=True).strip()
-                if profile not in {'nvidia-340', 'nvidia-580', 'mesa'}:
-                    raise ValueError('Unsupported graphics profile')
+                profile, driver = self._graphics_driver(appid, gpu)
             except (OSError, subprocess.SubprocessError, ValueError) as error:
                 xbmc.log(f'ION graphics profile unavailable: {error}', xbmc.LOGERROR)
                 return False
@@ -233,18 +309,10 @@ class Flatpak:
             run_env['ION_EXTERNAL_FLATPAK_SCOPE'] = scope
             if appid == 'rocks.shy.VacuumTube':
                 run_env['ION_EXTERNAL_H264'] = eh.settings.getString('ion_h264')
-            gpu = eh.settings.getBool('ion_gpu')
             try:
-                policy = '/usr/lib/ion-legacy/flatpak-gl-policy'
-                if os.path.isfile(policy):
-                    driver = subprocess.check_output(
-                        [policy, '--driver', profile, appid, '1' if gpu else '0'], text=True).strip()
-                    subprocess.run([policy, '--check-extension', scope, self.flatpak, driver], check=True)
-                elif profile != 'nvidia-580':
-                    # Older ION images do not yet contain the policy helper.
-                    driver = 'nvidia-340-108' if legacy_gpu and not (ion_retroarch and not gpu) else 'default'
-                else:
-                    raise OSError('NVIDIA 580 policy helper missing')
+                if os.path.isfile(ION_GL_POLICY):
+                    subprocess.run([ION_GL_POLICY, '--check-extension', scope, self.flatpak, driver],
+                                   check=True)
             except (OSError, subprocess.SubprocessError) as error:
                 xbmc.log(f'ION Flatpak graphics runtime unavailable: {error}', xbmc.LOGERROR)
                 return False
