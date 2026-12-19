@@ -27,6 +27,11 @@ for mount in /flash /storage; do
   [ -f "$boot_partition/partition" ] && [ "$disk" != "${boot_partition%/*}" ] || exit 1
 done
 
+# sr devices are the SCSI optical block class; require udev confirmation
+# before allowing a controller-independent optical fallback.
+case $name in
+  sr*) [ "$(printf '%s\n' "$properties" | sed -n 's/^ID_CDROM=//p')" = 1 ] || exit 1 ;;
+esac
 bus=
 while [ -n "$disk" ]; do
   if [ -f "$disk/idVendor" ] && [ -f "$disk/idProduct" ]; then
@@ -43,8 +48,18 @@ while [ -n "$disk" ]; do
     bus=nvme
     break
   fi
+  if [ -L "$disk/subsystem" ] && [ "$(readlink -f "$disk/subsystem")" = /sys/bus/pci ] &&
+     [ -L "$disk/driver" ] && [ -r "$disk/class" ]; then
+    # PCI mass storage IDE/SATA class only, not RAID or unrelated devices.
+    case "$name:$(cat "$disk/class")" in
+      sd*:0x0101*|sd*:0x0106*) bus=sata; break ;;
+    esac
+  fi
   disk=${disk%/*}
 done
+# Upstream optical handling is controller-independent. Keep the existing USB
+# mount path for USB optical drives, otherwise use the guarded optical path.
+case $name in sr*) [ -n "$bus" ] || bus=optical ;; esac
 [ -n "$bus" ] || exit 1
 
 case ${2-} in

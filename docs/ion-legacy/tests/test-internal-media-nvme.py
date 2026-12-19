@@ -12,6 +12,9 @@ root = Path(__file__).resolve().parents[3]
 source = (root / "packages/sysutils/udevil/ion-legacy/removable-media").read_text()
 rules = (root / "packages/sysutils/udevil/ion-legacy/95-udevil-mount.rules").read_text()
 assert 'KERNEL=="nvme[0-9]*n[0-9]*"' in rules and 'DRIVERS=="nvme"' in rules
+assert 'ATTRS{class}=="0x0101*|0x0106*"' in rules
+optical_rules = [line for line in rules.splitlines() if 'KERNEL=="sr*"' in line]
+assert len(optical_rules) == 2 and all('SUBSYSTEMS' not in line and 'ID_CDROM' in line for line in optical_rules)
 with tempfile.TemporaryDirectory() as d:
     p = Path(d)
     for name in ("dev", "sys/class/block", "sys/dev/block", "sys/bus/pci/drivers/ahci",
@@ -44,6 +47,19 @@ with tempfile.TemporaryDirectory() as d:
     disk("nvme0n1","nvme0n1p1","nvme","259:1")
     disk("nvme0n1","nvme0n1p2","nvme","259:2")
     disk("nvme1n1","nvme1n1p1","other","259:3")
+    for driver in ("ata_piix", "sata_nv"):
+        (p/"sys/bus/pci/drivers"/driver).mkdir()
+    disk("sdc","sdc1","ata_piix","8:33")
+    file(p/"sys/devices/ata_piix/sdc/class", "0x01018a\n")
+    disk("sdd","sdd1","sata_nv","8:49")
+    file(p/"sys/devices/sata_nv/sdd/class", "0x010600\n")
+    disk("sde","sde1","other","8:65")
+    file(p/"sys/devices/other/sde/class", "0x030000\n")
+    # Optical with a non-AHCI/non-USB PCI controller.
+    optical = p/"sys/devices/other/sr0"
+    file(optical/"dev", "11:0")
+    file(p/"dev/sr0")
+    link(p/"sys/class/block/sr0", optical)
     file(p/"proc/self/mountinfo","1 0 8:1 / /flash rw - vfat /dev/sda1 rw\n2 0 8:2 / /storage rw - ext4 /dev/sda2 rw\n")
     # Translate literal absolute paths; synthetic devices are regular files.
     import re
@@ -60,7 +76,7 @@ with tempfile.TemporaryDirectory() as d:
         file(path,"#!/bin/sh\n"+data+"\n")
         path.chmod(0o755)
     executable(p/"bin/udevadm", '''
-printf 'ID_FS_TYPE=%s\\nID_FS_UUID=%s\\n' "${TEST_TYPE:-ext4}" "${TEST_UUID:-test-volume}"
+printf 'ID_FS_TYPE=%s\\nID_FS_UUID=%s\\nID_CDROM=%s\\nID_PATH=%s\\n' "${TEST_TYPE:-ext4}" "${TEST_UUID:-test-volume}" "${TEST_CDROM:-0}" "pci-test-optical"
 ''')
     executable(p/"usr/sbin/blkid", 'printf "%s\\n" "$TEST_DEVICE"')
     executable(p/"usr/bin/busybox", '''
@@ -72,10 +88,10 @@ case "$2" in --getro) echo 1;; esac
     def call(name, *args, **overrides):
         v=dict(env,TEST_DEVICE=str(p/"dev"/name),**overrides)
         return subprocess.run(["sh",str(helper),name,*args],env=v,capture_output=True,text=True)
-    for name in ("sdb1","nvme0n1p2"):
+    for name in ("sdb1","nvme0n1p2","sdc1","sdd1"):
         result=call(name)
         assert result.returncode==0,(name,result.stderr)
-    for name in ("sda1","sda2","sda3","nvme1n1p1","../sda1"):
+    for name in ("sda1","sda2","sda3","nvme1n1p1","sde1","../sda1"):
         assert call(name).returncode!=0,name
     assert call("nvme0n1p2",TEST_TYPE="swap").returncode!=0
     assert call("nvme0n1p2","mount").returncode==0
@@ -87,4 +103,11 @@ case "$2" in --getro) echo 1;; esac
     assert call("nvme0n1p1").returncode!=0
     assert call("nvme0n1p2").returncode!=0
     assert call("sdb1").returncode==0
-    print("INTERNAL_MEDIA_FIXTURE=PASS (NVMe/SATA eligibility, boot and foreign driver rejection, guarded read-only mount)")
+    assert call("sr0",TEST_TYPE="udf",TEST_CDROM="0").returncode!=0
+    assert call("sr0",TEST_TYPE="ext4",TEST_CDROM="1").returncode!=0
+    assert call("sr0","mount",TEST_TYPE="udf",TEST_CDROM="1").returncode==0
+    assert call("sr0","mount",TEST_TYPE="iso9660",TEST_CDROM="1").returncode==0
+    trace=(p/"trace").read_text()
+    assert "mount --mount -o ro,nosuid,nodev,noexec " in trace
+    assert "ion-sata-optical-pci-test-optical" in trace
+    print("INTERNAL_MEDIA_FIXTURE=PASS (NVMe/AHCI/IDE/SATA and optical eligibility, boot and foreign driver rejection, guarded read-only mount)")
