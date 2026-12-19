@@ -22,16 +22,25 @@ The private U161 image (source `5bb60c4970867298e90aaefbee5236f374e4443b`)
 boots on the HP EliteDesk 705 G4 (Ryzen 5 2400G, Radeon Vega 11).
 U163 verifies direct AMDGPU/Mesa rendering, network, D-Bus and
 RetroArch installation; the physical early splash is reported visible.
-The ASRock ION 330 is also a test target; the maintainer reports a
-pre-launch failure affecting the shared Flatpak launchers.
+On the ASRock ION 330, the U168 physical Kodi log confirms NVIDIA
+340.108, OpenGL 3.3, actual H.264 VDPAU rendering at 1920×800/23.976
+and 1280×720/50, HDMI 1920×1080 output, and playback from the
+internal-volume path. The log also contains non-fatal output and
+buffer warnings. See [U168 ION playback validation](docs/ion-legacy/U168-ION-PLAYBACK.md).
+The maintainer reports that all four Flatpak applications now start
+on ION after installation, but return immediately to Kodi on Ryzen
+when booting the same USB. The actual Ryzen external-session error
+has not yet been captured.
 The Firebat is solely the compilation and remote management host,
 not a hardware test target.
 
-The new NVMe automount and Flatpak graphics-runtime corrections
-have passed isolated source regression tests. Hardware mount,
-application startup, actual accelerated video decoding, optical
-media and cross-device regression tests remain open. See
-[the U163–U166 validation log](docs/ion-legacy/U163-U166-RUNTIME-VALIDATION.md).
+The NVMe automount and Flatpak graphics-runtime corrections have
+passed isolated source regression tests; U169 additionally covers
+native IDE/SATA controllers and controller-independent optical events.
+See [U163–U166 validation](docs/ion-legacy/U163-U166-RUNTIME-VALIDATION.md)
+and [U169 media coverage](docs/ion-legacy/U169-UNIVERSAL-MEDIA.md).
+Physical Ryzen mounts, optical media, accelerated decoding on other
+GPUs, and cross-device application regression tests remain open.
 No public binary release is offered.
 
 ## Historical milestone — 15 December 2026
