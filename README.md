@@ -4,171 +4,35 @@
 
 ![ION Legacy](docs/ion-legacy/ION-Legacy.png)
 
-An independent development branch restoring support for legacy
-NVIDIA ION hardware within the current LibreELEC build system.
+An independent, unofficial LibreELEC development branch restoring support for aging NVIDIA ION hardware and reducing electronic waste.
 
-## Project goals
+**Linux 6.6.71 · Kodi 22 Piers · x86-64**
 
-- LibreELEC 13 with Kodi 22 Piers
-- Native NVIDIA 340.108 graphics support
-- Hardware-accelerated VDPAU video decoding
-- Native X11 and OpenGL rendering
-- Intel Atom Bonnell CPU compatibility, including Atom 330
-- NVIDIA MCP79 first-generation ION graphics
-- Full HD (1080p) hardware-accelerated video playback
-- Side-by-side 3D playback and compatible TV detection
-  as part of hardware validation
-- HDMI audio and Blu-ray playback support
-- Flatpak applications and RetroArch
-- Access to the original Kodi and LibreELEC add-on repositories
+## Hardware and features
 
-## Beyond ION: preserving legacy NVIDIA hardware
+- ASRock ION 330 / Intel Atom Bonnell / NVIDIA MCP79 as the established hardware reference.
+- NVIDIA 340.108, native X11/OpenGL/GLX and VDPAU for hardware-accelerated HD playback.
+- HDMI audio, ZRAM with LZ4, and optional external applications.
+- Blu-ray and side-by-side 3D are development/validation targets; not all media modes are verified.
 
-ION is the starting point, not necessarily the limit of this project.
-The NVIDIA 340.108 driver supports a much wider range of GPUs,
-including first- and second-generation ION, selected GeForce
-desktop and mobile GPUs, and selected Quadro models.
+**Tested on ASRock ION 330:** Kodi playback with VDPAU, VDR, Flatpak application launchers, RetroArch and audio handover (maintainer-reported hardware tests).
 
-See NVIDIA's [original supported GPU list](https://download.nvidia.com/XFree86/Linux-x86_64/340.108/README/supportedchips.html)
-for exact GPU and PCI device IDs.
+Other legacy GPUs and x86-64 systems are not yet validated. NVIDIA's [supported GPU list](https://download.nvidia.com/XFree86/Linux-x86_64/340.108/README/supportedchips.html) is a starting point for testing, not a compatibility guarantee.
 
-The x86-64 build is not inherently restricted to Intel Atom processors.
-Owners of other Intel or AMD x86-64 systems with GPUs supported by
-NVIDIA 340.108 are welcome to build and test ION Legacy and report their
-results. Please include the CPU, GPU model and PCI device ID, tested
-branch and source commit, and any relevant boot, display, video or audio
-observations. The supported GPU list is a starting point for testing,
-not a guarantee that every listed system will work.
+## Applications and add-ons
 
-With upstream LibreELEC planning to retire X11 for LE14, retaining
-a working X11, GLX/OpenGL and VDPAU stack independently is an
-important long-term goal for this fork.
-
-The ASRock ION 330 remains the current hardware reference.
-Other systems, GPU models and hardware-decoding capabilities require
-individual validation; inclusion in NVIDIA's driver list does not
-establish compatibility with this project.
-
-The wider aim is to extend the useful life of existing hardware
-through continued software development and reduce unnecessary
-electronic waste, wherever technically feasible.
-
-## Extended functionality through Flatpak
-
-ION Legacy extends the traditional LibreELEC media centre
-experience with optional external applications, while retaining
-Kodi as the primary user interface.
-
-- Google Chrome and Mozilla Firefox
-- VacuumTube for a dedicated YouTube experience
-- RetroArch integration for retro gaming
-- Dedicated application launchers accessible from Kodi
-- Managed X11 application sessions
-- Hardware-accelerated rendering and video decoding where supported
-- Automatic audio handover between Kodi and external applications
-- Automatic return to Kodi when an external application is closed
-
-### Installation and first launch
-
-**Please be patient during the initial installation and first
-launch of Flatpak applications.**
-
-Due to the limited processing power of first-generation Intel
-Atom processors, initial Flatpak installation and runtime
-integration can take a considerable amount of time.
-
-After installation, the first application launches may take
-up to one minute while application resources, caches and
-configuration files are being initialized.
-
-This is expected behaviour and does not necessarily indicate
-a malfunction. Subsequent launches are generally faster.
-
-External applications remain optional and can be installed
-when required, keeping the base operating system lightweight.
-
-RetroArch integration is not limited to Flatpak.
+- Optional Chrome, Firefox, VacuumTube and RetroArch launchers in Kodi, with managed X11 sessions, audio handover and return to Kodi.
+- GnuPG, Externalhelper, Flatpak and the four launchers provide integration; applications and runtimes are downloaded from Flathub on demand.
+- Official Kodi and LibreELEC Generic online add-on repositories; no bundled offline catalogue or separate repository. Binary add-on compatibility still requires testing.
+- Initial installation and first launches may take longer on Atom systems (up to a minute for initial launches). RetroArch integration is not limited to Flatpak.
 
 ## SSH access
 
-SSH password authentication is disabled by default for security.
-SSH public-key authentication remains available when SSH is enabled
-and an authorized key has been configured.
+Password authentication is disabled by default. Enable SSH in **Settings > LibreELEC > Services** and use an authorized key. For password access, disable **Disable SSH Password**, set a new password and connect as `root`. Verify the host key on first connection.
 
-To use password-based SSH access:
+## Build
 
-1. Open **Settings > LibreELEC > Services** in Kodi.
-2. Enable SSH if it is not already enabled.
-3. Turn off **Disable SSH Password**.
-4. Set a new SSH password when prompted.
-5. Connect as `root` using the device's IP address and the new password.
-
-After a fresh installation, verify the new SSH host key before
-accepting it in your SSH client.
-
-## ZRAM
-
-ZRAM with LZ4 compression is enabled by default on ION Legacy.
-
-## Development status
-
-**Work in progress – not yet a production release.**
-
-Initial hardware testing on the ASRock ION 330 has been
-successful, including application launchers, Flatpak
-applications and RetroArch.
-
-The current focus is complete add-on compatibility,
-repository integration, regression testing and
-redistribution compliance.
-
-Compatible upstream packages are preferred. Custom packages
-are introduced only where technically necessary.
-
-## Add-on repository strategy
-
-ION Legacy uses the original Kodi and LibreELEC Generic online add-on
-repositories. Regular add-ons are installed and updated on demand through
-Kodi; there is no separate ION Legacy add-on repository.
-
-For external application integration, the image includes only the seven
-required starter and helper packages:
-GnuPG, Externalhelper, Flatpak and the Chrome, Firefox, VacuumTube and
-RetroArch launchers. These provide the integration needed to start
-external applications from Kodi, including managed X11 sessions and
-audio handover.
-
-The actual Flatpak applications and their runtimes are not bundled in
-the image. They are downloaded from Flathub when needed and receive
-their application updates through Flatpak.
-
-- No full offline add-on catalogue bundled inside SYSTEM.
-- No independently hosted add-on repository or custom online catalogue.
-- Standard Kodi and LibreELEC add-ons are obtained from their official
-  online repositories.
-- Locally built add-on packages are retained for development and
-  compatibility testing.
-
-The maintainer reports that the official repositories are accessible
-and add-ons are available for installation on the tested ION system.
-Individual binary add-on compatibility remains subject to hardware
-and ABI validation. Updates to the bundled integration helpers are
-maintained separately from Flatpak application updates.
-
-## Development approach
-
-Based directly on the upstream LibreELEC source tree,
-with individual, traceable commits and device-specific
-changes wherever possible.
-
-## Building ION Legacy
-
-ION Legacy is integrated into the standard LibreELEC build
-system as a dedicated Generic device.
-
-After installing the standard LibreELEC build dependencies:
-
-### Linux 6.6.71 — established reference
+Install the [standard LibreELEC build dependencies](https://wiki.libreelec.tv/development/build-basics), then run:
 
 ```bash
 git clone -b ion-legacy https://github.com/Samui-67/LibreELEC.tv.git
@@ -176,126 +40,26 @@ cd LibreELEC.tv
 PROJECT=Generic DEVICE=ION-legacy ARCH=x86_64 make image
 ```
 
-### Linux 7.4-rc6 — experimental build
+This branch remains the Linux 6.6 reference. For the experimental universal image, see [ION Legacy and Beyond – Linux 7.4](https://github.com/Samui-67/LibreELEC.tv/tree/ion-legacy-kernel7); use a separate checkout.
 
-```bash
-git clone -b ion-legacy-kernel7 https://github.com/Samui-67/LibreELEC.tv.git
-cd LibreELEC.tv
-ION_K7_EXPERIMENTAL_OBJTOOL=1 PROJECT=Generic DEVICE=ION-legacy ARCH=x86_64 make image
-```
+## Documentation and support
 
-Use a separate clean checkout for each branch. The explicit
-`ION_K7_EXPERIMENTAL_OBJTOOL=1` opt-in is currently required for the
-experimental NVIDIA 340.108 build. It excludes only the linked NVIDIA
-object from objtool validation; the strict default remains unchanged.
-This is for private experimental testing, not a production-ready build.
-Independent clean-checkout reproduction of the command remains pending.
-
-The goal is to build from the published source tree without
-private build environments or privately prepared binary
-components from this project.
-
-Independent clean-build reproducibility and source availability
-remain part of the final validation process.
-
-Standard build documentation:
-https://wiki.libreelec.tv/development/build-basics
-
-## Linux kernel strategy
-
-The current ION-legacy device configuration explicitly selects
-Linux 6.6.71 for use with NVIDIA 340.108.
-
-The upstream LibreELEC default kernel is currently Linux 7.4-rc6.
-The ION-specific kernel selection is a deliberate compatibility
-measure for the current development and validation cycle.
-
-The immediate priority is to complete the existing working
-configuration, using compatible packages from the official online add-on
-repositories.
-
-### Experimental Linux 7.4 build
-
-The separate [ion-legacy-kernel7](https://github.com/Samui-67/LibreELEC.tv/tree/ion-legacy-kernel7)
-branch now contains a Linux 7.4-rc6 / NVIDIA 340.108 compatibility
-candidate. On 13 December 2026 a complete private image was built
-and its integrity verified. Initial ASRock ION 330 hardware tests
-report working boot, VDR, SSH and hardware acceleration. ZRAM with LZ4
-is active, and Chrome, Firefox, VacuumTube and RetroArch have been
-installed and reported working. Audio handover and automatic return to
-Kodi work across the tested external applications, as reported by the
-maintainer.
-
-Initial browser video streaming on the Linux 7.4 candidate:
-
-- Google Chrome: acceptable playback with occasional slight stuttering.
-- Mozilla Firefox: smoother playback than Chrome, as reported by the maintainer.
-
-These are qualitative observations, not controlled performance benchmarks.
-Detailed hardware video decoding and regression checks remain open.
-
-Further validation, performance measurements and independent
-standard-build reproducibility remain pending. The linked NVIDIA object
-has not passed objtool validation; the experimental package still
-requires explicit opt-in. The experimental branch is available as
-source code only and does not replace the Linux 6.6 reference.
-
-See the [experimental branch documentation](https://github.com/Samui-67/LibreELEC.tv/blob/ion-legacy-kernel7/docs/ion-legacy/KERNEL7-PORTING.md)
-and [build log](https://github.com/Samui-67/LibreELEC.tv/blob/ion-legacy-kernel7/docs/ion-legacy/KERNEL7-BUILD-LOG.md).
-
-A future kernel migration must preserve:
-
-- Native NVIDIA hardware acceleration
-- X11, OpenGL and VDPAU
-- Kodi playback and Blu-ray functionality
-- Flatpak applications and managed application sessions
-- RetroArch integration
-- Automatic HDMI audio handover
-- SATA and USB device handling
-- ACPI shutdown and reboot functionality
-- Compatible add-on availability
-
-Existing source improvements should be retained wherever
-technically compatible.
-
-Linux 7.x remains experimental and is not yet a fully validated ION configuration.
-
-## Licensing and redistribution
-
-Public binary releases are conditional on compliance with
-all applicable software licenses, including the NVIDIA
-340.108 proprietary driver license.
-
-Modified proprietary NVIDIA binaries must not be redistributed
-where prohibited by their license.
-
-Source code availability does not automatically establish
-permission to redistribute proprietary binary components.
-
-## ION-specific support
-
-Questions and issues specific to ION Legacy should be directed
-to the maintainer of this development fork:
-
-https://github.com/Samui-67/LibreELEC.tv
-
-ION Legacy is an independent development effort and should
-not be treated as an officially supported LibreELEC release.
-
-## Acknowledgements
-
-Thanks to the LibreELEC and Kodi developers and contributors
-who make this project possible.
-
-## Source and development history
-
+- [Technical reference and previous README](https://github.com/Samui-67/LibreELEC.tv/blob/45e0b5fcf5e285d82a138de2f293e2d71cad15de/README.md) — original build notes, validation details and development history.
 - [Development commits](https://github.com/Samui-67/LibreELEC.tv/commits/ion-legacy/)
 - [Changes against upstream baseline](https://github.com/Samui-67/LibreELEC.tv/compare/e5bcf0982d66f82e8ce08b1626993810268c8a57...ion-legacy)
 
-This is an unofficial development project and is not
-an official LibreELEC release.
+This is a work in progress, not an official LibreELEC release. Hardware test reports are welcome: include CPU, GPU/PCI ID, source commit and relevant logs. Report fork-specific issues to this repository.
 
----
+## Acknowledgements
+
+Thanks to the LibreELEC and Kodi developers and contributors, and the Linux and other upstream projects that make this work possible.
+
+## Licensing
+
+LibreELEC original code is [GPLv2](https://www.gnu.org/licenses/gpl-2.0.html); upstream components retain their own licenses and copyright notices. Source code is available for private experimental builds; no public binary release is offered. Redistribution must comply with all applicable licenses, including the proprietary NVIDIA 340.108 license. Modified proprietary binaries must not be redistributed where prohibited.
+
+<details>
+<summary>Original LibreELEC project information, license and copyright</summary>
 
 # LibreELEC
 
@@ -322,3 +86,5 @@ LibreELEC original code is released under [GPLv2](https://www.gnu.org/licenses/g
 **Copyright**
 
 As LibreELEC includes code from many upstream projects it has many copyright owners; notably [OpenELEC](https://openelec.tv) which we forked from after disagreeing with project direction and management, and [OpenBricks/GeeXboX](https://github.com/OpenBricks/openbricks/blob/master/AUTHORS) the uncredited source of the original 2009 build system. LibreELEC makes no claim of copyright on any upstream code. However all original LibreELEC authored code is copyright LibreELEC.tv. Patches to upstream code have the same license as the upstream project unless specified otherwise. For a complete copyright list please checkout the source code to examine license headers. Unless expressly stated otherwise all code submitted to the LibreELEC project (in any form) is licensed under [GPLv2](https://www.gnu.org/licenses/gpl-2.0.html) and copyright is donated to the project. This approach gives the project freedom to maintain the code without the overhead of preserving contact with every submitter, e.g. GPLv3. You are free to retain copyright by adding your copyright header to each submitted code page. If you submit code that is not your own work it is your responsibility to place a header stating the copyright.
+
+</details>
