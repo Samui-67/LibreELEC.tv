@@ -1,0 +1,476 @@
+Subject: [PATCH] ION: port CB1 BD-J presentation timing to current Piers
+
+Adapted from the original CB1 BD-J presentation clock patch (based on
+SamuriHL/coreelec-xbmc 54b2c4bec6ff7d93b183cc7423361fa91f8f6690).
+Preserve the current Kodi read-error handling and existing holding events.
+Start draining from the player loop, including empty demux packets.
+Requires the CB1 libbluray presentation timing API when advertised.
+
+Integration: Samui-67 (ION Legacy)
+Origin: https://github.com/Samui-67/LibreELEC.tv/commit/4a02bdbc28726ce9c44402ab8959e8bf7c86476e
+
+diff --git a/xbmc/cores/VideoPlayer/DVDInputStreams/DVDInputStreamBluray.cpp b/xbmc/cores/VideoPlayer/DVDInputStreams/DVDInputStreamBluray.cpp
+index dac1215..6d6e3f0 100644
+--- a/xbmc/cores/VideoPlayer/DVDInputStreams/DVDInputStreamBluray.cpp
++++ b/xbmc/cores/VideoPlayer/DVDInputStreams/DVDInputStreamBluray.cpp
+@@ -377,6 +377,9 @@ bool CDVDInputStreamBluray::Open()
+     bd_register_argb_overlay_proc (m_bd, this, bluray_overlay_argb_cb, nullptr);
+ #endif
+ 
++#if defined(BD_BDJ_PRESENTATION_TIMING)
++    bd_bdj_set_presentation_timing(m_bd, 1);
++#endif
+     if(bd_play(m_bd) <= 0)
+     {
+       CLog::Log(LOGERROR, "CDVDInputStreamBluray::Open - failed play disk {}",
+@@ -560,6 +563,10 @@ void CDVDInputStreamBluray::ProcessEvent() {
+ 
+   case BD_EVENT_END_OF_TITLE:
+     CLog::Log(LOGDEBUG, "CDVDInputStreamBluray - BD_EVENT_END_OF_TITLE {}", m_event.param);
++#if defined(BD_BDJ_PRESENTATION_TIMING)
++    m_bdjWaitingForPlaylist = IsBdjTitle();
++    m_bdjEndSequence = m_bdjWaitingForPlaylist ? bd_bdj_pending_seq(m_bd) : 0;
++#endif
+     /* when a title ends, playlist WILL eventually change */
+     FreeTitleInfo();
+     break;
+@@ -589,6 +596,10 @@ void CDVDInputStreamBluray::ProcessEvent() {
+   }
+   case BD_EVENT_PLAYLIST:
+     CLog::Log(LOGDEBUG, "CDVDInputStreamBluray - BD_EVENT_PLAYLIST {}", m_event.param);
++#if defined(BD_BDJ_PRESENTATION_TIMING)
++    m_bdjWaitingForPlaylist = false;
++    m_bdjEndSequence = 0;
++#endif
+     m_playlist = m_event.param;
+     FreeTitleInfo();
+     m_titleInfo = bd_get_playlist_info(m_bd, m_playlist, m_angle);
+@@ -670,6 +681,14 @@ void CDVDInputStreamBluray::ProcessEvent() {
+     break;
+ 
+   case BD_EVENT_PLAYLIST_STOP:
++#if defined(BD_BDJ_PRESENTATION_TIMING)
++    if (IsBdjTitle())
++    {
++      m_bdjPlaylistJump = !m_bdjWaitingForPlaylist;
++      m_hold = HOLD_HELD;
++      break;
++    }
++#endif
+     CLog::Log(LOGDEBUG, "CDVDInputStreamBluray - BD_EVENT_PLAYLIST_STOP: flush buffers");
+     m_player->OnDiscNavResult(nullptr, BD_EVENT_PLAYLIST_STOP);
+     break;
+@@ -686,6 +705,97 @@ void CDVDInputStreamBluray::ProcessEvent() {
+   m_event.event = BD_EVENT_NONE;
+ }
+ 
++bool CDVDInputStreamBluray::IsHoldingEvent()
++{
++  switch (m_event.event)
++  {
++    case BD_EVENT_SEEK:
++    case BD_EVENT_TITLE:
++    case BD_EVENT_ANGLE:
++    case BD_EVENT_PLAYLIST:
++    case BD_EVENT_PLAYITEM:
++      if (m_hold != HOLD_DATA)
++      {
++        m_hold = HOLD_HELD;
++        return true;
++      }
++      break;
++    case BD_EVENT_STILL_TIME:
++      if (m_hold == HOLD_STILL)
++        m_event.event = BD_EVENT_NONE;
++      else
++        m_hold = HOLD_HELD;
++      return true;
++    default:
++      break;
++  }
++  return false;
++}
++
++#if defined(BD_BDJ_PRESENTATION_TIMING)
++bool CDVDInputStreamBluray::IsBdjTitle() const
++{
++  return m_bd && m_navmode && m_title && m_title->bdj;
++}
++
++void CDVDInputStreamBluray::StampBdjPending()
++{
++  if (!IsBdjTitle())
++    return;
++  uint32_t seq = bd_bdj_pending_seq(m_bd);
++  if (seq && seq != m_bdjStampedSeq)
++  {
++    m_bdjStampedSeq = seq;
++    m_player->OnDiscNavResult(&seq, BD_EVENT_BDJ_PRESENTATION_STAMP);
++  }
++}
++
++void CDVDInputStreamBluray::PollBdjEvents()
++{
++  if (!IsBdjTitle() || m_event.event != BD_EVENT_NONE ||
++      (m_hold != HOLD_NONE && m_hold != HOLD_DATA))
++    return;
++
++  for (unsigned i = 0; i < 64 && bd_get_event(m_bd, &m_event); ++i)
++  {
++    if (IsHoldingEvent())
++      return;
++    ProcessEvent();
++    if (m_hold != HOLD_NONE && m_hold != HOLD_DATA)
++      return;
++  }
++}
++
++void CDVDInputStreamBluray::ReleaseBdjEvents(uint32_t seq)
++{
++  bd_bdj_release(m_bd, seq);
++}
++
++void CDVDInputStreamBluray::ReleaseBdjEnd()
++{
++  if (m_bdjEndSequence)
++  {
++    bd_bdj_release(m_bd, m_bdjEndSequence);
++    m_bdjEndSequence = 0;
++  }
++}
++
++void CDVDInputStreamBluray::ResetBdjPresentation()
++{
++  if (IsBdjTitle())
++    bd_bdj_release_all(m_bd);
++  m_bdjStampedSeq = 0;
++  m_bdjEndSequence = 0;
++}
++
++bool CDVDInputStreamBluray::TakeBdjPlaylistJump()
++{
++  const bool jump = m_bdjPlaylistJump;
++  m_bdjPlaylistJump = false;
++  return jump;
++}
++#endif
++
+ int CDVDInputStreamBluray::Read(uint8_t* buf, int buf_size)
+ {
+   int result = 0;
+@@ -700,6 +810,10 @@ int CDVDInputStreamBluray::Read(uint8_t* buf, int buf_size)
+       if (m_hold == HOLD_ERROR || m_aborted || HasGivenUpReading())
+         return -1;
+ 
++#if defined(BD_BDJ_PRESENTATION_TIMING)
++      if (m_bdjWaitingForPlaylist)
++        return 0;
++#endif
+       result = bd_read_ext (m_bd, buf, buf_size, &m_event);
+ 
+       if(result < 0)
+@@ -712,36 +826,20 @@ int CDVDInputStreamBluray::Read(uint8_t* buf, int buf_size)
+       if (result > 0)
+         m_readErrors = 0;
+ 
+-      /* Check for holding events */
+-      switch(m_event.event) {
+-        case BD_EVENT_SEEK:
+-        case BD_EVENT_TITLE:
+-        case BD_EVENT_ANGLE:
+-        case BD_EVENT_PLAYLIST:
+-        case BD_EVENT_PLAYITEM:
+-          if(m_hold != HOLD_DATA)
+-          {
+-            m_hold = HOLD_HELD;
+-            return result;
+-          }
+-          break;
+-
+-        case BD_EVENT_STILL_TIME:
+-          if(m_hold == HOLD_STILL)
+-            m_event.event = 0; /* Consume duplicate still event */
+-          else
+-            m_hold = HOLD_HELD;
+-          return result;
+-
+-        default:
+-          break;
+-      }
++#if defined(BD_BDJ_PRESENTATION_TIMING)
++      StampBdjPending();
++#endif
++      if (IsHoldingEvent())
++        return result;
+ 
+       if(result > 0)
+         m_hold = HOLD_NONE;
+ 
+       ProcessEvent();
+-
++#if defined(BD_BDJ_PRESENTATION_TIMING)
++      if (m_bdjWaitingForPlaylist || m_hold == HOLD_HELD)
++        return result;
++#endif
+     } while(result == 0);
+ 
+   }
+@@ -1271,6 +1369,10 @@ CDVDInputStream::ENextStream CDVDInputStreamBluray::NextStream()
+   if (HasGivenUpReading())
+     return NEXTSTREAM_NONE;
+ 
++#if defined(BD_BDJ_PRESENTATION_TIMING)
++  if (m_bdjWaitingForPlaylist)
++    return NEXTSTREAM_RETRY;
++#endif
+   if(m_hold == HOLD_STILL)
+     return NEXTSTREAM_RETRY;
+ 
+diff --git a/xbmc/cores/VideoPlayer/DVDInputStreams/DVDInputStreamBluray.h b/xbmc/cores/VideoPlayer/DVDInputStreams/DVDInputStreamBluray.h
+index 57674f4..237334b 100644
+--- a/xbmc/cores/VideoPlayer/DVDInputStreams/DVDInputStreamBluray.h
++++ b/xbmc/cores/VideoPlayer/DVDInputStreams/DVDInputStreamBluray.h
+@@ -15,6 +15,7 @@
+ #include "filesystem/UDFContext.h"
+ #endif
+ 
++#include <algorithm>
+ #include <atomic>
+ #include <chrono>
+ #include <list>
+@@ -38,6 +39,7 @@ extern "C"
+ #define BD_EVENT_MENU_OVERLAY -1
+ #define BD_EVENT_MENU_ERROR   -2
+ #define BD_EVENT_ENC_ERROR    -3
++#define BD_EVENT_BDJ_PRESENTATION_STAMP -4
+ 
+ #define HDMV_PID_VIDEO            0x1011
+ #define HDMV_PID_AUDIO_FIRST      0x1100
+@@ -133,6 +135,22 @@ public:
+   bool PosTime(int ms) override;
+ 
+   void GetStreamInfo(int pid, std::string &language);
++#if defined(BD_BDJ_PRESENTATION_TIMING)
++  void PollBdjEvents();
++#if defined(BD_BDJ_PLAYBACK_CLOCK)
++  void SetBdjPlaybackTime(uint64_t time)
++  {
++    if (IsBdjTitle() && m_titleInfo)
++      bd_bdj_set_playback_time(m_bd, std::min(time, m_titleInfo->duration));
++  }
++#endif
++  void ReleaseBdjEvents(uint32_t seq);
++  void ReleaseBdjEnd();
++  void ResetBdjPresentation();
++  uint32_t BdjEndSequence() const { return m_bdjEndSequence; }
++  bool WaitingForBdjPlaylist() const { return m_bdjWaitingForPlaylist; }
++  bool TakeBdjPlaylistJump();
++#endif
+ 
+   /*!
+    * \brief Check whether a stream is the default of the playlist being played, ie. audio stream
+@@ -180,6 +198,15 @@ protected:
+   bool m_isInMainMenu = false;
+   std::atomic_bool m_hasOverlay{false};
+   bool m_navmode = false;
++  bool IsHoldingEvent();
++#if defined(BD_BDJ_PRESENTATION_TIMING)
++  bool IsBdjTitle() const;
++  void StampBdjPending();
++  uint32_t m_bdjStampedSeq{0};
++  uint32_t m_bdjEndSequence{0};
++  bool m_bdjWaitingForPlaylist{false};
++  bool m_bdjPlaylistJump{false};
++#endif
+   int m_dispTimeBeforeRead = 0;
+ 
+   typedef std::shared_ptr<CDVDOverlayImage> SOverlay;
+diff --git a/xbmc/cores/VideoPlayer/VideoPlayer.cpp b/xbmc/cores/VideoPlayer/VideoPlayer.cpp
+index 12e7b7c..65c3b68 100644
+--- a/xbmc/cores/VideoPlayer/VideoPlayer.cpp
++++ b/xbmc/cores/VideoPlayer/VideoPlayer.cpp
+@@ -934,6 +934,7 @@ bool CVideoPlayer::OpenInputStream()
+ {
+   if (m_pInputStream.use_count() > 1)
+     throw std::runtime_error("m_pInputStream reference count is greater than 1");
++  ResetBdjPresentation();
+   m_pInputStream.reset();
+ 
+   // Flushes keep disc menu overlays, and the closed input stream can no longer remove them
+@@ -1611,6 +1612,73 @@ void CVideoPlayer::Prepare()
+   SetCaching(CACHESTATE_FLUSH);
+ }
+ 
++void CVideoPlayer::ProcessBdjPresentation()
++{
++#if defined(HAVE_LIBBLURAY) && defined(BD_BDJ_PRESENTATION_TIMING)
++  if (!m_pInputStream || !m_pInputStream->IsStreamType(DVDSTREAM_TYPE_BLURAY))
++    return;
++  auto& bluray = static_cast<CDVDInputStreamBluray&>(*m_pInputStream);
++  const double pts = m_VideoPlayerVideo->GetCurrentPts();
++#if defined(BD_BDJ_PLAYBACK_CLOCK)
++  if (pts != DVD_NOPTS_VALUE && m_CurrentVideo.dts != DVD_NOPTS_VALUE &&
++      m_CurrentVideo.dispTime > 0)
++  {
++    // The demux position and DTS describe the same packet. Use them to put
++    // the rendered PTS on the playlist timeline, even when the reader is ahead.
++    const double time = DVD_MSEC_TO_TIME(m_CurrentVideo.dispTime) + pts - m_CurrentVideo.dts;
++    bluray.SetBdjPlaybackTime(static_cast<uint64_t>(std::max(0.0, time) * 90000.0 / DVD_TIME_BASE));
++  }
++#endif
++  while (!m_bdjPresentationEvents.empty())
++  {
++    const auto event = m_bdjPresentationEvents.front();
++    if (event.seq == bluray.BdjEndSequence())
++      break;
++    if (event.pts != DVD_NOPTS_VALUE && (pts == DVD_NOPTS_VALUE || pts < event.pts))
++      break;
++    bluray.ReleaseBdjEvents(event.seq);
++    m_bdjPresentationEvents.pop_front();
++    CLog::Log(LOGDEBUG, "BD-J presentation: released seq {} at video pts {}", event.seq, pts);
++  }
++
++  if (!m_bdjDraining && bluray.WaitingForBdjPlaylist())
++  {
++    m_bdjDraining = true;
++    SetCaching(CACHESTATE_DONE);
++    if (m_CurrentVideo.inited)
++      m_VideoPlayerVideo->SendMessage(std::make_shared<CDVDMsg>(CDVDMsg::VIDEO_DRAIN));
++  }
++
++  if (m_bdjDraining && bluray.WaitingForBdjPlaylist() &&
++      !m_VideoPlayerVideo->HasData() && !m_VideoPlayerAudio->HasData())
++  {
++    int late, queued, discarded;
++    double renderPts;
++    m_renderManager.GetStats(late, renderPts, queued, discarded);
++    if (queued == 0)
++    {
++      if (const auto seq = bluray.BdjEndSequence())
++      {
++        bluray.ReleaseBdjEnd();
++        CLog::Log(LOGDEBUG, "BD-J presentation: drained through sequence {}", seq);
++      }
++      m_bdjPresentationEvents.clear();
++    }
++  }
++  bluray.PollBdjEvents();
++#endif
++}
++
++void CVideoPlayer::ResetBdjPresentation()
++{
++#if defined(HAVE_LIBBLURAY) && defined(BD_BDJ_PRESENTATION_TIMING)
++  if (m_pInputStream && m_pInputStream->IsStreamType(DVDSTREAM_TYPE_BLURAY))
++    static_cast<CDVDInputStreamBluray&>(*m_pInputStream).ResetBdjPresentation();
++#endif
++  m_bdjPresentationEvents.clear();
++  m_bdjDraining = false;
++}
++
+ void CVideoPlayer::Process()
+ {
+   // Try to resolve the correct mime type. This can take some time, for example if a requested
+@@ -1643,6 +1711,8 @@ void CVideoPlayer::Process()
+     if (m_bAbortRequest)
+       break;
+ 
++    ProcessBdjPresentation();
++
+     // should we open a new input stream?
+     if (!m_pInputStream)
+     {
+@@ -1812,9 +1882,19 @@ void CVideoPlayer::Process()
+         CloseDemuxer();
+ 
+         SetCaching(CACHESTATE_DONE);
+-        CLog::Log(LOGINFO, "VideoPlayer: next stream, wait for old streams to be finished");
+-        CloseStream(m_CurrentAudio, true);
+-        CloseStream(m_CurrentVideo, true);
++        bool drain = true;
++#if defined(HAVE_LIBBLURAY) && defined(BD_BDJ_PRESENTATION_TIMING)
++        if (m_pInputStream->IsStreamType(DVDSTREAM_TYPE_BLURAY))
++          drain = !static_cast<CDVDInputStreamBluray&>(*m_pInputStream).TakeBdjPlaylistJump();
++#endif
++        CLog::Log(LOGINFO, "VideoPlayer: next stream, {}",
++                  drain ? "wait for old streams to be finished" : "discard abandoned BD-J playlist");
++        CloseStream(m_CurrentAudio, drain);
++        CloseStream(m_CurrentVideo, drain);
++        if (m_pInputStream->IsStreamType(DVDSTREAM_TYPE_BLURAY))
++          CloseStream(m_CurrentSubtitle, false);
++        m_bdjPresentationEvents.clear();
++        m_bdjDraining = false;
+ 
+         m_syncStartPtsWait.reset();
+         m_CurrentAudio.Clear();
+@@ -2216,7 +2296,7 @@ void CVideoPlayer::HandlePlaySpeed()
+ {
+   const bool isInMenu = IsInMenuInternal();
+   const bool tolerateStall =
+-      isInMenu || (m_CurrentVideo.hint.flags & StreamFlags::FLAG_STILL_IMAGES);
++      m_bdjDraining || isInMenu || (m_CurrentVideo.hint.flags & StreamFlags::FLAG_STILL_IMAGES);
+ 
+   if (tolerateStall && m_caching != CACHESTATE_DONE)
+     SetCaching(CACHESTATE_DONE);
+@@ -4892,6 +4972,7 @@ bool CVideoPlayer::CloseStream(CCurrentStream& current, bool bWaitForBuffers)
+ 
+ void CVideoPlayer::FlushBuffers(double pts, bool accurate, bool sync)
+ {
++  ResetBdjPresentation();
+   m_syncStartPtsWait.reset();
+   CLog::Log(LOGDEBUG, "CVideoPlayer::FlushBuffers - flushing buffers");
+ 
+@@ -5005,6 +5086,18 @@ int CVideoPlayer::OnDiscNavResult(void* pData, int iMessage)
+   {
+     switch (iMessage)
+     {
++#if defined(BD_BDJ_PRESENTATION_TIMING)
++    case BD_EVENT_BDJ_PRESENTATION_STAMP:
++    {
++      const auto seq = *static_cast<const uint32_t*>(pData);
++      const auto pts = m_CurrentVideo.dts;
++      if (!m_bdjPresentationEvents.empty() && m_bdjPresentationEvents.back().pts == pts)
++        m_bdjPresentationEvents.back().seq = seq;
++      else
++        m_bdjPresentationEvents.push_back({pts, seq});
++      break;
++    }
++#endif
+     case BD_EVENT_MENU_OVERLAY:
+       m_overlayContainer.ProcessAndAddOverlayIfValid(
+           *static_cast<std::shared_ptr<CDVDOverlay>*>(pData));
+diff --git a/xbmc/cores/VideoPlayer/VideoPlayer.h b/xbmc/cores/VideoPlayer/VideoPlayer.h
+index 171e48b..fffb583 100644
+--- a/xbmc/cores/VideoPlayer/VideoPlayer.h
++++ b/xbmc/cores/VideoPlayer/VideoPlayer.h
+@@ -28,6 +28,7 @@
+ 
+ #include <atomic>
+ #include <chrono>
++#include <deque>
+ #include <functional>
+ #include <memory>
+ #include <optional>
+@@ -524,6 +525,8 @@ protected:
+   bool OpenInputStream();
+   bool OpenDemuxStream();
+   void CloseDemuxer();
++  void ProcessBdjPresentation();
++  void ResetBdjPresentation();
+   void OpenDefaultStreams(bool reset = true);
+   void UpdateHasVideoAudio();
+ 
+@@ -594,6 +597,13 @@ protected:
+ 
+   CCurrentStream m_CurrentAudio;
+   CCurrentStream m_CurrentVideo;
++  struct BdjPresentationEvent
++  {
++    double pts;
++    uint32_t seq;
++  };
++  std::deque<BdjPresentationEvent> m_bdjPresentationEvents;
++  bool m_bdjDraining{false};
+   CCurrentStream m_CurrentSubtitle;
+   CCurrentStream m_CurrentTeletext;
+   CCurrentStream m_CurrentRadioRDS;

@@ -1,0 +1,72 @@
+Subject: [PATCH] VideoPlayer: retain Blu-ray palettes without changing SDR output
+
+Reserve an alternate palette for retained HDMV pages and centralize the existing SDR conversion. Do not select an HDR matrix or change the current X11 output.
+
+Attribution: ION Legacy palette integration; external authorship of the underlying Kodi code is unchanged.
+Integration: Samui-67 (ION Legacy; AI-assisted metadata normalization).
+Origin: https://github.com/Samui-67/LibreELEC.tv/commit/5df010b4ddf705bd5efb0ea2ed0c1626b5595b28
+
+diff --git a/xbmc/cores/VideoPlayer/DVDCodecs/Overlay/DVDOverlayImage.h b/xbmc/cores/VideoPlayer/DVDCodecs/Overlay/DVDOverlayImage.h
+--- a/xbmc/cores/VideoPlayer/DVDCodecs/Overlay/DVDOverlayImage.h
++++ b/xbmc/cores/VideoPlayer/DVDCodecs/Overlay/DVDOverlayImage.h
+@@ -30,6 +30,7 @@
+     {
+       bpp = 1;
+       palette = src.palette;
++      alternatePalette = src.alternatePalette;
+     }
+     else
+     {
+@@ -76,6 +77,8 @@
+
+   std::vector<uint8_t> pixels;
+   std::vector<uint32_t> palette;
++  // Reserved for the alternative SDR/HDR colour interpretation of a retained HDMV page.
++  std::vector<uint32_t> alternatePalette;
+
+   // pixels are already HDR, matching video's colorimetry
+   bool m_isHDROverlay{false};
+diff --git a/xbmc/cores/VideoPlayer/DVDInputStreams/DVDInputStreamBluray.cpp b/xbmc/cores/VideoPlayer/DVDInputStreams/DVDInputStreamBluray.cpp
+--- a/xbmc/cores/VideoPlayer/DVDInputStreams/DVDInputStreamBluray.cpp
++++ b/xbmc/cores/VideoPlayer/DVDInputStreams/DVDInputStreamBluray.cpp
+@@ -1017,6 +1017,17 @@
+        | static_cast<uint32_t>(clamp(b)) << PIXEL_BSHIFT;
+ }
+
++// Keep the indexed HDMV palette conversion in one place. The ION X11 path
++// deliberately continues to use the existing SDR matrix until a complete
++// HDR output pipeline has been selected and validated.
++static std::vector<uint32_t> DecodeMenuPalette(const BD_PG_PALETTE_ENTRY* entries)
++{
++  std::vector<uint32_t> palette(256);
++  for (size_t i = 0; i < palette.size(); ++i)
++    palette[i] = build_rgba(entries[i]);
++  return palette;
++}
++
+ void CDVDInputStreamBluray::OverlayClose()
+ {
+ #if(BD_OVERLAY_INTERFACE_VERSION >= 2)
+@@ -1141,9 +1152,7 @@
+   {
+     if (ov->palette)
+     {
+-      std::vector<uint32_t> palette(256);
+-      for (unsigned i = 0; i < 256; ++i)
+-        palette[i] = build_rgba(ov->palette[i]);
++      const auto palette = DecodeMenuPalette(ov->palette);
+       for (SOverlay& overlay : plane.o)
+       {
+         if (overlay->palette.empty())
+@@ -1167,10 +1176,7 @@
+
+     if (ov->palette)
+     {
+-      overlay->palette.resize(256);
+-
+-      for(unsigned i = 0; i < 256; i++)
+-        overlay->palette[i] = build_rgba(ov->palette[i]);
++      overlay->palette = DecodeMenuPalette(ov->palette);
+     }
+     else
+       overlay->palette.clear();

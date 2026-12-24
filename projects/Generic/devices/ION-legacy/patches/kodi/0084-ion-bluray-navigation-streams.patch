@@ -1,0 +1,126 @@
+Subject: [PATCH] ION: Synchronize manual stream selection with disc navigation
+
+Adapt the ION 017 disc selection behavior to the current Kodi player. Preserve
+libbluray return semantics and existing renderer selection. Do not select disc
+streams for external subtitles or non-navigation playback.
+
+Integration: Samui-67 (ION Legacy)
+Origin: https://github.com/Samui-67/LibreELEC.tv/commit/4a02bdbc28726ce9c44402ab8959e8bf7c86476e
+
+diff --git a/xbmc/cores/VideoPlayer/DVDInputStreams/DVDInputStreamBluray.cpp b/xbmc/cores/VideoPlayer/DVDInputStreams/DVDInputStreamBluray.cpp
+index c153211..2bae7f0 100644
+--- a/xbmc/cores/VideoPlayer/DVDInputStreams/DVDInputStreamBluray.cpp
++++ b/xbmc/cores/VideoPlayer/DVDInputStreams/DVDInputStreamBluray.cpp
+@@ -1344,6 +1344,42 @@ void CDVDInputStreamBluray::GetStreamInfo(int pid, std::string &language)
+               pid);
+ }
+ 
++bool CDVDInputStreamBluray::SelectNavigationStream(uint32_t type, int pid, bool enabled)
++{
++  if (!m_bd || !m_navmode || !m_titleInfo || !m_clip || pid < 0)
++    return false;
++
++  const BLURAY_STREAM_INFO* streams = nullptr;
++  unsigned int count = 0;
++  if (type == BLURAY_AUDIO_STREAM)
++  {
++    streams = m_clip->audio_streams;
++    count = m_clip->audio_stream_count;
++  }
++  else if (type == BLURAY_PG_TEXTST_STREAM)
++  {
++    streams = m_clip->pg_streams;
++    count = m_clip->pg_stream_count;
++  }
++  if (!streams)
++    return false;
++
++  for (unsigned int i = 0; i < count; ++i)
++  {
++    if (streams[i].pid != pid)
++      continue;
++
++    // Disc stream numbers are one-based, not transport stream PIDs.
++    // Zero from libbluray may mean no change or a prohibited operation.
++    // Do not claim a new navigation selection in either case.
++    const int result = bd_select_stream(m_bd, type, i + 1, enabled ? 1 : 0);
++    if (result < 0)
++      CLog::Log(LOGDEBUG, "Blu-ray navigation stream selection failed: type {}, PID {}", type, pid);
++    return result > 0;
++  }
++  return false;
++}
++
+ bool CDVDInputStreamBluray::IsDefaultStream(int pid) const
+ {
+   if (!m_titleInfo || !m_clip)
+diff --git a/xbmc/cores/VideoPlayer/DVDInputStreams/DVDInputStreamBluray.h b/xbmc/cores/VideoPlayer/DVDInputStreams/DVDInputStreamBluray.h
+index db98e07..b9fadbb 100644
+--- a/xbmc/cores/VideoPlayer/DVDInputStreams/DVDInputStreamBluray.h
++++ b/xbmc/cores/VideoPlayer/DVDInputStreams/DVDInputStreamBluray.h
+@@ -108,6 +108,7 @@ public:
+   */
+   MenuType GetSupportedMenuType() override;
+   bool IsNavigationPlayback() const { return m_navmode; }
++  bool SelectNavigationStream(uint32_t type, int pid, bool enabled);
+ 
+   bool IsInMenu() override;
+   bool OnMouseMove(const CPoint &point) override  { return MouseMove(point); }
+diff --git a/xbmc/cores/VideoPlayer/VideoPlayer.cpp b/xbmc/cores/VideoPlayer/VideoPlayer.cpp
+index 53c60dc..e00550c 100644
+--- a/xbmc/cores/VideoPlayer/VideoPlayer.cpp
++++ b/xbmc/cores/VideoPlayer/VideoPlayer.cpp
+@@ -3586,6 +3586,16 @@ void CVideoPlayer::HandleMessages()
+         }
+         else if (!st.IsCurrent(m_CurrentAudio))
+         {
++#if defined(HAVE_LIBBLURAY)
++          if (m_pInputStream && m_pInputStream->IsStreamType(DVDSTREAM_TYPE_BLURAY) &&
++              STREAM_SOURCE_MASK(st.source) == STREAM_SOURCE_DEMUX && m_pDemuxer)
++          {
++            auto& bluray = static_cast<CDVDInputStreamBluray&>(*m_pInputStream);
++            const auto* stream = m_pDemuxer->GetStream(st.demuxerId, st.id);
++            if (stream && bluray.SelectNavigationStream(BLURAY_AUDIO_STREAM, stream->dvdNavId, true))
++              m_dvd.iSelectedAudioStream = stream->dvdNavId;
++          }
++#endif
+           CloseStream(m_CurrentAudio, false);
+           OpenStream(m_CurrentAudio, st.demuxerId, st.id, st.source);
+           AdaptForcedSubtitles();
+@@ -3661,6 +3671,18 @@ void CVideoPlayer::HandleMessages()
+               static_cast<CDVDInputStreamBluray&>(*m_pInputStream).IsNavigationPlayback() &&
+               STREAM_SOURCE_MASK(st.source) == STREAM_SOURCE_DEMUX &&
+               IsExternalSubtitleSource(m_CurrentSubtitle.source);
++          if (m_pInputStream && m_pInputStream->IsStreamType(DVDSTREAM_TYPE_BLURAY) &&
++              STREAM_SOURCE_MASK(st.source) == STREAM_SOURCE_DEMUX && m_pDemuxer)
++          {
++            auto& bluray = static_cast<CDVDInputStreamBluray&>(*m_pInputStream);
++            const auto* stream = m_pDemuxer->GetStream(st.demuxerId, st.id);
++            const bool visible = restoreDiscVisibility
++                                     ? m_bluraySubtitleVisible.value_or(m_VideoPlayerVideo->IsSubtitleEnabled())
++                                     : m_VideoPlayerVideo->IsSubtitleEnabled();
++            if (stream && bluray.SelectNavigationStream(BLURAY_PG_TEXTST_STREAM,
++                                                        stream->dvdNavId, visible))
++              m_dvd.iSelectedSPUStream = stream->dvdNavId;
++          }
+ #endif
+           // a stream disabled in the demuxer is only enabled again by a reopen
+           ReopenSubtitleStream(st);
+@@ -3701,7 +3723,17 @@ void CVideoPlayer::HandleMessages()
+       if (m_pInputStream && m_pInputStream->IsStreamType(DVDSTREAM_TYPE_BLURAY) &&
+           static_cast<CDVDInputStreamBluray&>(*m_pInputStream).IsNavigationPlayback() &&
+           !IsExternalSubtitleSource(ss.source))
++      {
+         m_bluraySubtitleVisible = isVisible;
++        if (STREAM_SOURCE_MASK(ss.source) == STREAM_SOURCE_DEMUX && m_pDemuxer)
++        {
++          auto& bluray = static_cast<CDVDInputStreamBluray&>(*m_pInputStream);
++          const auto* stream = m_pDemuxer->GetStream(ss.demuxerId, ss.id);
++          if (stream && bluray.SelectNavigationStream(BLURAY_PG_TEXTST_STREAM,
++                                                      stream->dvdNavId, isVisible))
++            m_dvd.iSelectedSPUStream = stream->dvdNavId;
++        }
++      }
+ #endif
+ 
+       // Image type subtitles (e.g. VOBSUB) can support "forced" flag on overlays (images)
