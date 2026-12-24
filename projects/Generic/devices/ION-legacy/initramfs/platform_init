@@ -1,0 +1,57 @@
+#!/bin/sh
+
+# SPDX-License-Identifier: GPL-2.0-only
+
+# The EHCI controller of the AMD SB600 stops for 30 seconds when the boot
+# stick is read while a USB disk is still starting. Let the kernel finish
+# with all USB disks before init reads the stick.
+
+SYS=${SYS:-/sys}
+DEV=${DEV:-/dev}
+
+has_sb600() {
+  for d in ${SYS}/bus/pci/devices/*; do
+    read -r vendor <${d}/vendor
+    read -r device <${d}/device
+    [ "${vendor}:${device}" = "0x1002:0x4386" ] && return 0
+  done 2>/dev/null
+  return 1
+}
+
+# 0: every USB storage device has its disk, 1: one is still starting, 2: none found
+usb_disks_ready() {
+  ret=2
+  for i in ${SYS}/bus/usb/drivers/usb-storage/*:*; do
+    [ -e "${i}" ] || continue
+    ret=1
+    set -- ${i}/host*/target*/*/block/*
+    [ -e "${1}" ] || return 1
+    ret=0
+  done
+  return ${ret}
+}
+
+has_sb600 || exit 0
+
+ready=0
+none=0
+n=0
+while [ ${n} -lt 60 ]; do
+  usb_disks_ready
+  case ${?} in
+    0) ready=$((ready + 1)) ;;
+    1) ready=0 ;;
+    2) none=$((none + 1)) ;;
+  esac
+  # three times in a row, as the next device may just be showing up
+  [ ${ready} -ge 3 -o ${none} -ge 12 ] && break
+  usleep 250000
+  n=$((n + 1))
+done
+
+# opening a disk waits until its partitions have been read
+for i in ${SYS}/bus/usb/drivers/usb-storage/*:*/host*/target*/*/block/*; do
+  [ -e "${i}" ] && dd if=${DEV}/${i##*/} of=/dev/null bs=4096 count=1 2>/dev/null
+done
+
+echo "ION: USB disks ready after ${n} checks" >${DEV}/kmsg
