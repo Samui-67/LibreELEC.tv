@@ -1,0 +1,94 @@
+From bb91bfd7e35b6781f20a9967a58764bd57aab23e Mon Sep 17 00:00:00 2001
+From: ION Legacy <ion-legacy@localhost>
+Date: Thu, 24 Dec 2026 17:43:20 +0100
+Subject: [PATCH] [VideoPlayer] Draw one video frame per refresh on R300-R500
+ IGPs
+
+Kodi blends the previous frame into the current one when a frame is late
+or the refresh rate does not match. On an RS690M each frame takes about
+15 ms to upload and draw, so two of them never fit into a refresh and
+playback stays at 20 fps. Draw only the current frame there and upload it
+while the previous one waits for the refresh. Upload straight from the
+decoder's buffer: a PBO or an own image only adds copies in the slow
+shared memory.
+---
+ .../VideoRenderers/LinuxRendererGL.cpp        | 29 ++++++++++++++++++-
+ .../VideoRenderers/LinuxRendererGL.h          |  1 +
+ 2 files changed, 29 insertions(+), 1 deletion(-)
+
+diff --git a/xbmc/cores/VideoPlayer/VideoRenderers/LinuxRendererGL.cpp b/xbmc/cores/VideoPlayer/VideoRenderers/LinuxRendererGL.cpp
+index e26332a..83da64c 100644
+--- a/xbmc/cores/VideoPlayer/VideoRenderers/LinuxRendererGL.cpp
++++ b/xbmc/cores/VideoPlayer/VideoRenderers/LinuxRendererGL.cpp
+@@ -253,7 +253,12 @@ bool CLinuxRendererGL::Configure(const VideoPicture &picture, float fps, unsigne
+   m_nonLinStretchGui = false;
+   m_pixelRatio = 1.0;
+ 
+-  m_pboSupported = CGLExtensions::IsExtensionSupported(CGLExtensions::ARB_pixel_buffer_object);
++  // Integrated R300-R500 GPUs have no fast video memory: a full screen pass
++  // takes a third of a refresh and a PBO only adds another copy.
++  const std::string& gpu = m_renderSystem->GetRenderRenderer();
++  m_slowGPU = gpu.starts_with("ATI RS") || gpu.starts_with("ATI RC410");
++  m_pboSupported = !m_slowGPU && CGLExtensions::IsExtensionSupported(
++                                     CGLExtensions::ARB_pixel_buffer_object);
+ 
+   if (!CServiceBroker::GetWinSystem()->SetVideoOutput(&picture))
+     CLog::Log(LOGWARNING, "LinuxRendererGL::Configure: SetVideoOutput failed");
+@@ -499,6 +504,11 @@ void CLinuxRendererGL::Update()
+ 
+ void CLinuxRendererGL::RenderUpdate(int index, int index2, bool clear, unsigned int flags, unsigned int alpha)
+ {
++  // Blending with the previous frame uploads and draws two frames per refresh.
++  // A GPU too slow for that falls behind, skips and then has to blend again.
++  if (m_slowGPU)
++    index2 = -1;
++
+   if (index2 >= 0)
+     m_iYUVRenderBuffer = index2;
+   else
+@@ -523,6 +533,11 @@ void CLinuxRendererGL::RenderUpdate(int index, int index2, bool clear, unsigned
+ 
+   ManageRenderArea();
+ 
++  // The first draw waits until the previous frame is on screen. Upload before
++  // that, otherwise upload and draw together miss the next refresh.
++  if (m_slowGPU)
++    UploadTexture(m_iYUVRenderBuffer);
++
+   if (clear)
+   {
+     //draw black bars when video is not transparent, clear the entire backbuffer when it is
+@@ -1877,6 +1892,18 @@ bool CLinuxRendererGL::UploadTexture(int index)
+       BindPbo(m_buffers[index]);
+       ret = UploadPackedYUVTexture(index);
+     }
++    else if (m_slowGPU)
++    {
++      // no PBO to fill, so upload from the decoder's buffer without a copy
++      const YuvImage own = dst;
++      for (int i = 0; i < YuvImage::MAX_PLANES; ++i)
++      {
++        dst.plane[i] = src.plane[i];
++        dst.stride[i] = src.stride[i];
++      }
++      ret = UploadPlanarYUVTexture(index);
++      dst = own;
++    }
+     else
+     {
+       CVideoBuffer::CopyPicture(&dst, &src);
+diff --git a/xbmc/cores/VideoPlayer/VideoRenderers/LinuxRendererGL.h b/xbmc/cores/VideoPlayer/VideoRenderers/LinuxRendererGL.h
+index c051e7a..d4216e5 100644
+--- a/xbmc/cores/VideoPlayer/VideoRenderers/LinuxRendererGL.h
++++ b/xbmc/cores/VideoPlayer/VideoRenderers/LinuxRendererGL.h
+@@ -223,6 +223,7 @@ protected:
+   bool m_hdrFboActive{false};
+   bool m_pboSupported = true;
+   bool m_pboUsed = false;
++  bool m_slowGPU = false;
+   bool m_nonLinStretch = false;
+   bool m_nonLinStretchGui = false;
+   float m_pixelRatio = 0.0f;
+-- 
+2.47.3
+
