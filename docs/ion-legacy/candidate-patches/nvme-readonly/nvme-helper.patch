@@ -1,0 +1,62 @@
+--- a/packages/sysutils/udevil/ion-legacy/removable-media
++++ b/packages/sysutils/udevil/ion-legacy/removable-media
+@@ -3,15 +3,27 @@
+ set -eu
+ 
+ name=${1-}
+-case $name in ''|*[!a-z0-9]*) exit 1 ;; sd[a-z]*|sr[0-9]*) ;; *) exit 1 ;; esac
++case $name in ''|*[!a-z0-9]*) exit 1 ;; sd[a-z]*|sr[0-9]*|nvme[0-9]*n[0-9]*p[0-9]*) ;; *) exit 1 ;; esac
+ [ -b "/dev/$name" ] || exit 1
+ device="/dev/$name"
+ properties=$(udevadm info --query=property --name="$device")
+ type=$(printf '%s\n' "$properties" | sed -n 's/^ID_FS_TYPE=//p')
+ case "$name:$type" in
+-  sd*:ntfs|sd*:exfat|sd*:vfat|sd*:ext4|sr*:iso9660|sr*:udf) ;;
++  sd*:ntfs|sd*:exfat|sd*:vfat|sd*:ext4|sr*:iso9660|sr*:udf|nvme*:ntfs|nvme*:exfat|nvme*:vfat|nvme*:ext4) ;;
+   *) exit 1 ;;
+ esac
++# Conservative NVMe candidate: only real partitions with an explicit data
++# GPT type; leave firmware, recovery, reserved and unknown types alone.
++case "$name" in
++  nvme*)
++    printf '%s\n' "$name" | grep -Eq '^nvme[0-9]+n[0-9]+p[0-9]+$' || exit 1
++    parttype=$(printf '%s\n' "$properties" | sed -n 's/^ID_PART_ENTRY_TYPE=//p' | tr '[:upper:]' '[:lower:]')
++    case "$parttype" in
++      ebd0a0a2-b9e5-4433-87c0-68b6b72699c7|0fc63daf-8483-4772-8e79-3d69d8477de4) ;;
++      *) exit 1 ;;
++    esac
++    ;;
++esac
+ block=$(readlink -f "/sys/class/block/$name")
+ if [ -f "$block/partition" ]; then
+   disk=${block%/*}
+@@ -38,6 +50,11 @@
+     bus=sata
+     break
+   fi
++  if [ -L "$disk/subsystem" ] && [ "$(readlink -f "$disk/subsystem")" = /sys/bus/pci ] &&
++     [ "$(readlink -f "$disk/driver")" = /sys/bus/pci/drivers/nvme ]; then
++    bus=nvme
++    break
++  fi
+   disk=${disk%/*}
+ done
+ [ -n "$bus" ] || exit 1
+@@ -52,7 +69,7 @@
+     fi
+ 
+     case $name in
+-      sd*)
++      sd*|nvme*)
+         key=$(printf '%s\n' "$properties" | sed -n 's/^ID_FS_UUID=//p')
+         case $key in ''|*[!a-zA-Z0-9._-]*) exit 1 ;; esac
+         # A cloned filesystem identifier must not replace another mount.
+@@ -78,7 +95,7 @@
+     # Kodi scans paths containing /media/. Samba's automatic shares scan
+     # only /media/*, so internal volumes stay local.
+     mkdir -p /run/media/root
+-    exec /usr/bin/udevil --mount -o "$options" "$device" "/run/media/root/ion-sata-$key"
++    exec /usr/bin/udevil --mount -o "$options" "$device" "/run/media/root/ion-$bus-$key"
+     ;;
+   notify)
+     # Kodi's initial block event can arrive before systemd has mounted the volume.

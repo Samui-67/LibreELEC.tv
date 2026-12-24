@@ -1,3 +1,24 @@
+ION Legacy experimental branch — 2026-12-13
+===========================================
+
+- Linux 7.4-rc6 and NVIDIA 340.108 compatibility candidate.
+- Full private LibreELEC 13 / Kodi 22 image build completed successfully
+  from source commit 751718b7d80fb9beb6bb698f608af5f0c1cf6f29.
+- Kernel artifacts and matching staged NVIDIA module verified.
+- Initial ASRock ION 330 boot, VDR, SSH and hardware acceleration
+  reported working; NVIDIA-SMI confirms driver 340.108.
+- ZRAM with LZ4 is active. Chrome, Firefox, VacuumTube and RetroArch
+  installed and reported working. Chrome streaming shows occasional slight
+  stutter but is acceptable to the maintainer. Firefox video streaming
+  is reported smoother than Chrome. Hardware decoding and controlled
+  comparative performance measurements remain pending.
+- Audio handover and return to Kodi reported working across the tested
+  external applications.
+- Linked NVIDIA object lacks objtool validation; explicit experimental
+  opt-in remains required. Independent standard clean build is pending.
+- Linux 6.6 reference retained; no public binary release.
+- Details: docs/ion-legacy/KERNEL7-PORTING.md and KERNEL7-BUILD-LOG.md.
+
 LibreELEC CHANGELOG
 ==================
 

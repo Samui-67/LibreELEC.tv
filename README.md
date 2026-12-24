@@ -1,25 +1,142 @@
-# LibreELEC
+# LibreELEC 13 – ION Legacy and Beyond
 
-LibreELEC is a 'Just enough OS' Linux distribution for the award-winning [Kodi](https://kodi.tv) software on popular mediacentre hardware. Further information on the project can be found on the [LibreELEC website](https://libreelec.tv).
+**English** · [Deutsch](README.de.md)
 
-**Documentation**
+**Preserve. Repair. Improve. Reuse.**
 
-- [CONTRIBUTING.md](CONTRIBUTING.md) — how to report issues and submit pull requests
-- [STANDARDS.md](STANDARDS.md) — coding standards for build scripts and package files
-- [packages/README.md](packages/README.md) — detailed guide to `package.mk` structure and variables
+![ION Legacy and Beyond](docs/ion-legacy/ION-Legacy.png)
 
-**Issues & Support**
+**Working computers do not belong in the scrap.** This project turns old PCs and laptops into useful TV and film players again, and runs on modern ones too. That saves money and electronic waste, above all where a new device is hard to afford.
 
-Please ask questions in the [LibreELEC forum: Help & Support](https://forum.libreelec.tv/forum-3.html) or ask a member of project staff in the #libreelec IRC channel on Libera.Chat. Please report bugs via [GitHub Issues](https://github.com/LibreELEC/LibreELEC.tv/issues).
+**One USB stick. One installation. Many PCs.** Move the stick from one PC to the next: the right Intel, AMD or NVIDIA driver is chosen at every start, and Kodi settings, add-ons and apps stay as they are.
 
-**Donations**
+> **Experimental.** An independent fork, not an official LibreELEC release. Based on Linux 7.4-rc6 and Kodi 22. There is no ready-made image to download at the moment, you have to [build it yourself](#build-it-yourself).
 
-Contributions towards current project funding goals can be made via [OpenCollective](https://opencollective.com/libreelec/donate).
+## What it can do
 
-**License**
+- Live TV through VDR/VNSI, films, DVD and Blu-ray folders or ISO files
+- Video decoding by the graphics chip (VDPAU, VAAPI) where the hardware supports it
+- **Broadcom Crystal HD cards work again** with a current kernel and FFmpeg, for laptops whose graphics chip cannot decode HD video
+- **4K HDR10, switched on automatically** on capable hardware, see [below](#4k-and-hdr10)
+- **Blu-ray menus and Blu-ray 3D built in**, see [below](#blu-ray-menus-and-3d)
+- Chrome, Firefox, VacuumTube and RetroArch as optional Flatpak apps, with return to Kodi
+- Official Kodi and LibreELEC add-on repositories
+- Compressed memory (ZRAM) for PCs with little RAM
 
-LibreELEC original code is released under [GPLv2](https://www.gnu.org/licenses/gpl-2.0.html).
+## What you need
 
-**Copyright**
+- A PC with a **64-bit** Intel or AMD processor that can boot from USB
+- A USB stick, 16 GB or larger if you want to use the Flatpak apps
+- The smallest PC in our tests has 2 GB of RAM
 
-As LibreELEC includes code from many upstream projects it has many copyright owners; notably [OpenELEC](https://openelec.tv) which we forked from after disagreeing with project direction and management, and [OpenBricks/GeeXboX](https://github.com/OpenBricks/openbricks/blob/master/AUTHORS) the uncredited source of the original 2009 build system. LibreELEC makes no claim of copyright on any upstream code. However all original LibreELEC authored code is copyright LibreELEC.tv. Patches to upstream code have the same license as the upstream project unless specified otherwise. For a complete copyright list please checkout the source code to examine license headers. Unless expressly stated otherwise all code submitted to the LibreELEC project (in any form) is licensed under [GPLv2](https://www.gnu.org/licenses/gpl-2.0.html) and copyright is donated to the project. This approach gives the project freedom to maintain the code without the overhead of preserving contact with every submitter, e.g. GPLv3. You are free to retain copyright by adding your copyright header to each submitted code page. If you submit code that is not your own work it is your responsibility to place a header stating the copyright.
+## Tested hardware
+
+| System | Result |
+| --- | --- |
+| ASRock ION 330 (NVIDIA ION) | [OpenGL, VDPAU, TV and Flatpak switching](docs/ion-legacy/U471-PORTABLE-USB-ACCEPTANCE.md), films and 3D files, see below |
+| ASUS GTX 750 Ti | [DVI, OpenGL, VAAPI and VDPAU initialisation](docs/ion-legacy/U439-NVIDIA-VAAPI-RUNTIME.md) |
+| AMD Ryzen 5 2400G (Vega 11) | [4K HDR10, HEVC Main10 and Flatpak switching](docs/ion-legacy/U459-HDR-FLATPAK-ACCEPTANCE.md), 4K Blu-ray with menu, see below |
+| Firebat Ryzen 7 | Works (maintainer report) |
+| HP EliteBook 2530p | Live TV, Flatpak apps and sound (maintainer report) |
+| Gateway LT3108c (Athlon X2 L310, Radeon X1270, Crystal HD) | HD TV and 1080p films, see below |
+
+Not every function has been tested on every PC. More Intel, NVIDIA and Nouveau paths are included but still wait for a test on real hardware.
+
+### Example: a small PC with NVIDIA ION
+
+The ASRock ION 330 has an Intel Atom 330 with 1.6 GHz. The NVIDIA chip does almost all of the video work. Measured in December 2026:
+
+| Content | Result | Processor load |
+| --- | --- | --- |
+| Live TV in 720p50, H.264 | 50 pictures per second | 15 % |
+| Live TV in 576i, MPEG-2 | smooth, deinterlaced | 12 % |
+| Film in full HD width, 24 pictures, H.264 | full speed | 9 % |
+| 3D film with two pictures side by side | full speed, 3D effect on a 3D TV | 8 % |
+| VacuumTube, Chrome, Firefox, RetroArch | start in about 20 to 45 seconds, Kodi is back after about 10 seconds | |
+
+### Example: a small laptop with a Crystal HD card
+
+The Gateway LT3108c has a dual-core processor with 1.2 GHz and a graphics chip that cannot decode H.264. A Broadcom BCM70015 mini card does that instead. Measured in December 2026:
+
+| Content | Decoded by | Result |
+| --- | --- | --- |
+| 720p50 H.264 live TV | Crystal HD card | 47 to 57 pictures per second, 50 are needed |
+| 1080p24 H.264 film | Crystal HD card | full speed, about half of the processor in use |
+| 1080p24 MPEG-2 | Crystal HD card | full speed, no picture lost |
+| 720p DivX/XviD | processor | full speed, no picture lost |
+| VC-1 | Crystal HD card | enabled, not tested yet |
+| Interlaced TV (1080i) | processor | not accelerated yet |
+| YouTube in VacuumTube | processor | **not smooth**, needs a faster PC |
+
+## 4K and HDR10
+
+At every start the system checks whether the graphics chip and the connected TV can do 4K with HDR10. If both can, Kodi uses HDR by itself, there is nothing to set. Otherwise it keeps the normal picture output, so the same stick also works on an old PC with an old TV.
+
+Measured in December 2026 with a 4K Blu-ray on an AMD Ryzen 5 2400G (Vega 11) and a TCL TV:
+
+| Checked | Result |
+| --- | --- |
+| HDR | HDR10 signal with BT.2020 colours, the TV shows HDR10 |
+| Picture | 3840x2160 at 23.98 Hz, matching the film |
+| Speed | about 24 pictures per second, full speed |
+| Decoding | HEVC with 10 bits by the graphics chip, processor load 1 % |
+
+The output is HDR10. Dolby Vision and HDR10+ output is not supported. On newer Intel and NVIDIA graphics HDR is included but not tested yet.
+
+## Blu-ray menus and 3D
+
+| Function | What is included | Status |
+| --- | --- | --- |
+| Blu-ray menus | The Java runtime for BD-J menus is part of the image, no extra add-on needed. Kodi received corrections for overlays, menu graphics, sound and seamless scenes. | Confirmed with a 4K Blu-ray on the Ryzen 5 2400G |
+| 3D files | Films that already contain both pictures side by side play like normal videos. The TV creates the 3D picture. | Confirmed on the ASRock ION 330 |
+| Blu-ray 3D | FFmpeg and Kodi decode both views of an MVC disc or file, based on the work of LibreELEC-Hades and CB1. | Built in, test on a 3D display still pending |
+
+3D needs a 3D display, and Blu-ray 3D also needs a fast processor. If the second view cannot be shown, the film is meant to play in 2D. This describes discs and files without copy protection.
+
+## In development
+
+- Test of Blu-ray 3D on a 3D display
+- HDR10 on Intel and NVIDIA graphics
+- Interlaced channels on Crystal HD cards
+- Faster Flatpak apps on old Radeon chips
+- Tests on more hardware
+
+## Build it yourself
+
+You need a Linux PC, the [LibreELEC build dependencies](https://wiki.libreelec.tv/development/build-basics), plenty of disk space and several hours for the first build.
+
+```bash
+git clone -b ion-legacy-kernel7 https://github.com/Samui-67/LibreELEC.tv.git
+cd LibreELEC.tv
+ION_K7_NVIDIA580_TEST=1 ION_R300_DRI2_TEST=1 ION_K7_EXPERIMENTAL_OBJTOOL=1 PROJECT=Generic DEVICE=ION-legacy ARCH=x86_64 make image
+```
+
+Write `target/*.img.gz` to a USB stick with an image writer. **This erases the whole stick.** Start the PC from the stick, the rest happens on its own.
+
+The three `ION_…` switches enable experimental drivers and an objtool exception for NVIDIA 340.108. A clean build on another PC has not been confirmed yet, reports are welcome.
+
+<details>
+<summary>Updating an existing build</summary>
+
+```bash
+git pull --ff-only origin ion-legacy-kernel7
+bash scripts/ion-universal-build
+```
+
+This needs the accepted reference SYSTEM. The [build and audit gate](docs/ion-legacy/U485-UNIVERSAL-BUILD-GATE.md) keeps all required switches, checks that KERNEL and SYSTEM belong together and compares the content with the reference. It does not replace a test on real hardware. Always keep the last working KERNEL and SYSTEM.
+
+</details>
+
+## Help the project
+
+You have an old PC in a drawer? Try it and send us your result as a [pull request](https://github.com/Samui-67/LibreELEC.tv/pulls) that adds a line to the table above: processor, graphics chip, build commit, and what works or does not.
+
+- [Technical documentation](docs/ion-legacy/)
+- [Linux 6.6 reference branch](https://github.com/Samui-67/LibreELEC.tv/tree/ion-legacy)
+- SSH: enable it in Settings > LibreELEC > Services and use an authorised key, password login is off by default
+
+## Credits and licence
+
+Thanks to LibreELEC, Kodi, FFmpeg, libbluray, Mesa, Linux and everyone who contributes to them. Technical references came from [LibreELEC-Hades](https://github.com/hadesdevls/LibreELEC-Hades/tree/221ceeda886afcf69747b9f8226c9f792a3f68d2) and [CB1](https://github.com/CroqueMr/libreelec-CB1/tree/41cccaef4df850e7f2c61a0c3597da3b2103ad87). The links name sources and do not imply endorsement.
+
+LibreELEC original code: [GPLv2](https://www.gnu.org/licenses/gpl-2.0.html). Other components keep their own licences and copyrights. No binary release is offered. Anyone who passes on a built image must comply with all licences, including the terms for NVIDIA drivers and Broadcom firmware. See the [original LibreELEC copyright and project information](docs/ion-legacy/UPSTREAM-LIBREELEC-NOTICES.md).

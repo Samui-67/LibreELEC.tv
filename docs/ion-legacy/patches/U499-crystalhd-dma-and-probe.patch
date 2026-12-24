@@ -1,0 +1,694 @@
+diff --git a/driver/linux/crystalhd_cmds.c b/driver/linux/crystalhd_cmds.c
+index 64051d3..835d06a 100644
+--- a/driver/linux/crystalhd_cmds.c
++++ b/driver/linux/crystalhd_cmds.c
+@@ -1119,14 +1119,10 @@ BC_STATUS crystalhd_setup_cmd_context(struct crystalhd_cmd *ctx,
+ 		ctx->user[i].mode = DTS_MODE_INV;
+ 	}
+ 
+-	ctx->hw_ctx = kzalloc(sizeof(*ctx->hw_ctx), GFP_KERNEL);
+-	if (!ctx->hw_ctx)
+-		return BC_STS_INSUFF_RES;
+-
+-	/*Open and Close the Hardware to put it in to sleep state*/
+-	crystalhd_hw_open(ctx->hw_ctx, ctx->adp);
+-	crystalhd_hw_close(ctx->hw_ctx, ctx->adp);
+-	kfree(ctx->hw_ctx);
++	/* Do not start and immediately free live hardware state in PCI probe.
++	 * crystalhd_user_open initializes the hardware on first use.
++	 */
++	ctx->state = BC_LINK_INVALID;
+ 	ctx->hw_ctx = NULL;
+ 
+ 	return BC_STS_SUCCESS;
+diff --git a/driver/linux/crystalhd_hw.c b/driver/linux/crystalhd_hw.c
+index c09abe1..1b61a9d 100644
+--- a/driver/linux/crystalhd_hw.c
++++ b/driver/linux/crystalhd_hw.c
+@@ -450,6 +450,8 @@ BC_STATUS crystalhd_hw_fill_desc(struct crystalhd_dio_req *ioreq,
+ 		/* Setup DMA desc with Phy addr & Length at current index. */
+ 		addr_temp.full_addr = crystalhd_get_sgle_paddr(ioreq, sg_ix);
+ 		if (sg_ix == sg_st_ix) {
++			if (sg_st_off >= len)
++				return BC_STS_INV_ARG;
+ 			addr_temp.full_addr += sg_st_off;
+ 			len -= sg_st_off;
+ 		}
+@@ -485,8 +487,14 @@ BC_STATUS crystalhd_hw_fill_desc(struct crystalhd_dio_req *ioreq,
+ 			desc[ix].sdram_buff_addr = 0;
+ 
+ 		desc_phy_addr += sizeof(struct dma_descriptor);
++		if (count == xfr_sz) {
++			ix++;
++			break;
++		}
+ 	}
+ 
++	if (!ix && !ioreq->fb_size)
++		return BC_STS_INV_ARG;
+ 	last_desc_ix = ix - 1;
+ 
+ 	if (ioreq->fb_size) {
+@@ -552,6 +560,13 @@ BC_STATUS crystalhd_xlat_sgl_to_dma_desc(struct crystalhd_dio_req *ioreq,
+ 
+ 	}
+ 
++	/* Account for a split Y/UV page and/or the TX fill descriptor. */
++	if (ioreq->sg_cnt < 0 ||
++	    (ioreq->uinfo.uv_offset && ioreq->uinfo.uv_sg_ix >= ioreq->sg_cnt) ||
++	    (unsigned int)ioreq->sg_cnt + !!ioreq->uinfo.uv_offset +
++	    !!ioreq->fb_size > pdesc_mem->sz / sizeof(*desc))
++		return BC_STS_INSUFF_RES;
++
+ 	desc = pdesc_mem->pdma_desc_start;
+ 	desc_paddr_base = pdesc_mem->phy_addr;
+ 
+@@ -559,7 +574,7 @@ BC_STATUS crystalhd_xlat_sgl_to_dma_desc(struct crystalhd_dio_req *ioreq,
+ 		sg_cnt = ioreq->sg_cnt;
+ 		xfr_sz = ioreq->uinfo.xfr_len;
+ 	} else {
+-		sg_cnt = ioreq->uinfo.uv_sg_ix + 1;
++		sg_cnt = ioreq->uinfo.uv_sg_ix + !!ioreq->uinfo.uv_sg_off;
+ 		xfr_sz = ioreq->uinfo.uv_offset;
+ 	}
+ 
+@@ -570,6 +585,7 @@ BC_STATUS crystalhd_xlat_sgl_to_dma_desc(struct crystalhd_dio_req *ioreq,
+ 		return sts;
+ 
+ 	/* Prepare for UV mapping.. */
++	*uv_desc_index = sg_cnt;
+ 	desc = &pdesc_mem->pdma_desc_start[sg_cnt];
+ 	desc_paddr_base = pdesc_mem->phy_addr +
+ 	(sg_cnt * sizeof(struct dma_descriptor));
+@@ -585,8 +601,6 @@ BC_STATUS crystalhd_xlat_sgl_to_dma_desc(struct crystalhd_dio_req *ioreq,
+ 	if (sts != BC_STS_SUCCESS)
+ 		return sts;
+ 
+-	*uv_desc_index = sg_st_ix;
+-
+ 	return sts;
+ }
+ 
+@@ -868,15 +882,18 @@ BC_STATUS crystalhd_hw_add_cap_buffer(struct crystalhd_hw *hw,
+ 
+ 	sts = crystalhd_xlat_sgl_to_dma_desc(ioreq, &rpkt->desc_mem,
+ 					     &uv_desc_ix, &hw->adp->pdev->dev, 0);
+-	if (sts != BC_STS_SUCCESS)
++	if (sts != BC_STS_SUCCESS) {
++		rpkt->dio_req = NULL;
++		crystalhd_hw_free_rx_pkt(hw, rpkt);
+ 		return sts;
++	}
+ 
+ 	rpkt->uv_phy_addr = 0;
+ 
+ 	/* Store the address of UV in the rx packet for post*/
+-	if (uv_desc_ix)
++	if (ioreq->uinfo.uv_offset)
+ 		rpkt->uv_phy_addr = rpkt->desc_mem.phy_addr +
+-				    (sizeof(struct dma_descriptor) * (uv_desc_ix + 1));
++				    (sizeof(struct dma_descriptor) * uv_desc_ix);
+ 
+ 	if (en_post && !hw->hw_pause_issued) {
+ 		sts = hw->pfnPostRxSideBuff(hw, rpkt);
+diff --git a/driver/linux/crystalhd_lnx.c b/driver/linux/crystalhd_lnx.c
+index 7c977ce..00987b7 100644
+--- a/driver/linux/crystalhd_lnx.c
++++ b/driver/linux/crystalhd_lnx.c
+@@ -16,12 +16,15 @@
+ ***************************************************************************/
+ 
+ #include <linux/version.h>
++#include <linux/mutex.h>
++#include <linux/capability.h>
+ 
+ #include "crystalhd_lnx.h"
+ 
+ static struct class *crystalhd_class;
+ 
+ static struct crystalhd_adp *g_adp_info;
++static DEFINE_MUTEX(chd_probe_lock);
+ 
+ extern int bc_get_userhandle_count(struct crystalhd_cmd *ctx);
+ 
+@@ -66,7 +69,7 @@ static int chd_dec_enable_int(struct crystalhd_adp *adp)
+ 	else
+ 		adp->msi = 1;
+ 
+-	rc = request_irq(adp->pdev->irq, chd_dec_isr, IRQF_SHARED,
++	rc = request_irq(adp->pdev->irq, chd_dec_isr, adp->msi ? 0 : IRQF_SHARED,
+ 			 adp->name, (void *)adp);
+ 
+ 	if (rc != 0) {
+@@ -177,7 +180,7 @@ static int chd_dec_fetch_cdata(struct crystalhd_adp *adp, crystalhd_ioctl_data *
+ 		dev_err(chddev(), "failed to pull add_cdata sz:%x "
+ 			"ua_off:%x\n", io->add_cdata_sz,
+ 			(unsigned int)ua_off);
+-		kfree(io->add_cdata);
++		vfree(io->add_cdata);
+ 		io->add_cdata = NULL;
+ 		return -ENODATA;
+ 	}
+@@ -239,6 +242,8 @@ static int chd_dec_proc_user_data(struct crystalhd_adp *adp,
+ 	case BCM_IOC_MEM_RD:
+ 	case BCM_IOC_MEM_WR:
+ 	case BCM_IOC_FW_DOWNLOAD:
++		if (io->udata.u.devMem.NumDwords > U32_MAX / 4)
++			return -EINVAL;
+ 		m_sz = io->udata.u.devMem.NumDwords * 4;
+ 		if (set)
+ 			rc = chd_dec_release_cdata(adp, io, ua);
+@@ -281,6 +286,9 @@ static int chd_dec_api_cmd(struct crystalhd_adp *adp, unsigned long ua,
+ 	}
+ 
+ 	if (temp) {
++		/* Copying back to userspace can fail before release_cdata. */
++		vfree(temp->add_cdata);
++		temp->add_cdata = NULL;
+ 		chd_dec_free_iodata(adp, temp, 0);
+ 		temp = NULL;
+ 	}
+@@ -298,17 +306,17 @@ static long chd_dec_ioctl(struct file *fd,
+ #endif
+ {
+ 	struct crystalhd_adp *adp = chd_get_adp();
+-	struct device *dev = &adp->pdev->dev;
++	struct device *dev;
+ 	crystalhd_cmd_proc cproc;
+ 	struct crystalhd_user *uc;
+ 
++	if (!adp || !fd || !READ_ONCE(adp->present))
++		return -ENODEV;
++	if (!capable(CAP_SYS_RAWIO))
++		return -EPERM;
++	dev = &adp->pdev->dev;
+ 	dev_dbg(dev, "Entering %s\n", __func__);
+ 
+-	if (!adp || !fd) {
+-		dev_err(chddev(), "Invalid adp\n");
+-		return -EINVAL;
+-	}
+-
+ 	uc = fd->private_data;
+ 	if (!uc) {
+ 		dev_err(chddev(), "Failed to get uc\n");
+@@ -327,16 +335,17 @@ static long chd_dec_ioctl(struct file *fd,
+ static int chd_dec_open(struct inode *in, struct file *fd)
+ {
+ 	struct crystalhd_adp *adp = chd_get_adp();
+-	struct device *dev = &adp->pdev->dev;
++	struct device *dev;
+ 	int rc = 0;
+ 	BC_STATUS sts = BC_STS_SUCCESS;
+ 	struct crystalhd_user *uc = NULL;
+ 
++	if (!adp || !READ_ONCE(adp->present))
++		return -ENODEV;
++	if (!capable(CAP_SYS_RAWIO))
++		return -EPERM;
++	dev = &adp->pdev->dev;
+ 	dev_dbg(dev, "Entering %s\n", __func__);
+-	if (!adp) {
+-		dev_err(dev, "Invalid adp\n");
+-		return -EINVAL;
+-	}
+ 
+ 	if (adp->cfg_users >= BC_LINK_MAX_OPENS) {
+ 		dev_info(dev, "Already in use.%d\n", adp->cfg_users);
+@@ -359,16 +368,16 @@ static int chd_dec_open(struct inode *in, struct file *fd)
+ static int chd_dec_close(struct inode *in, struct file *fd)
+ {
+ 	struct crystalhd_adp *adp = chd_get_adp();
+-	struct device *dev = &adp->pdev->dev;
+-	struct crystalhd_cmd *ctx = &adp->cmds;
++	struct device *dev;
++	struct crystalhd_cmd *ctx;
+ 	struct crystalhd_user *uc;
+ 	uint32_t mode;
+ 
++	if (!adp || !READ_ONCE(adp->present))
++		return -ENODEV;
++	dev = &adp->pdev->dev;
++	ctx = &adp->cmds;
+ 	dev_dbg(dev, "Entering %s\n", __func__);
+-	if (!adp) {
+-		dev_err(dev, "Invalid adp\n");
+-		return -EINVAL;
+-	}
+ 
+ 	uc = fd->private_data;
+ 	if (!uc) {
+@@ -453,7 +462,9 @@ static int chd_dec_init_chdev(struct crystalhd_adp *adp)
+ 	crystalhd_class = class_create("crystalhd");
+ 	if (IS_ERR(crystalhd_class)) {
+ 		dev_err(xdev, "failed to create class\n");
+-		goto fail;
++		rc = PTR_ERR(crystalhd_class);
++		crystalhd_class = NULL;
++		goto unregister;
+ 	}
+ 
+ #if LINUX_VERSION_CODE > KERNEL_VERSION(2, 6, 25)
+@@ -465,6 +476,7 @@ static int chd_dec_init_chdev(struct crystalhd_adp *adp)
+ #endif
+ 	if (IS_ERR(dev)) {
+ 		dev_err(xdev, "failed to create device\n");
++		rc = PTR_ERR(dev);
+ 		goto device_create_fail;
+ 	}
+ 
+@@ -489,11 +501,15 @@ static int chd_dec_init_chdev(struct crystalhd_adp *adp)
+ 	return 0;
+ 
+ kzalloc_fail:
+-	/*crystalhd_delete_elem_pool(adp); */
+-/*elem_pool_fail: */
++	while ((temp = chd_dec_alloc_iodata(adp, 0)))
++		kfree(temp);
+ 	device_destroy(crystalhd_class, MKDEV(adp->chd_dec_major, 0));
+ device_create_fail:
+ 	class_destroy(crystalhd_class);
++	crystalhd_class = NULL;
++unregister:
++	unregister_chrdev(adp->chd_dec_major, CRYSTALHD_API_NAME);
++	adp->chd_dec_major = 0;
+ fail:
+ 	return rc;
+ }
+@@ -528,14 +544,14 @@ static int chd_pci_reserve_mem(struct crystalhd_adp *pinfo)
+ 	struct device *dev = &pinfo->pdev->dev;
+ 	int rc;
+ 
+-	uint32_t bar0		= pci_resource_start(pinfo->pdev, 0);
++	resource_size_t bar0		= pci_resource_start(pinfo->pdev, 0);
+ 	uint32_t i2o_len	= pci_resource_len(pinfo->pdev, 0);
+ 
+-	uint32_t bar2		= pci_resource_start(pinfo->pdev, 2);
++	resource_size_t bar2		= pci_resource_start(pinfo->pdev, 2);
+ 	uint32_t mem_len	= pci_resource_len(pinfo->pdev, 2);
+ 
+-	dev_dbg(dev, "bar0:0x%x-0x%08x  bar2:0x%x-0x%08x\n",
+-	        bar0, i2o_len, bar2, mem_len);
++	dev_dbg(dev, "bar0:%pR bar2:%pR\n",
++		&pinfo->pdev->resource[0], &pinfo->pdev->resource[2]);
+ 
+ 	/* bar-0 */
+ 	pinfo->pci_i2o_start = bar0;
+@@ -555,12 +571,16 @@ static int chd_pci_reserve_mem(struct crystalhd_adp *pinfo)
+ 	pinfo->i2o_addr = pci_ioremap_bar(pinfo->pdev, 0);
+ 	if (!pinfo->i2o_addr) {
+ 		printk(KERN_ERR "Failed to remap i2o region...\n");
++		pci_release_regions(pinfo->pdev);
+ 		return -ENOMEM;
+ 	}
+ 	
+ 	pinfo->mem_addr = pci_ioremap_bar(pinfo->pdev, 2);
+ 	if (!pinfo->mem_addr) {
+ 		printk(KERN_ERR "Failed to remap mem region...\n");
++		iounmap(pinfo->i2o_addr);
++		pinfo->i2o_addr = NULL;
++		pci_release_regions(pinfo->pdev);
+ 		return -ENOMEM;
+ 	}
+ 
+@@ -590,13 +610,17 @@ static void chd_dec_pci_remove(struct pci_dev *pdev)
+ 	struct crystalhd_adp *pinfo;
+ 	BC_STATUS sts = BC_STS_SUCCESS;
+ 
+-	dev_dbg(chddev(), "Entering %s\n", __func__);
++	mutex_lock(&chd_probe_lock);
++	dev_dbg(&pdev->dev, "Entering %s\n", __func__);
+ 
+ 	pinfo = (struct crystalhd_adp *) pci_get_drvdata(pdev);
+ 	if (!pinfo) {
+-		dev_err(chddev(), "could not get adp\n");
++		dev_err(&pdev->dev, "could not get adp\n");
++		mutex_unlock(&chd_probe_lock);
+ 		return;
+ 	}
++	WRITE_ONCE(pinfo->present, 0);
++	chd_dec_disable_int(pinfo);
+ 
+ 	sts = crystalhd_delete_cmd_context(&pinfo->cmds);
+ 	if (sts != BC_STS_SUCCESS)
+@@ -604,14 +628,13 @@ static void chd_dec_pci_remove(struct pci_dev *pdev)
+ 
+ 	chd_dec_release_chdev(pinfo);
+ 
+-	chd_dec_disable_int(pinfo);
+-
+ 	chd_pci_release_mem(pinfo);
+ 	pci_disable_device(pinfo->pdev);
+ 
+ 	pci_set_drvdata(pdev, NULL);
+ 	kfree(pinfo);
+ 	g_adp_info = NULL;
++	mutex_unlock(&chd_probe_lock);
+ }
+ 
+ static int chd_dec_pci_probe(struct pci_dev *pdev,
+@@ -622,6 +645,11 @@ static int chd_dec_pci_probe(struct pci_dev *pdev,
+ 	int rc;
+ 	BC_STATUS sts = BC_STS_SUCCESS;
+ 
++	mutex_lock(&chd_probe_lock);
++	if (g_adp_info) {
++		rc = -EBUSY;
++		goto out;
++	}
+ 	dev_info(dev, "Starting Device:0x%04x\n", pdev->device);
+ 
+ 	pinfo = kzalloc(sizeof(struct crystalhd_adp), GFP_KERNEL);
+@@ -650,60 +678,53 @@ static int chd_dec_pci_probe(struct pci_dev *pdev,
+ 		goto disable_device;
+ 	}
+ 
+-	pinfo->present	= 1;
+ 	pinfo->drv_data = entry->driver_data;
+-
+-	/* Setup adapter level lock.. */
+ 	spin_lock_init(&pinfo->lock);
++	g_adp_info = pinfo;
+ 
+-	/* setup api stuff.. */
+-	rc = chd_dec_init_chdev(pinfo);
+-	if (rc)
+-		goto release_mem;
+-
+-	rc = chd_dec_enable_int(pinfo);
+-	if (rc) {
+-		dev_err(dev, "%s: _enable_int err:%d\n", __func__, rc);
+-		goto cleanup_chdev;
+-	}
+-
+-	/* Set dma mask... */
+-	if (!dma_set_mask_and_coherent(&pdev->dev, DMA_BIT_MASK(64))) {
++	/* Establish DMA capabilities and command state before IRQ or device node. */
++	if (!dma_set_mask_and_coherent(&pdev->dev, DMA_BIT_MASK(64)))
+ 		pinfo->dmabits = 64;
+-	} else if (!dma_set_mask_and_coherent(&pdev->dev, DMA_BIT_MASK(32))) {
++	else if (!dma_set_mask_and_coherent(&pdev->dev, DMA_BIT_MASK(32)))
+ 		pinfo->dmabits = 32;
+-	} else {
+-		dev_err(dev, "%s: Unabled to setup DMA %d\n", __func__, rc);
++	else {
+ 		rc = -ENODEV;
+-		goto cleanup_int;
++		goto release_mem;
+ 	}
+ 
+ 	sts = crystalhd_setup_cmd_context(&pinfo->cmds, pinfo);
+ 	if (sts != BC_STS_SUCCESS) {
+-		dev_err(dev, "%s: cmd setup :%d\n", __func__, sts);
+ 		rc = -ENODEV;
+-		goto cleanup_int;
++		goto release_mem;
+ 	}
+ 
+-	pci_set_master(pdev);
++	rc = chd_dec_enable_int(pinfo);
++	if (rc)
++		goto delete_context;
+ 
+-	pci_set_drvdata(pdev, pinfo);
++	rc = chd_dec_init_chdev(pinfo);
++	if (rc)
++		goto cleanup_int;
+ 
+-	g_adp_info = pinfo;
++	pci_set_master(pdev);
++	pci_set_drvdata(pdev, pinfo);
++	WRITE_ONCE(pinfo->present, 1);
++	goto out;
+ 
+-out:
+-	return rc;
+ cleanup_int:
+ 	chd_dec_disable_int(pinfo);
+-cleanup_chdev:
+-	chd_dec_release_chdev(pinfo);
++delete_context:
++	crystalhd_delete_cmd_context(&pinfo->cmds);
+ release_mem:
++	g_adp_info = NULL;
+ 	chd_pci_release_mem(pinfo);
+ disable_device:
+ 	pci_disable_device(pdev);
+ free_priv:
+ 	kfree(pinfo);
+-	goto out;
++out:
++	mutex_unlock(&chd_probe_lock);
++	return rc;
+ }
+ 
+ int chd_dec_pci_suspend(struct pci_dev *pdev, pm_message_t state)
+diff --git a/driver/linux/crystalhd_misc.c b/driver/linux/crystalhd_misc.c
+index 6d48b52..ad490ce 100644
+--- a/driver/linux/crystalhd_misc.c
++++ b/driver/linux/crystalhd_misc.c
+@@ -65,6 +65,7 @@ static void crystalhd_free_dio(struct crystalhd_adp *adp, struct crystalhd_dio_r
+ 	spin_lock_irqsave(&adp->lock, flags);
+ 	dio->sig = crystalhd_dio_inv;
+ 	dio->page_cnt = 0;
++	dio->sg_cnt = 0;
+ 	dio->fb_size = 0;
+ 	memset(&dio->uinfo, 0, sizeof(dio->uinfo));
+ 	dio->next = adp->ua_map_free_head;
+@@ -589,128 +590,80 @@ BC_STATUS crystalhd_map_dio(struct crystalhd_adp *adp, void *ubuff,
+ {
+ 	struct device *dev;
+ 	struct crystalhd_dio_req	*dio;
+-	uint32_t start = 0, end = 0, count = 0;
+-	uint32_t spsz = 0;
+-	unsigned long uaddr = 0, uv_start = 0;
+-	int i = 0, rw = 0, res = 0, nr_pages = 0, skip_fb_sg = 0;
++	unsigned long uaddr, first, last, offset;
++	unsigned int remaining, len, nr_pages;
++	long pinned;
++	unsigned int i;
++	dma_addr_t dma;
+ 
+-	if (!adp || !ubuff || !ubuff_sz || !dio_hnd) {
+-		printk(KERN_ERR "%s: Invalid arg\n", __func__);
++	if (!adp || !ubuff || !ubuff_sz || !dio_hnd)
+ 		return BC_STS_INV_ARG;
+-	}
+ 
+ 	dev = &adp->pdev->dev;
+-
+-	/* Compute pages */
+ 	uaddr = (unsigned long)ubuff;
+-	count = ubuff_sz;
+-	end = (uaddr + count + PAGE_SIZE - 1) >> PAGE_SHIFT;
+-	start = uaddr >> PAGE_SHIFT;
+-	nr_pages = end - start;
+-
+-	if (!count || ((uaddr + count) < uaddr)) {
+-		dev_err(dev, "User addr overflow!!\n");
++	/* Descriptors transfer DWORDs; TX tail bytes use a coherent buffer. */
++	if ((uaddr & 3) || (!dir_tx && (ubuff_sz & 3)) ||
++	    (uv_offset && (dir_tx || uv_offset >= ubuff_sz || (uv_offset & 3))) ||
++	    !access_ok((void __user *)ubuff, ubuff_sz) ||
++	    uaddr > ULONG_MAX - ubuff_sz)
+ 		return BC_STS_INV_ARG;
+-	}
+-
+-	dio = crystalhd_alloc_dio(adp);
+-	if (!dio) {
+-		dev_err(dev, "dio pool empty..\n");
+-		return BC_STS_INSUFF_RES;
+-	}
+ 
+-	if (dir_tx) {
+-		rw = WRITE;
+-		dio->direction = DMA_TO_DEVICE;
+-	} else {
+-		rw = READ;
+-		dio->direction = DMA_FROM_DEVICE;
+-	}
++	remaining = ubuff_sz & ~3U;
++	first = uaddr & PAGE_MASK;
++	last = remaining ? (uaddr + remaining - 1) & PAGE_MASK : first;
++	nr_pages = remaining ? (last - first) / PAGE_SIZE + 1 : 0;
+ 
+-	if (nr_pages > dio->max_pages) {
+-		dev_err(dev, "max_pages(%d) exceeded(%d)!!\n",
+-			dio->max_pages, nr_pages);
+-		crystalhd_unmap_dio(adp, dio);
++	dio = crystalhd_alloc_dio(adp);
++	if (!dio)
+ 		return BC_STS_INSUFF_RES;
+-	}
+ 
+-	if (uv_offset) {
+-		uv_start = (uaddr + uv_offset)  >> PAGE_SHIFT;
+-		dio->uinfo.uv_sg_ix = uv_start - start;
+-		dio->uinfo.uv_sg_off = ((uaddr + uv_offset) & ~PAGE_MASK);
+-	}
++	dio->direction = dir_tx ? DMA_TO_DEVICE : DMA_FROM_DEVICE;
++	dio->fb_size = ubuff_sz & 3U;
++	if (nr_pages > dio->max_pages)
++		goto fail;
+ 
+-	dio->fb_size = ubuff_sz & 0x03;
+ 	if (dio->fb_size) {
+-		res = copy_from_user(dio->fb_va,
+-				     (void *)(uaddr + count - dio->fb_size),
+-				     dio->fb_size);
+-		if (res) {
+-			dev_err(dev, "failed %d to copy %u fill bytes from %p\n",
+-				res, dio->fb_size,
+-				(void *)(uaddr + count-dio->fb_size));
+-			crystalhd_unmap_dio(adp, dio);
+-			return BC_STS_INSUFF_RES;
+-		}
+-	}
+-	/* DMA pages must be pinned; pin_user_pages manages the mmap lock. */
+-	res = pin_user_pages(uaddr, nr_pages, rw == READ ? FOLL_WRITE : 0,
+-			     dio->pages);
+-	/* Save for release..*/
+-	dio->sig = crystalhd_dio_locked;
+-	if (res < nr_pages) {
+-		dev_err(dev, "get pages failed: %d-%d\n", nr_pages, res);
+-		dio->page_cnt = res > 0 ? res : 0;
+-		crystalhd_unmap_dio(adp, dio);
+-		return BC_STS_ERROR;
++		memset(dio->fb_va, 0, 4);
++		if (copy_from_user(dio->fb_va,
++				   (void __user *)(uaddr + remaining),
++				   dio->fb_size))
++			goto fail;
+ 	}
+ 
+-	dio->page_cnt = nr_pages;
+-	/* Get scatter/gather */
+-	crystalhd_init_sg(dio->sg, dio->page_cnt);
+-	crystalhd_set_sg(&dio->sg[0], dio->pages[0], 0, uaddr & ~PAGE_MASK);
+-	if (nr_pages > 1) {
+-		dio->sg[0].length = PAGE_SIZE - dio->sg[0].offset;
+-
+-#if LINUX_VERSION_CODE > KERNEL_VERSION(2, 6, 23)
+-#ifdef CONFIG_X86_64
+-		dio->sg[0].dma_length = dio->sg[0].length;
+-#endif
+-#endif
+-		count -= dio->sg[0].length;
+-		for (i = 1; i < nr_pages; i++) {
+-			if (count < 4) {
+-				spsz = count;
+-				skip_fb_sg = 1;
+-			} else {
+-				spsz = (count < PAGE_SIZE) ?
+-					(count & ~0x03) : PAGE_SIZE;
+-			}
+-			crystalhd_set_sg(&dio->sg[i], dio->pages[i], spsz, 0);
+-			count -= spsz;
+-		}
+-	} else {
+-		if (count < 4) {
+-			dio->sg[0].length = count;
+-			skip_fb_sg = 1;
+-		} else {
+-			dio->sg[0].length = count - dio->fb_size;
++	if (uv_offset) {
++		dio->uinfo.uv_sg_ix = ((uaddr + uv_offset) - first) >> PAGE_SHIFT;
++		dio->uinfo.uv_sg_off = (uaddr + uv_offset) & ~PAGE_MASK;
++		if (!dio->uinfo.uv_sg_ix)
++			dio->uinfo.uv_sg_off -= uaddr & ~PAGE_MASK;
++	}
++
++	if (nr_pages) {
++		pinned = pin_user_pages(first, nr_pages,
++					FOLL_LONGTERM | (dir_tx ? 0 : FOLL_WRITE),
++					dio->pages);
++		dio->sig = crystalhd_dio_locked;
++		dio->page_cnt = pinned > 0 ? pinned : 0;
++		if (pinned != nr_pages)
++			goto fail;
++
++		/* The descriptor translator uses page indices for Y/UV.
++		 * Mapping each page separately preserves those indices.
++		 * dma_map_sg may legally merge adjacent entries.
++		 */
++		crystalhd_init_sg(dio->sg, nr_pages);
++		for (i = 0; i < nr_pages; i++) {
++			offset = i ? 0 : uaddr & ~PAGE_MASK;
++			len = min_t(unsigned int, remaining, PAGE_SIZE - offset);
++			crystalhd_set_sg(&dio->sg[i], dio->pages[i], len, offset);
++			dma = dma_map_page(dev, dio->pages[i], offset, len, dio->direction);
++			if (dma_mapping_error(dev, dma))
++				goto fail;
++			sg_dma_address(&dio->sg[i]) = dma;
++			sg_dma_len(&dio->sg[i]) = len;
++			dio->sg_cnt++;
++			remaining -= len;
+ 		}
+-#if LINUX_VERSION_CODE > KERNEL_VERSION(2, 6, 23)
+-#ifdef CONFIG_X86_64
+-		dio->sg[0].dma_length = dio->sg[0].length;
+-#endif
+-#endif
+-	}
+-	dio->sg_cnt = dma_map_sg(&adp->pdev->dev, dio->sg,
+-				 dio->page_cnt, dio->direction);
+-	if (dio->sg_cnt <= 0) {
+-		dev_err(dev, "sg map %d-%d\n", dio->sg_cnt, dio->page_cnt);
+-		crystalhd_unmap_dio(adp, dio);
+-		return BC_STS_ERROR;
+ 	}
+-	if (dio->sg_cnt && skip_fb_sg)
+-		dio->sg_cnt -= 1;
+ 	dio->sig = crystalhd_dio_sg_mapped;
+ 	/* Fill in User info.. */
+ 	dio->uinfo.xfr_len   = ubuff_sz;
+@@ -722,6 +675,9 @@ BC_STATUS crystalhd_map_dio(struct crystalhd_adp *adp, void *ubuff,
+ 	*dio_hnd = dio;
+ 
+ 	return BC_STS_SUCCESS;
++fail:
++	crystalhd_unmap_dio(adp, dio);
++	return BC_STS_ERROR;
+ }
+ 
+ /**
+@@ -737,16 +693,18 @@ BC_STATUS crystalhd_map_dio(struct crystalhd_adp *adp, void *ubuff,
+ BC_STATUS crystalhd_unmap_dio(struct crystalhd_adp *adp, struct crystalhd_dio_req *dio)
+ {
+ 	bool mapped;
++	int i;
+ 
+ 	if (!adp || !dio) {
+ 		printk(KERN_ERR "%s: Invalid arg\n", __func__);
+ 		return BC_STS_INV_ARG;
+ 	}
+ 
+-	mapped = dio->sig == crystalhd_dio_sg_mapped;
+-	/* Complete DMA unmapping before releasing the user pages. */
+-	if (mapped)
+-		dma_unmap_sg(&adp->pdev->dev, dio->sg, dio->page_cnt, dio->direction);
++	mapped = dio->sg_cnt > 0;
++	/* Also unwind partially mapped requests before dropping page pins. */
++	for (i = 0; i < dio->sg_cnt; i++)
++		dma_unmap_page(&adp->pdev->dev, sg_dma_address(&dio->sg[i]),
++			       sg_dma_len(&dio->sg[i]), dio->direction);
+ 	if (dio->page_cnt > 0 && dio->sig != crystalhd_dio_inv)
+ 		unpin_user_pages_dirty_lock(dio->pages, dio->page_cnt,
+ 					    mapped && dio->direction == DMA_FROM_DEVICE);
+@@ -800,6 +758,7 @@ int crystalhd_create_dio_pool(struct crystalhd_adp *adp, uint32_t max_pages)
+ 		temp = kzalloc(asz, GFP_KERNEL);
+ 		if ((temp) == NULL) {
+ 			dev_err(dev, "Failed to alloc %d mem\n", asz);
++			crystalhd_destroy_dio_pool(adp);
+ 			return -ENOMEM;
+ 		}
+ 
+@@ -813,6 +772,8 @@ int crystalhd_create_dio_pool(struct crystalhd_adp *adp, uint32_t max_pages)
+ 					    &dio->fb_pa);
+ 		if (!dio->fb_va) {
+ 			dev_err(dev, "fill byte alloc failed.\n");
++			kfree(dio);
++			crystalhd_destroy_dio_pool(adp);
+ 			return -ENOMEM;
+ 		}
+ 
