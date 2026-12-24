@@ -1,0 +1,23 @@
+Subject: [PATCH] nvidia: use timer_delete_sync
+Author: Samui-67 (ION Legacy integration; AI-assisted)
+Origin: https://github.com/Samui-67/LibreELEC.tv/commit/a309a961aedffec381666d44d1bf2f097362b5f9
+
+Preserve synchronous timer cancellation using the current Linux timer API.
+
+Reference: Linux timer API rename
+https://lists.openwall.net/linux-kernel/2022/11/15/1379
+
+ION Legacy incident: K7-012
+
+diff --git a/kernel/nv.c b/kernel/nv.c
+--- a/kernel/nv.c
++++ b/kernel/nv.c
+@@ -2449,7 +2449,7 @@
+ 
+     nv_printf(NV_DBG_INFO, "NVRM: stopping rc timer\n");
+     nv->rc_timer_enabled = 0;
+-    del_timer_sync(&nvl->rc_timer);
++    timer_delete_sync(&nvl->rc_timer);
+     nv_printf(NV_DBG_INFO, "NVRM: rc timer stopped\n");
+ 
+     return 0;

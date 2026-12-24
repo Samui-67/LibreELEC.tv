@@ -1,0 +1,734 @@
+Subject: [PATCH] nvidia: experimental DRM device and GEM ownership port
+Author: Samui-67 (ION Legacy integration; AI-assisted)
+Origin: https://github.com/Samui-67/LibreELEC.tv/commit/589c922ea52899d3507fe4ada0fd09155248122a
+
+ION Legacy K7-014. Compile-only candidate for fixed non-AGP GPUs.
+RM DMA-map lifetime, pinning semantics and runtime teardown remain
+acceptance gates. Do not load or publish this candidate.
+
+diff --git a/kernel/nv-drm.c b/kernel/nv-drm.c
+--- a/kernel/nv-drm.c
++++ b/kernel/nv-drm.c
+@@ -47,366 +47,39 @@
+ #include <drm/drm_gem.h>
+ #endif
+ 
+-#if defined(NV_DRM_LEGACY_PCI_INIT_PRESENT)
+-#define nv_drm_pci_init drm_legacy_pci_init
+-#define nv_drm_pci_exit drm_legacy_pci_exit
+-#elif defined(NV_DRM_PCI_INIT_PRESENT)
+-#define nv_drm_pci_init drm_pci_init
+-#define nv_drm_pci_exit drm_pci_exit
+-#else
+-#if defined(NV_DRM_GET_PCI_DEV_PRESENT)
+-#define nv_drm_get_pci_dev drm_get_pci_dev
+-#else
+-#if LINUX_VERSION_CODE < KERNEL_VERSION(5, 14, 0)
+-#include <drm/drm_agpsupport.h>
+-#else
+-#include <drm/drm_legacy.h>
+-#endif
+-#include "linux/dma-buf.h"
+-
+-struct nv_drm_agp_head {
+-    struct agp_kern_info agp_info;
+-    struct list_head memory;
+-    unsigned long mode;
+-    struct agp_bridge_data *bridge;
+-    int enabled;
+-    int acquired;
+-    unsigned long base;
+-    int agp_mtrr;
+-    int cant_use_aperture;
+-    unsigned long page_mask;
+-};
+-
+-struct nv_drm_agp_mem {
+-    unsigned long handle;
+-    struct agp_memory *memory;
+-    unsigned long bound;
+-    int pages;
+-    struct list_head head;
+-};
+-
+-struct nv_drm_extra_priv_data {
+-    struct pci_dev *pdev;
+-    struct drm_agp_head *agp;
+-};
+-
+-/*
+- * Code from drm_agp_init/nv_drm_{free,unbind}_agp
+- * Extracted from commit: 5b8b9d0c6d0e0f1993c6c56deaf9646942c49d94, file: drivers/gpu/drm/drm_agpsupport.c
+- */
+-struct drm_agp_head *nv_drm_agp_init(struct drm_device *dev)
+-{
+-    struct nv_drm_agp_head *head = NULL;
+-    struct nv_drm_extra_priv_data *extra = dev->dev_private;
+-
+-    head = kzalloc(sizeof(*head), GFP_KERNEL);
+-    if (!head)
+-        return NULL;
+-    head->bridge = agp_find_bridge(extra->pdev);
+-    if (!head->bridge) {
+-        head->bridge = agp_backend_acquire(extra->pdev);
+-        if (!head->bridge) {
+-            kfree(head);
+-            return NULL;
+-        }
+-        agp_copy_info(head->bridge, &head->agp_info);
+-        agp_backend_release(head->bridge);
+-    } else {
+-        agp_copy_info(head->bridge, &head->agp_info);
+-    }
+-    if (head->agp_info.chipset == NOT_SUPPORTED) {
+-        kfree(head);
+-        return NULL;
+-    }
+-    INIT_LIST_HEAD(&head->memory);
+-    head->cant_use_aperture = head->agp_info.cant_use_aperture;
+-    head->page_mask = head->agp_info.page_mask;
+-    head->base = head->agp_info.aper_base;
+-    return (struct drm_agp_head *)head;
+-}
+-
+-void nv_drm_free_agp(struct agp_memory *handle, int pages)
+-{
+-    agp_free_memory(handle);
+-}
+-
+-int nv_drm_unbind_agp(struct agp_memory *handle)
+-{
+-    return agp_unbind_memory(handle);
+-}
+-
+-/*
+- * Code from drm_pci_agp_{clear,destroy,init}/drm_get_pci_dev
+- * Extracted from commit: 5b8b9d0c6d0e0f1993c6c56deaf9646942c49d94, file: drivers/gpu/drm/drm_pci.c
+- */
+-static void nv_drm_pci_agp_init(struct drm_device *dev)
+-{
+-    if (drm_core_check_feature(dev, DRIVER_USE_AGP)) {
+-        struct nv_drm_extra_priv_data *extra = dev->dev_private;
+-
+-        if (pci_find_capability(extra->pdev, PCI_CAP_ID_AGP))
+-            extra->agp = nv_drm_agp_init(dev);
+-        if (extra->agp) {
+-            extra->agp->agp_mtrr = arch_phys_wc_add(
+-                extra->agp->agp_info.aper_base,
+-                extra->agp->agp_info.aper_size *
+-                1024 * 1024);
+-        }
+-    }
+-}
+-
+-#if LINUX_VERSION_CODE < KERNEL_VERSION(5, 14, 0)
+-
+-#else
+-/* copied from v5.14.5 */
+-int nv_drm_legacy_agp_release(struct drm_device *dev)
+-{
+-    struct nv_drm_extra_priv_data *extra = dev->dev_private;
+-
+-    if (!extra->agp || !extra->agp->acquired)
+-        return -EINVAL;
+-    agp_backend_release(extra->agp->bridge);
+-    extra->agp->acquired = 0;
+-    return 0;
+-}
+-#endif
+-
+-void nv_drm_legacy_agp_clear(struct drm_device *dev)
+-{
+-    struct nv_drm_agp_mem *entry, *tempe;
+-    struct nv_drm_extra_priv_data *extra = dev->dev_private;
+-
+-    if (!extra->agp)
+-        return;
+-    if (!drm_core_check_feature(dev, DRIVER_LEGACY))
+-        return;
+-
+-    list_for_each_entry_safe(entry, tempe, &extra->agp->memory, head) {
+-        if (entry->bound)
+-            nv_drm_unbind_agp(entry->memory);
+-        nv_drm_free_agp(entry->memory, entry->pages);
+-        kfree(entry);
+-    }
+-    INIT_LIST_HEAD(&extra->agp->memory);
+-
+-    if (extra->agp->acquired)
+-#if LINUX_VERSION_CODE < KERNEL_VERSION(5, 14, 0)
+-        drm_agp_release(dev);
+-#else
+-        nv_drm_legacy_agp_release(dev);
+-#endif
+-    extra->agp->acquired = 0;
+-    extra->agp->enabled = 0;
+-}
+-
+-void nv_drm_pci_agp_destroy(struct drm_device *dev)
+-{
+-    struct nv_drm_extra_priv_data *extra = dev->dev_private;
+-    if (extra->agp) {
+-        arch_phys_wc_del(extra->agp->agp_mtrr);
+-        nv_drm_legacy_agp_clear(dev);
+-        kfree(extra->agp);
+-        extra->agp = NULL;
+-    }
+-}
+-
+-static int nv_drm_get_pci_dev(struct pci_dev *pdev,
+-               const struct pci_device_id *ent,
+-               struct drm_driver *driver)
+-{
+-    struct drm_device *dev;
+-    struct nv_drm_extra_priv_data *extra;
+-    int ret;
+-
+-    DRM_DEBUG("\n");
+-
+-    dev = drm_dev_alloc(driver, &pdev->dev);
+-    if (IS_ERR(dev))
+-        return PTR_ERR(dev);
+-
+-    extra = kzalloc(sizeof(*extra), GFP_KERNEL);
+-    if (IS_ERR(extra))
+-        goto err_free;
+-
+-    extra->pdev = pdev;
+-
+-    ret = pci_enable_device(pdev);
+-    if (ret)
+-        goto err_free2;
+-
+-    /* use the not used (i hope) dev_private to store deprecated/legacy pointers */
+-    dev->dev_private = extra;
+-#ifdef __alpha__
+-    dev->hose = pdev->sysdata;
+-#endif
+-
+-    if (drm_core_check_feature(dev, DRIVER_MODESET))
+-        pci_set_drvdata(pdev, dev);
+-
+-    nv_drm_pci_agp_init(dev);
+-
+-    ret = drm_dev_register(dev, ent->driver_data);
+-    if (ret)
+-        goto err_agp;
+-
+-    /* No locking needed since shadow-attach is single-threaded since it may
+-     * only be called from the per-driver module init hook. */
+-#if LINUX_VERSION_CODE <= KERNEL_VERSION(5, 10, 0)
+-    if (drm_core_check_feature(dev, DRIVER_LEGACY))
+-        list_add_tail(&dev->legacy_dev_list, &driver->legacy_dev_list);
+-#endif
+-
+-    return 0;
+-
+-err_agp:
+-    nv_drm_pci_agp_destroy(dev);
+-    pci_disable_device(pdev);
+-err_free2:
+-    kfree(extra);
+-err_free:
+-    drm_dev_put(dev);
+-    return ret;
+-}
+-#endif
+-
+-/*
+- * Code from drm_legacy_pci_{init,exit}
+- * Extracted from tag: v5.6.3, file: drivers/gpu/drm/drm_pci.c
+- */
+-int nv_drm_pci_init(struct drm_driver *driver, struct pci_driver *pdriver)
+-{
+-    struct pci_dev *pdev = NULL;
+-    const struct pci_device_id *pid;
+-    int i;
+-
+-    DRM_DEBUG("\n");
+-
+-    if (WARN_ON(!(driver->driver_features & DRIVER_LEGACY)))
+-        return -EINVAL;
+-
+-#if LINUX_VERSION_CODE <= KERNEL_VERSION(5, 10, 0)
+-    /* If not using KMS, fall back to stealth mode manual scanning. */
+-    INIT_LIST_HEAD(&driver->legacy_dev_list);
+-#endif
+-    for (i = 0; pdriver->id_table[i].vendor != 0; i++) {
+-        pid = &pdriver->id_table[i];
+-
+-        /* Loop around setting up a DRM device for each PCI device
+-         * matching our ID and device class.  If we had the internal
+-         * function that pci_get_subsys and pci_get_class used, we'd
+-         * be able to just pass pid in instead of doing a two-stage
+-         * thing.
+-         */
+-        pdev = NULL;
+-        while ((pdev =
+-            pci_get_subsys(pid->vendor, pid->device, pid->subvendor,
+-                       pid->subdevice, pdev)) != NULL) {
+-            if ((pdev->class & pid->class_mask) != pid->class)
+-                continue;
+-
+-            /* stealth mode requires a manual probe */
+-            pci_dev_get(pdev);
+-            nv_drm_get_pci_dev(pdev, pid, driver);
+-        }
+-    }
+-    return 0;
+-}
+-
+-void nv_drm_pci_exit(struct drm_driver *driver, struct pci_driver *pdriver)
+-{
+-    struct drm_device *dev, *tmp;
+-    DRM_DEBUG("\n");
+-
+-    if (!(driver->driver_features & DRIVER_LEGACY)) {
+-        WARN_ON(1);
+-    } else {
+-#if LINUX_VERSION_CODE <= KERNEL_VERSION(5, 10, 0)
+-        list_for_each_entry_safe(dev, tmp, &driver->legacy_dev_list,
+-                     legacy_dev_list) {
+-            list_del(&dev->legacy_dev_list);
+-            drm_put_dev(dev);
+-        }
+-#endif
+-    }
+-    DRM_INFO("Module unloaded\n");
+-}
+-#endif
++#include <linux/mutex.h>
++#include <linux/iosys-map.h>
+ 
+ extern nv_linux_state_t *nv_linux_devices;
+ 
+ struct nv_gem_object {
+     struct drm_gem_object base;
+     struct page **pages;
+-};
+-
+-static int nv_drm_load(
+-    struct drm_device *dev,
+-    unsigned long flags
+-)
+-{
+-    nv_linux_state_t *nvl;
+-    struct nv_drm_extra_priv_data *extra = dev->dev_private;
+-
+-    for (nvl = nv_linux_devices; nvl != NULL; nvl = nvl->next)
+-    {
+-        if (nvl->dev == extra->pdev)
+-        {
+-            nvl->drm = dev;
+-            return 0;
+-        }
+-    }
+-
+-    return -ENODEV;
+-}
+-
+-/**
+- * The return type of unload hook was changed from int
+- * to void by the following kernel commit:- 
+- *       
+- * 2017-01-06  11b3c20bdd15d17382068be569740de1dccb173d
+- */
+-static int __nv_drm_unload(
+-    struct drm_device *dev
+-)
+-{
+-    nv_linux_state_t *nvl;
+-    struct nv_drm_extra_priv_data *extra = dev->dev_private;
+-
+-    for (nvl = nv_linux_devices; nvl != NULL; nvl = nvl->next)
+-    {
+-        if (nvl->dev == extra->pdev)
+-        {
+-            BUG_ON(nvl->drm != dev);
+-            nvl->drm = NULL;
+-            return 0;
+-        }
+-    }
+-
+-    return -ENODEV;
+-}
+-
+-#if defined(NV_DRM_DRIVER_UNLOAD_HAS_INT_RETURN_TYPE)
+-static int nv_drm_unload(
+-    struct drm_device *dev
+-)
+-{
+-    return __nv_drm_unload(dev);
+-}
+-
+-#else
+-static void nv_drm_unload(
+-    struct drm_device *dev
+-)
+-{
+-    __nv_drm_unload(dev);
+-}
+-#endif
++    unsigned int nr_pages;
++};
++
++/* DRM registration owns a DRM-device reference independently of RM state. */
++struct nv_drm_registration {
++    struct list_head link;
++    struct drm_device *dev;
++};
++static LIST_HEAD(nv_drm_registrations);
++static DEFINE_MUTEX(nv_drm_registration_lock);
+ 
+ static void nv_gem_free(
+     struct drm_gem_object *obj
+ )
+ {
+     struct nv_gem_object *nv_obj = container_of(obj, struct nv_gem_object, base);
++    unsigned int i;
++
++    drm_gem_object_release(obj);
++    for (i = 0; i < nv_obj->nr_pages; i++)
++    {
++        set_page_dirty_lock(nv_obj->pages[i]);
++        put_page(nv_obj->pages[i]);
++    }
++    os_free_mem(nv_obj->pages);
+     NV_KFREE(nv_obj, sizeof(*nv_obj));
+ }
+ 
+@@ -465,7 +138,7 @@
+     if (map->vaddr == NULL) {
+         return -ENOMEM;
+     }
+-    map->is_iomem = true;
++    map->is_iomem = false;
+     return 0;
+ }
+ 
+@@ -476,7 +149,7 @@
+     map->vaddr = NULL;
+ }
+ 
+-static struct drm_gem_object_funcs nv_drm_gem_object_funcs = {
++static const struct drm_gem_object_funcs nv_drm_gem_object_funcs = {
+   .free = nv_gem_free,
+   .export = drm_gem_prime_export,
+   .get_sg_table = nv_drm_gem_prime_get_sg_table,
+@@ -485,66 +158,113 @@
+ };
+ #endif
+ 
+-static struct drm_driver nv_drm_driver = {
+-
+-    .driver_features = DRIVER_GEM
+-#if defined(NV_DRM_DRIVER_LEGACY_FEATURE_BIT_PRESENT)
+-        | DRIVER_LEGACY
+-#endif
+-#if defined(NV_DRM_DRIVER_PRIME_FLAG_PRESENT)
+-        | DRIVER_PRIME
+-#endif
+-    ,
+-
+-    .load = nv_drm_load,
+-    .unload = nv_drm_unload,
++static const struct drm_driver nv_drm_driver = {
++    .driver_features = DRIVER_GEM,
+     .fops = &nv_drm_fops,
+-#if defined(NV_DRM_PCI_SET_BUSID_PRESENT)
+-    .set_busid = drm_pci_set_busid,
+-#endif
+-
+-#if LINUX_VERSION_CODE <= KERNEL_VERSION(5, 8, 0)
+-    .gem_free_object = nv_gem_free,
+-#elif LINUX_VERSION_CODE <= KERNEL_VERSION(5, 10, 0)
+-    .gem_free_object_unlocked = nv_gem_free,
+-#endif
+-
+-#if LINUX_VERSION_CODE <  KERNEL_VERSION(6, 6, 0)
+-    .prime_handle_to_fd = drm_gem_prime_handle_to_fd,
+-#endif
+-#if LINUX_VERSION_CODE <= KERNEL_VERSION(5, 10, 0)
+-    .gem_prime_export = drm_gem_prime_export,
+-    .gem_prime_get_sg_table = nv_gem_prime_get_sg_table,
+-    .gem_prime_vmap = nv_gem_prime_vmap,
+-    .gem_prime_vunmap = nv_gem_prime_vunmap,
+-#endif
+-
+     .name = "nvidia-drm",
+     .desc = "NVIDIA DRM driver",
+-    .date = "20150116",
+     .major = 0,
+     .minor = 0,
+     .patchlevel = 0,
+ };
++
++static void nv_drm_release_registration(struct nv_drm_registration *reg)
++{
++    drm_dev_unplug(reg->dev);
++    drm_dev_put(reg->dev);
++    kfree(reg);
++}
++
++static int nv_drm_register_gpu(struct pci_dev *pdev)
++{
++    struct nv_drm_registration *reg;
++    int ret;
++
++    /* No claim of legacy AGP support in this ION experiment. */
++    if (pci_find_capability(pdev, PCI_CAP_ID_AGP))
++        return -EOPNOTSUPP;
++    reg = kzalloc(sizeof(*reg), GFP_KERNEL);
++    if (!reg)
++        return -ENOMEM;
++    reg->dev = drm_dev_alloc(&nv_drm_driver, &pdev->dev);
++    if (IS_ERR(reg->dev))
++    {
++        ret = PTR_ERR(reg->dev);
++        kfree(reg);
++        return ret;
++    }
++    ret = drm_dev_register(reg->dev, 0);
++    if (ret)
++    {
++        drm_dev_put(reg->dev);
++        kfree(reg);
++        return ret;
++    }
++    mutex_lock(&nv_drm_registration_lock);
++    list_add_tail(&reg->link, &nv_drm_registrations);
++    mutex_unlock(&nv_drm_registration_lock);
++    return 0;
++}
+ #endif /* defined(NV_DRM_AVAILABLE) */
+ 
+-int __init nv_drm_init(
+-    struct pci_driver *pci_driver
+-)
+-{
+-    int ret = 0;
+-#if defined(NV_DRM_AVAILABLE)
+-    ret = nv_drm_pci_init(&nv_drm_driver, pci_driver);
+-#endif
+-    return ret;
+-}
+-
+-void nv_drm_exit(
+-    struct pci_driver *pci_driver
+-)
+-{
+-#if defined(NV_DRM_AVAILABLE)
+-    nv_drm_pci_exit(&nv_drm_driver, pci_driver);
++int __init nv_drm_init(struct pci_driver *pci_driver)
++{
++#if defined(NV_DRM_AVAILABLE)
++    nv_linux_state_t *nvl;
++    int ret;
++
++    /* The existing RM probe already owns and enables these fixed GPUs. */
++    for (nvl = nv_linux_devices; nvl; nvl = nvl->next)
++    {
++        if (!nvl->dev || nvl->dev->driver != pci_driver ||
++            pci_get_drvdata(nvl->dev) != nvl ||
++            NV_IS_GVI_DEVICE(NV_STATE_PTR(nvl)))
++            continue;
++        ret = nv_drm_register_gpu(nvl->dev);
++        if (ret)
++        {
++            nv_drm_exit(pci_driver);
++            return ret;
++        }
++    }
++#endif
++    return 0;
++}
++
++void nv_drm_detach_gpu(struct pci_dev *pdev)
++{
++#if defined(NV_DRM_AVAILABLE)
++    struct nv_drm_registration *reg;
++
++    mutex_lock(&nv_drm_registration_lock);
++    list_for_each_entry(reg, &nv_drm_registrations, link)
++    {
++        if (reg->dev->dev == &pdev->dev)
++        {
++            list_del(&reg->link);
++            mutex_unlock(&nv_drm_registration_lock);
++            nv_drm_release_registration(reg);
++            return;
++        }
++    }
++    mutex_unlock(&nv_drm_registration_lock);
++#endif
++}
++
++void nv_drm_exit(struct pci_driver *pci_driver)
++{
++#if defined(NV_DRM_AVAILABLE)
++    struct nv_drm_registration *reg, *tmp;
++    LIST_HEAD(retired);
++
++    mutex_lock(&nv_drm_registration_lock);
++    list_splice_init(&nv_drm_registrations, &retired);
++    mutex_unlock(&nv_drm_registration_lock);
++    list_for_each_entry_safe(reg, tmp, &retired, link)
++    {
++        list_del(&reg->link);
++        nv_drm_release_registration(reg);
++    }
+ #endif
+ }
+ 
+@@ -564,8 +284,17 @@
+     struct file *drmf;
+     struct drm_file *file_priv;
+     struct nv_gem_object *nv_obj = NULL;
+-    size_t size = page_count << PAGE_SHIFT;
+-    int ret;
++    struct drm_device *dev;
++    unsigned int i;
++    size_t size;
++    int ret, idx;
++
++    if (!nvl || !nvl->dev || !dma_map || !dma_map->user_pages ||
++        dma_map->dev != nvl->dev || !handle || !page_count ||
++        page_count > dma_map->page_count || page_count > INT_MAX ||
++        page_count > (SIZE_MAX >> PAGE_SHIFT))
++        return RM_ERR_INVALID_ARGUMENT;
++    size = (size_t)page_count << PAGE_SHIFT;
+ 
+     if (drm_fd < 0)
+     {
+@@ -585,45 +314,61 @@
+     }
+ 
+     file_priv = drmf->private_data;
++    if (!file_priv || !file_priv->minor)
++    {
++        status = RM_ERR_INVALID_ARGUMENT;
++        goto done;
++    }
++    dev = file_priv->minor->dev;
++    if (!dev || dev->dev != &nvl->dev->dev || !drm_dev_enter(dev, &idx))
++    {
++        status = RM_ERR_INVALID_ARGUMENT;
++        goto done;
++    }
+ 
+     NV_KMALLOC(nv_obj, sizeof(*nv_obj));
+     if (!nv_obj)
+     {
+         status = RM_ERR_INSUFFICIENT_RESOURCES;
+-        goto done;
+-    }
+-
+-    memset(&nv_obj->base, 0, sizeof(nv_obj->base));
+-    nv_obj->pages = dma_map->user_pages;
+-
+-    drm_gem_private_object_init(nvl->drm, &nv_obj->base, size);
++        goto leave;
++    }
++    memset(nv_obj, 0, sizeof(*nv_obj));
++    if (os_alloc_mem((void **)&nv_obj->pages,
++                     page_count * sizeof(*nv_obj->pages)) != RM_OK)
++    {
++        status = RM_ERR_INSUFFICIENT_RESOURCES;
++        NV_KFREE(nv_obj, sizeof(*nv_obj));
++        goto leave;
++    }
++
++    /* The existing RM call must hold its live DMA-map reference.  GEM owns
++     * a separate array and page references once the call completes. */
++    for (i = 0; i < page_count; i++)
++    {
++        struct page *page = dma_map->user_pages[i];
++        if (!page)
++        {
++            while (i)
++                put_page(nv_obj->pages[--i]);
++            os_free_mem(nv_obj->pages);
++            NV_KFREE(nv_obj, sizeof(*nv_obj));
++            status = RM_ERR_INVALID_ARGUMENT;
++            goto leave;
++        }
++        get_page(page);
++        nv_obj->pages[i] = page;
++    }
++    nv_obj->nr_pages = (unsigned int)page_count;
++    drm_gem_private_object_init(dev, &nv_obj->base, size);
++    nv_obj->base.funcs = &nv_drm_gem_object_funcs;
+ 
+     ret = drm_gem_handle_create(file_priv, &nv_obj->base, handle);
+-    if (ret)
+-    {
+-        status = RM_ERR_OPERATING_SYSTEM;
+-        goto done;
+-    }
+-
+-#if defined(NV_DRM_GEM_OBJECT_PUT_UNLOCKED_PRESENT)
+-    drm_gem_object_put_unlocked(&nv_obj->base);
+-#else
+-#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 15, 0)
++    status = ret ? RM_ERR_OPERATING_SYSTEM : RM_OK;
+     drm_gem_object_put(&nv_obj->base);
+-#elif LINUX_VERSION_CODE >= KERNEL_VERSION(5, 9, 0)
+-    drm_gem_object_put_locked(&nv_obj->base);
+-#else
+-    drm_gem_object_unreference_unlocked(&nv_obj->base);
+-#endif
+-#endif
+-
+-    status = RM_OK;
+-
++
++leave:
++    drm_dev_exit(idx);
+ done:
+-    if (status != RM_OK)
+-    {
+-        NV_KFREE(nv_obj, sizeof(*nv_obj));
+-    }
+ 
+     fput(drmf);
+ #endif
+diff --git a/kernel/nv-proto.h b/kernel/nv-proto.h
+--- a/kernel/nv-proto.h
++++ b/kernel/nv-proto.h
+@@ -72,6 +72,7 @@
+ 
+ int  __init nv_drm_init                 (struct pci_driver *);
+ void        nv_drm_exit                 (struct pci_driver *);
++void        nv_drm_detach_gpu           (struct pci_dev *);
+ 
+ void        nv_uvm_notify_start_device  (NvU8 *uuid);
+ void        nv_uvm_notify_stop_device   (NvU8 *uuid);
+diff --git a/kernel/nv.c b/kernel/nv.c
+--- a/kernel/nv.c
++++ b/kernel/nv.c
+@@ -1007,6 +1007,7 @@
+     nv_unregister_chrdev((void *)&nv_fops);
+ 
+ failed2:
++    nv_drm_exit(&nv_pci_driver);
+     while (nv_linux_devices != NULL)
+     {
+         nv_linux_state_t *tmp;
+@@ -1022,8 +1023,6 @@
+         nv_linux_devices = nv_linux_devices->next;
+         NV_KFREE(tmp, sizeof(nv_linux_state_t));
+     }
+-
+-    nv_drm_exit(&nv_pci_driver);
+ 
+ failed3:
+     if (nv_smu->handle != NULL)
+@@ -2968,6 +2967,8 @@
+     down(&nvl->ldata_lock);
+     UNLOCK_NV_LINUX_DEVICES();
+ 
++    nv_drm_detach_gpu(dev);
++
+ #if !defined(NV_VMWARE)
+     /* Update the frontend data structures */
+     nvidia_frontend_remove_device((void *)&nv_fops, nvl);

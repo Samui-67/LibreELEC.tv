@@ -1,0 +1,200 @@
+Subject: [PATCH] nvidia: experimental synchronous descriptor mapping adapter
+Author: Samui-67 (ION Legacy integration; AI-assisted)
+Origin: https://github.com/Samui-67/LibreELEC.tv/commit/589c922ea52899d3507fe4ada0fd09155248122a
+
+ION Legacy incident K7-016. Compile-only candidate; runtime lifetime and
+permission validation required before integration. Keep existing RM lock,
+use kernel-provided mapping actions and do not alter symbol exports.
+
+diff --git a/kernel/nv-mmap.c b/kernel/nv-mmap.c
+--- a/kernel/nv-mmap.c
++++ b/kernel/nv-mmap.c
+@@ -212,15 +212,17 @@
+     struct vm_area_struct *vma
+ )
+ {
++    struct vm_area_desc desc;
++    struct page **map_pages = NULL;
++    bool mapping_ref = false;
+     unsigned int pages;
+-    nv_alloc_t *at;
++    nv_alloc_t *at = NULL;
+     nv_linux_state_t *nvl = NV_GET_NVL_FROM_FILEP(file);
+     nv_state_t *nv = NV_STATE_PTR(nvl);
+     nv_file_private_t *nvfp = NV_GET_FILE_PRIVATE(file);
+     RM_STATUS rmStatus;
+     int status = 0;
+     nv_stack_t *sp = NULL;
+-    unsigned long start = 0;
+     NvU64 j, pageIndex;
+     NvU32 prot;
+     NvU64 access_start = NV_VMA_OFFSET(vma);
+@@ -229,6 +231,15 @@
+     NvU64 mmap_len = access_len;
+ 
+     NV_PRINT_VMA(NV_DBG_MEMINFO, vma);
++
++    /* The existing NVIDIA frontend dispatches the legacy mmap hook.
++     * Keep its synchronous lifetime while using the kernel's descriptor
++     * compatibility API for the nested mapping operation. */
++    compat_set_desc_from_vma(&desc, file, vma);
++    if (desc.vm_file != file)
++        return -EINVAL;
++    desc.private_data = NULL;
++    desc.vm_ops = &nv_vm_ops;
+ 
+     down(&nvfp->fops_sp_lock[NV_FOPS_STACK_INDEX_MMAP]);
+     sp = nvfp->fops_sp[NV_FOPS_STACK_INDEX_MMAP];
+@@ -272,7 +283,7 @@
+ 
+         if (IS_REG_OFFSET(nv, access_start, access_len))
+         {
+-            if (nv_encode_caching(&vma->vm_page_prot, NV_MEMORY_UNCACHED,
++            if (nv_encode_caching(&desc.page_prot, NV_MEMORY_UNCACHED,
+                         NV_MEMORY_TYPE_REGISTERS))
+             {
+                 status = -ENXIO;
+@@ -283,7 +294,7 @@
+         {
+             if (IS_UD_OFFSET(nv, access_start, access_len))
+             {
+-                if (nv_encode_caching(&vma->vm_page_prot, NV_MEMORY_UNCACHED,
++                if (nv_encode_caching(&desc.page_prot, NV_MEMORY_UNCACHED,
+                             NV_MEMORY_TYPE_FRAMEBUFFER))
+                 {
+                     status = -ENXIO;
+@@ -292,10 +303,10 @@
+             }
+             else
+             {
+-                if (nv_encode_caching(&vma->vm_page_prot,
++                if (nv_encode_caching(&desc.page_prot,
+                         NV_MEMORY_WRITECOMBINED, NV_MEMORY_TYPE_FRAMEBUFFER))
+                 {
+-                    if (nv_encode_caching(&vma->vm_page_prot,
++                    if (nv_encode_caching(&desc.page_prot,
+                             NV_MEMORY_UNCACHED_WEAK, NV_MEMORY_TYPE_FRAMEBUFFER))
+                     {
+                         status = -ENXIO;
+@@ -305,14 +316,12 @@
+             }
+         }
+ 
+-        if (nv_io_remap_page_range(vma, mmap_start, mmap_len,
+-                remap_prot_extra) != 0)
+-        {
+-            status = -EAGAIN;
+-            goto done;
+-        }
+-
+-        vm_flags_set(vma, VM_IO);
++        /* This candidate targets the x86-64 ION mapping path only. */
++#if defined(NV_4K_PAGE_ISOLATION_PRESENT) || defined(NV_XEN_SUPPORT_FULLY_VIRTUALIZED_KERNEL)
++#error "ION VMA candidate requires the ordinary x86-64 remap path"
++#endif
++        desc.page_prot = __pgprot(pgprot_val(desc.page_prot) | remap_prot_extra);
++        vma_desc_set_flags(&desc, VMA_IO_BIT);
+     }
+     else
+     {
+@@ -332,7 +341,7 @@
+             goto unlock;
+         }
+ 
+-        if (nv_encode_caching(&vma->vm_page_prot,
++        if (nv_encode_caching(&desc.page_prot,
+                               NV_ALLOC_MAPPING(at->flags),
+                               NV_MEMORY_TYPE_SYSTEM))
+         {
+@@ -340,48 +349,61 @@
+             goto unlock;
+         }
+ 
+-        NV_VMA_PRIVATE(vma) = at;
++        /* The array and allocation reference live until the synchronous
++         * compatibility mapping call returns, under the existing RM lock. */
++        if (!pages || (NvU64)pages != (access_len >> PAGE_SHIFT))
++        {
++            status = -EINVAL;
++            goto unlock;
++        }
++        if (os_alloc_mem((void **)&map_pages,
++                         (NvU64)pages * sizeof(*map_pages)) != RM_OK)
++        {
++            status = -ENOMEM;
++            goto unlock;
++        }
+         NV_ATOMIC_INC(at->usage_count);
+-
+-        start = vma->vm_start;
+-        for (j = pageIndex; j < (pageIndex + pages); j++)
+-        {
+-#if defined(NV_VM_INSERT_PAGE_PRESENT)
+-            if (NV_VM_INSERT_PAGE(vma, start,
+-                    NV_GET_PAGE_STRUCT(at->page_table[j]->phys_addr)))
+-#else
+-            if (nv_remap_page_range(vma, start, at->page_table[j]->phys_addr,
+-                    PAGE_SIZE, vma->vm_page_prot) != 0)
+-#endif
+-            {
+-                NV_ATOMIC_DEC(at->usage_count);
+-                status = -EAGAIN;
+-                goto unlock;
+-            }
+-            start += PAGE_SIZE;
+-        }
++        mapping_ref = true;
++        for (j = 0; j < pages; j++)
++            map_pages[j] = NV_GET_PAGE_STRUCT(at->page_table[pageIndex + j]->phys_addr);
+ 
+         NV_PRINT_AT(NV_DBG_MEMINFO, at);
+-
+-        vm_flags_set(vma, VM_IO | VM_LOCKED | VM_RESERVED);
+-        vm_flags_set(vma, VM_DONTEXPAND | VM_DONTDUMP);
++        vma_desc_set_flags(&desc, VMA_IO_BIT, VMA_LOCKED_BIT,
++                           VMA_DONTEXPAND_BIT, VMA_DONTDUMP_BIT);
+     }
+ 
+     if (status == 0)
+     {
+-        NV_VMA_FILE(vma) = file;
+-
+         if ((prot & NV_PROTECT_WRITEABLE) == 0)
+         {
+-            vma->vm_page_prot = NV_PGPROT_READ_ONLY(vma->vm_page_prot);
+-            vm_flags_clear(vma, VM_WRITE);
+-            vm_flags_clear(vma, VM_MAYWRITE);
+-        }
+-
+-        vma->vm_ops = &nv_vm_ops;
++            desc.page_prot = NV_PGPROT_READ_ONLY(desc.page_prot);
++            vma_desc_clear_flags(&desc, VMA_WRITE_BIT, VMA_MAYWRITE_BIT);
++        }
++
++        if (map_pages)
++            mmap_action_map_kernel_pages_full(&desc, map_pages);
++        else
++            mmap_action_remap(&desc, desc.start,
++                              mmap_start >> PAGE_SHIFT, mmap_len);
++
++        /* Error cleanup must not consume the NVIDIA reference twice.
++         * Publish the private allocation only on successful completion. */
++        if (__compat_vma_mmap(&desc, vma))
++        {
++            status = -EAGAIN;
++        }
++        else if (mapping_ref)
++        {
++            NV_VMA_PRIVATE(vma) = at;
++            mapping_ref = false;
++        }
+     }
+ 
+ unlock:
++    if (mapping_ref)
++        NV_ATOMIC_DEC(at->usage_count);
++    if (map_pages)
++        os_free_mem(map_pages);
+     if ((nv->flags & NV_FLAG_CONTROL) != 0)
+         rm_release_api_lock(sp);
+ 
