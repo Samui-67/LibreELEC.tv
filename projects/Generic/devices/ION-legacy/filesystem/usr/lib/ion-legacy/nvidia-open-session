@@ -1,0 +1,72 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Generate a private NVIDIA X11 configuration and environment; no live changes.
+set -eu
+export LC_ALL=C
+version=580.196.11
+prefix=/usr/lib/ion-nvidia/$version
+check() {
+    root=$1
+    for f in xorg/drivers/nvidia_drv.so xorg/extensions/libglxserver_nvidia.so \
+        lib/libGLX_nvidia.so.0 lib/libEGL_nvidia.so.0 lib/libnvidia-ml.so.1 \
+        lib/libcuda.so.1 lib/libnvcuvid.so.1 lib/libnvidia-encode.so.1 \
+        lib/vdpau/libvdpau_nvidia.so.1 \
+        lib/libnvidia-egl-xcb.so.1 lib/libnvidia-egl-xlib.so.1 \
+        metadata/egl_vendor.d/10_nvidia.json \
+        metadata/egl_external_platform.d/20_nvidia_xcb.json \
+        metadata/egl_external_platform.d/20_nvidia_xlib.json; do
+        [ -s "$root/$f" ] || { echo "Missing private NVIDIA session member: $f" >&2; return 1; }
+    done
+    # X11 GLX/EGL does not require the NVIDIA GBM external-platform plugin.
+    # These are dispatch libraries; the private prefix must not shadow them.
+    for f in libGL.so libGL.so.1 libGLX.so.0 libEGL.so.1 libGLESv2.so.2 libgbm.so.1 libvdpau.so.1; do
+        [ ! -e "$root/lib/$f" ] && [ ! -L "$root/lib/$f" ] || return 1
+    done
+}
+case "${1:-}" in
+  --check) [ "$#" = 2 ] || exit 2; check "$2" ;;
+  --config)
+    [ "$#" = 2 ] || exit 2
+    bdf=$2
+    printf '%s\n' "$bdf" | grep -Eq '^[0-9a-f]{4}:[0-9a-f]{2}:[01][0-9a-f]\.[0-7]$' || exit 2
+    domain=${bdf%%:*}; rest=${bdf#*:}; bus=${rest%%:*}; rest=${rest#*:}; dev=${rest%.*}; func=${rest#*.}
+    if [ "$((0x$domain))" -eq 0 ]; then
+        busid=$(printf 'PCI:%d:%d:%d' "$((0x$bus))" "$((0x$dev))" "$func")
+    else
+        busid=$(printf 'PCI:%d@%d:%d:%d' "$((0x$bus))" "$((0x$domain))" "$((0x$dev))" "$func")
+    fi
+    cat <<CONFIG
+Section "Files"
+    ModulePath "$prefix/xorg"
+    ModulePath "/usr/lib/xorg/modules"
+EndSection
+Section "Device"
+    Identifier "ion-nvidia-open"
+    Driver "nvidia"
+    BusID "$busid"
+EndSection
+Section "Screen"
+    Identifier "ion-nvidia-screen"
+    Device "ion-nvidia-open"
+    DefaultDepth 24
+EndSection
+Section "ServerFlags"
+    Option "AutoAddGPU" "false"
+EndSection
+CONFIG
+    ;;
+  --environment)
+    [ "$#" = 1 ] || exit 2
+    # Fixed environment assignments for the selected native processes only.
+    # The Xorg GLX dispatcher stays in the normal module tree.
+    cat <<ENVIRONMENT
+LD_LIBRARY_PATH=$prefix/lib
+__GLX_VENDOR_LIBRARY_NAME=nvidia
+__EGL_VENDOR_LIBRARY_FILENAMES=$prefix/metadata/egl_vendor.d/10_nvidia.json
+__EGL_EXTERNAL_PLATFORM_CONFIG_DIRS=$prefix/metadata/egl_external_platform.d
+VDPAU_DRIVER=nvidia
+VDPAU_DRIVER_PATH=$prefix/lib/vdpau
+ENVIRONMENT
+    ;;
+  *) exit 2 ;;
+esac

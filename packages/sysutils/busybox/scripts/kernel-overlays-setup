@@ -31,9 +31,8 @@ apply_overlay() {
   esac
 
   if [ -d "${modules_overlay_dir}" ]; then
-    GOT_MODULE_OVERLAY="yes"
-
     if cp -rfs "${modules_overlay_dir}"/* "${MODULES_DIR}"; then
+      GOT_MODULE_OVERLAY="yes"
       log "added modules from $modules_overlay_dir"
     else
       log "failed to add modules from $modules_overlay_dir"
@@ -53,12 +52,13 @@ apply_overlay() {
 
 log "setup base modules"
 apply_overlay base
+# Hades upstream pattern: base already has modules.dep; track only added overlays.
+GOT_MODULE_OVERLAY="no"
 
 # apply user-configured module overlays
 
 if [ -d "${OVERLAY_CONFIG_DIR}" ]; then
   log "adding overlays from ${OVERLAY_CONFIG_DIR}"
-  GOT_MODULE_OVERLAY="no"
 
   for conf in "${OVERLAY_CONFIG_DIR}/"*.conf; do
     if [ -e "$conf" ]; then
@@ -68,10 +68,43 @@ if [ -d "${OVERLAY_CONFIG_DIR}" ]; then
     fi
   done
 
-  if [ "yes" = "$GOT_MODULE_OVERLAY" ]; then
-    log "running depmod"
-    /usr/sbin/depmod -a >/dev/kmsg 2>&1
+fi
+
+# Hades: choose and publish the module overlay and matching vendor tree in
+# early boot. Apply after user overlays so an unexpected NVIDIA module is
+# rejected instead of silently overriding the selected vendor family.
+ION_NVIDIA_SELECTOR=/usr/lib/ion-legacy/hades-nvidia-family
+ION_STACK_ACTIVATE=/usr/lib/ion-legacy/hades-stack-activate
+if [ -f "${ION_NVIDIA_SELECTOR}" ] && [ -f "${ION_STACK_ACTIVATE}" ]; then
+  ion_nvidia_family=$(sh "${ION_NVIDIA_SELECTOR}" 2>/dev/null) || ion_nvidia_family=unavailable
+  case "${ion_nvidia_family}" in
+    340|580|nouveau|none)
+      if sh "${ION_STACK_ACTIVATE}" "${ion_nvidia_family}" / "${KVER}" "${RUNTIME_DIR}" >/dev/kmsg 2>&1; then
+        # The helper has already regenerated dependencies for all overlays.
+        GOT_MODULE_OVERLAY="no"
+      else
+        log "ION Hades stack activation failed: ${ion_nvidia_family}"
+        ion_nvidia_family=unsupported
+      fi ;;
+    mixed|unsupported|unavailable) ion_nvidia_family=unsupported ;;
+    *) ion_nvidia_family=unsupported ;;
+  esac
+  if family_tmp=$(mktemp "${RUNTIME_DIR}/.nvidia-family.XXXXXXXX") &&
+     printf '%s\n' "${ion_nvidia_family}" > "${family_tmp}" &&
+     chmod 644 "${family_tmp}" &&
+     mv -f "${family_tmp}" "${RUNTIME_DIR}/nvidia-family"; then
+    log "ION Hades PCI family: ${ion_nvidia_family}"
+  else
+    [ -z "${family_tmp}" ] || rm -f "${family_tmp}"
+    log "ION Hades PCI family could not be recorded"
   fi
+fi
+
+# As in Hades, regenerate dependencies whenever an additional module overlay
+# was installed, independently of whether a user configuration directory exists.
+if [ "yes" = "$GOT_MODULE_OVERLAY" ]; then
+  log "running depmod"
+  /usr/sbin/depmod -a >/dev/kmsg 2>&1
 fi
 
 if [ -d "${USER_FIRMWARE_DIR}" ] && [ -n "$(ls ${USER_FIRMWARE_DIR})" ]; then

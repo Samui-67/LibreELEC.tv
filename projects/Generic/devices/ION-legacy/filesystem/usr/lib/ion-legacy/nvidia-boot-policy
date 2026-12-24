@@ -1,0 +1,61 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Read-only arbitration. No module loading, firmware changes or rebinding.
+set -eu
+export LC_ALL=C
+sys=${1:-/sys}
+table=${2:-/usr/lib/ion-nvidia/580.196.11/metadata/pci-family.tsv}
+[ "$#" -le 2 ] && [ -d "$sys/bus/pci/devices" ] || exit 2
+[ -r "$table" ] || { echo blocked; exit 0; }
+variant=$("${0%/*}/nvidia-580-modules" variant "$sys") || exit 2
+attr() { if [ -r "$1" ]; then cat "$1"; else printf 'missing\n'; fi; }
+{
+  printf 'STATE\t%s\t%s\n' "$(attr "$sys/module/nvidia/version")" "$(if [ -d "$sys/module/nvidia" ]; then echo yes; else echo no; fi)"
+  for m in nouveau nvidia_modeset nvidia_drm nvidia_uvm nvidia_peermem; do
+    [ ! -d "$sys/module/$m" ] || printf 'MODULE\t%s\n' "$m"
+  done
+  for p in "$sys"/bus/pci/devices/*; do
+    [ -d "$p" ] || continue
+    [ "$(attr "$p/vendor")" = 0x10de ] || continue
+    case "$(attr "$p/class")" in 0x03????) ;; *) continue ;; esac
+    driver=unbound
+    if [ -L "$p/driver" ]; then driver=$(readlink "$p/driver"); driver=${driver##*/}; fi
+    printf 'GPU\t%s\t%s\t%s\t%s\n' "$(attr "$p/device")" "$(attr "$p/subsystem_vendor")" "$(attr "$p/subsystem_device")" "$driver"
+  done
+} | awk -v variant="$variant" -F '\t' '
+function id(x) { return x ~ /^0x[0-9a-f][0-9a-f][0-9a-f][0-9a-f]$/ }
+FILENAME != "-" {
+    if (NF!=4 || !id($1) || !(($2=="-" && $3=="-") || (id($2) && id($3))) || $4 !~ /^(340-candidate|580-open-candidate|580-proprietary-only-candidate|other-legacy-candidate)$/) { bad=1; next }
+    key=$1 SUBSEP $2 SUBSEP $3
+    if (key in entry) bad=1
+    entry[key]=$4; rows++; next
+}
+$1=="STATE" { version=$2; loaded=$3; states++; next }
+$1=="MODULE" { if ($2=="nouveau") nouveau=1; else extra=1; next }
+$1=="GPU" {
+    count++; d=$2; sv=$3; sd=$4; driver=$5
+    if (!id(d)) { bad=1; next }
+    if (d=="0x0874" || d=="0x0876" || d=="0x087d") family="legacy"
+    else if (!id(sv) || !id(sd)) { bad=1; next }
+    else {
+        k=d SUBSEP sv SUBSEP sd; b=d SUBSEP "-" SUBSEP "-"
+        c=(k in entry)?entry[k]:((b in entry)?entry[b]:"unknown")
+        if (c=="340-candidate") family="nouveau" # ION-only 340 IDs handled above
+        else if (c=="580-open-candidate") family="open"
+        else if (c=="580-proprietary-only-candidate" && variant=="proprietary-test-modules" && d=="0x1380" && sv=="0x1043" && sd=="0x84bb") family="open"
+        else if (c=="580-proprietary-only-candidate" || c=="other-legacy-candidate") family="nouveau"
+        else { bad=1; next }
+    }
+    if (chosen!="" && chosen!=family) bad=1
+    chosen=family
+    if (driver!="unbound" && !(driver=="nvidia" && loaded=="yes" && (family=="legacy" || family=="open")) && !(driver=="nouveau" && nouveau && family=="nouveau")) bad=1
+    next
+}
+{ bad=1 }
+END {
+    if (rows!=2313 || states!=1 || (loaded!="yes" && loaded!="no")) bad=1
+    if (loaded=="yes" && !((chosen=="legacy" && version=="340.108") || (chosen=="open" && version=="580.196.11"))) bad=1
+    if (extra && !(loaded=="yes" && chosen=="open")) bad=1
+    if (nouveau && (chosen!="nouveau" || loaded=="yes")) bad=1
+    if (bad) print "blocked"; else if (!count) print "skip"; else print chosen
+}' "$table" -

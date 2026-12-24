@@ -1,0 +1,58 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Based on the PCI-first selection approach in Hades' nvidia/stack-select.
+# ION adaptation: report the supported NVIDIA family without loading modules
+# or changing the active graphics stack. Invoked during kernel-overlay setup; does not activate any driver.
+set -eu
+export LC_ALL=C
+sys=${1:-/sys}
+table=${2:-/usr/lib/ion-nvidia/580.196.11/metadata/pci-family.tsv}
+[ "$#" -le 2 ] && [ -d "$sys/bus/pci/devices" ] || exit 2
+variant=$("${0%/*}/nvidia-580-modules" variant "$sys") || exit 2
+found=0
+family=
+for pci in "$sys"/bus/pci/devices/*; do
+  [ -r "$pci/vendor" ] && [ -r "$pci/class" ] && [ -r "$pci/device" ] || continue
+  [ "$(cat "$pci/vendor")" = 0x10de ] || continue
+  case "$(cat "$pci/class")" in 0x03????) ;; *) continue ;; esac
+  device=$(cat "$pci/device")
+  case "$device" in 0x[0-9a-f][0-9a-f][0-9a-f][0-9a-f]) ;; *) echo unsupported; exit 0 ;; esac
+  subsystem_vendor=$(cat "$pci/subsystem_vendor" 2>/dev/null || echo missing)
+  subsystem_device=$(cat "$pci/subsystem_device" 2>/dev/null || echo missing)
+  case "$device" in
+    0x0874|0x0876|0x087d) candidate=340 ;;
+    *)
+      case "$subsystem_vendor:$subsystem_device" in
+        0x[0-9a-f][0-9a-f][0-9a-f][0-9a-f]:0x[0-9a-f][0-9a-f][0-9a-f][0-9a-f]) ;;
+        *) echo unsupported; exit 0 ;;
+      esac
+      if [ ! -r "$table" ]; then echo unavailable; exit 0; fi
+      candidate=$(awk -F '\t' -v d="$device" -v sv="$subsystem_vendor" -v sd="$subsystem_device" '
+        $1==d && $2==sv && $3==sd { exact=$4 }
+        $1==d && $2=="-" && $3=="-" { generic=$4 }
+        END { print exact!="" ? exact : (generic!="" ? generic : "unknown") }
+      ' "$table")
+      case "$candidate" in
+        # The packaged 340 module is approved only for the three ION PCI IDs.
+        # Unsupported proprietary 340 devices must use the existing Nouveau
+        # fallback rather than pretending the ION-only 340 module supports them.
+        340-candidate) candidate=nouveau ;;
+        580-open-candidate) candidate=580 ;;
+        580-proprietary-only-candidate)
+          if [ "$variant" = proprietary-test-modules ] && [ "$device:$subsystem_vendor:$subsystem_device" = 0x1380:0x1043:0x84bb ]; then
+            candidate=580
+          else
+            candidate=nouveau
+          fi ;;
+        other-legacy-candidate) candidate=nouveau ;;
+        *) candidate=unsupported ;;
+      esac ;;
+  esac
+  found=$((found + 1))
+  if [ -n "$family" ] && [ "$family" != "$candidate" ]; then
+    echo mixed
+    exit 0
+  fi
+  family=$candidate
+done
+if [ "$found" -eq 0 ]; then echo none; else echo "$family"; fi

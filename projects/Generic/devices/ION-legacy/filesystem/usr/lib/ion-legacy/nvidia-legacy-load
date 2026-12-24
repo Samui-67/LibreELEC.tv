@@ -1,0 +1,21 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Preserve the old explicit modprobe path, only if arbitration permits it.
+set -eu
+# Apply the same early PCI-family guard as the modern NVIDIA loader.
+early=/run/kernel-overlays/nvidia-family
+prepared=/run/kernel-overlays/ion-nvidia-stack
+[ "$(cat "$early" 2>/dev/null)" = 340 ] &&
+  [ "$(cat "$prepared/driver" 2>/dev/null)" = 340 ] &&
+  [ "$(readlink "$prepared/modules/nvidia.ko")" = /usr/lib/nvidia-legacy/nvidia.ko ] &&
+  [ "$(readlink "/run/kernel-overlays/modules/$(uname -r)/nvidia/nvidia.ko")" = /usr/lib/nvidia-legacy/nvidia.ko ] || {
+    echo 'ION: legacy module is not selected by early Hades activation' >&2; exit 1;
+  }
+case "$(/usr/lib/ion-legacy/nvidia-boot-family)" in
+ off|legacy) ;;
+ *) echo 'ION: NVIDIA 340 modprobe rejected by boot-family policy' >&2; exit 1 ;;
+esac
+[ ! -d /sys/module/nouveau ] || exit 1
+if [ -d /sys/module/nvidia ]; then [ "$(cat /sys/module/nvidia/version)" = 340.108 ] || exit 1; fi
+/bin/sh /usr/lib/ion-legacy/release-boot-framebuffer
+exec /usr/sbin/modprobe --ignore-install nvidia "$@"
