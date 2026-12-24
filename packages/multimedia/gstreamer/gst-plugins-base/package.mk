@@ -63,6 +63,31 @@ pre_configure_target() {
 }
 
 post_makeinstall_target() {
-  # clean up
-  safe_remove ${INSTALL}
+  # The NVDEC-to-VAAPI bridge links against libgstvideo; that library in
+  # turn links against libgstallocators. Keep only the two runtime SONAMEs
+  # and their versioned targets for ION, not GStreamer plugins or tools.
+  if [ "${DEVICE}" != "ION-legacy" ]; then
+    safe_remove "${INSTALL}"
+    return
+  fi
+
+  local entry lib
+  for lib in libgstvideo libgstallocators; do
+    test -s "${INSTALL}/usr/lib/${lib}-1.0.so.0" || return 1
+  done
+  for entry in "${INSTALL}"/usr/lib/*; do
+    case "${entry##*/}" in
+      libgstvideo-1.0.so.0|libgstvideo-1.0.so.0.*|libgstallocators-1.0.so.0|libgstallocators-1.0.so.0.*) ;;
+      *) safe_remove "$entry" || return 1 ;;
+    esac
+  done
+  for entry in "${INSTALL}"/usr/*; do
+    [ "${entry##*/}" = "lib" ] || safe_remove "$entry" || return 1
+  done
+  for entry in "${INSTALL}"/*; do
+    [ "${entry##*/}" = "usr" ] || safe_remove "$entry" || return 1
+  done
+  for lib in libgstvideo libgstallocators; do
+    test -s "${INSTALL}/usr/lib/${lib}-1.0.so.0" || return 1
+  done
 }
