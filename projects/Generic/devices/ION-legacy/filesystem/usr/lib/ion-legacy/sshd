@@ -1,0 +1,7 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+
+case "${SSHD_DISABLE_PW_AUTH:-true}" in
+  false|0) set -- -o PasswordAuthentication=yes -o PermitRootLogin=yes "$@" ;;
+esac
+exec /usr/sbin/sshd -f /etc/ssh/sshd-ion-legacy_config "$@"

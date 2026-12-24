@@ -1,0 +1,36 @@
+Subject: [PATCH] Settings: translate the inherited German console layout to XKB
+
+Translate an inherited de-latin1-nodeadkeys console layout to the corresponding XKB layout and variant, and prefer XKB settings when setxkbmap is available.
+
+Integration: Samui-67 (ION Legacy)
+Origin: https://github.com/Samui-67/LibreELEC.tv/commit/8797a02f9f94b632cc9ddfa4c55ec10795cb151e
+
+diff --git a/resources/lib/modules/system.py b/resources/lib/modules/system.py
+--- a/resources/lib/modules/system.py
++++ b/resources/lib/modules/system.py
+@@ -307,7 +307,15 @@
+             value = oe.read_setting('system', 'KeyboardVariant2')
+             if not value is None:
+                 self.struct['keyboard']['settings']['KeyboardVariant2']['value'] = value
+-            if not arrTypes == None:
++            if arrTypes is not None:
++                keyboard = self.struct['keyboard']['settings']
++                # This console keymap name can be inherited from a GBM installation.
++                for slot in (1, 2):
++                    layout = keyboard[f'KeyboardLayout{slot}']
++                    variant = keyboard[f'KeyboardVariant{slot}']
++                    if layout['value'] == 'de-latin1-nodeadkeys':
++                        layout['value'] = 'de'
++                        variant['value'] = 'nodeadkeys'
+                 self.keyboard_layouts = True
+         if not os.path.exists('/usr/bin/setxkbmap'):
+             self.struct['keyboard']['settings']['KeyboardLayout2']['hidden'] = 'true'
+@@ -437,7 +445,7 @@
+         arrLayouts = []
+         arrVariants = {}
+         arrTypes = []
+-        if os.path.exists(self.NOX_KEYBOARD_INFO):
++        if not os.path.exists('/usr/bin/setxkbmap') and os.path.exists(self.NOX_KEYBOARD_INFO):
+             for layout in glob.glob(f'{self.NOX_KEYBOARD_INFO}/*/*.bmap'):
+                 if os.path.isfile(layout):
+                     arrLayouts.append(layout.split('/')[-1].split('.')[0])

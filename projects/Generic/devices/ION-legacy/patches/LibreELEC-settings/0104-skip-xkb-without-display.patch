@@ -1,0 +1,15 @@
+Subject: [PATCH] Settings: do not invoke setxkbmap in the native GBM session
+
+Keep stored XKB settings for X11. Kodi owns input on native DRM.
+
+--- a/resources/lib/modules/system.py
++++ b/resources/lib/modules/system.py
+@@ -369,6 +369,8 @@
+             config_file.write(f"XKBLAYOUT=\"{self.struct['keyboard']['settings']['KeyboardLayout1']['value']}, {self.struct['keyboard']['settings']['KeyboardLayout2']['value']}\"\n")
+             config_file.write('XKBOPTIONS="grp:alt_shift_toggle"\n')
+             config_file.close()
++            if not os.environ.get('DISPLAY'):
++                return
+             parameters = [
+                 '-display ' + os.environ['DISPLAY'],
+                 '-layout ' + self.struct['keyboard']['settings']['KeyboardLayout1']['value'] + ',' + self.struct['keyboard']['settings'
