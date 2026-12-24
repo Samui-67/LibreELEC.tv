@@ -1,0 +1,6 @@
+[submodule "sources/CB1"]
+	path = sources/CB1
+	url = https://github.com/CroqueMr/libreelec-CB1.git
+[submodule "sources/Hades"]
+	path = sources/Hades
+	url = https://github.com/hadesdevls/LibreELEC-Hades.git
