@@ -1,0 +1,59 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+
+# Match the playback switch attached to the MCP79 HDMI codec's converter.
+# The same ALSA card can also have an optical IEC958 control on another codec.
+for codec in /proc/asound/card*/codec#*; do
+  [ -r "$codec" ] || continue
+  grep -Fqx 'Vendor Id: 0x10de0007' "$codec" || continue
+  card=${codec%/*}
+  number=${card##*card}
+  [ -r "$card/id" ] || continue
+  read -r name < "$card/id"
+  [ "$name" = NVidia ] || continue
+
+  if [ "${1-}" = --default-device ]; then
+    # NVIDIA's legacy codec does not normally expose ELD.
+    for eld in "$card"/eld*; do
+      [ -r "$eld" ] || continue
+      if grep -Eq '^monitor_present[[:space:]]+1$' "$eld" &&
+         grep -Eq '^eld_valid[[:space:]]+1$' "$eld" &&
+         grep -Eq '^sad[0-9]+_coding_type[[:space:]].*LPCM' "$eld"; then
+        printf '%s\n' 'ALSA:hdmi:CARD=NVidia,DEV=0'
+        exit 0
+      fi
+    done
+    if [ -r /usr/lib/ion-legacy/hdmi-edid.py ] &&
+       python3 /usr/lib/ion-legacy/hdmi-edid.py; then
+      printf '%s\n' 'ALSA:hdmi:CARD=NVidia,DEV=0'
+    fi
+    exit 0
+  fi
+
+  pcm=$(sed -n 's/^ *Device: name="[^"]*", type="HDMI", device=\([0-9][0-9]*\)$/\1/p' "$codec" |
+        sort -u)
+  case "$pcm" in
+    ''|*[!0-9]*) exit 0 ;;
+  esac
+  if [ "${1-}" = --pcm ]; then
+    printf '%s\n' "hw:CARD=$name,DEV=$pcm"
+    exit 0
+  fi
+  printf '%s %s\n' "$number" "$pcm" > /run/ion-legacy-mcp79-hdmi
+
+  # ALSA restores this file through its udev rule. Preserve its choices.
+  if [ ! -f /storage/.config/sound.conf ]; then
+    command -v amixer >/dev/null 2>&1 || exit 0
+    index=$(sed -n 's/^ *Control: name="IEC958 Playback Switch", index=\([0-9][0-9]*\), device=0$/\1/p' "$codec" |
+            sort -u)
+    case "$index" in
+      ''|*[!0-9]*) exit 0 ;;
+    esac
+    control="iface=MIXER,name='IEC958 Playback Switch',index=$index"
+    state=$(amixer -c "$number" cget "$control" 2>/dev/null) || exit 0
+    if printf '%s\n' "$state" | grep -Eq '^[[:space:]]*: values=off$'; then
+      amixer -c "$number" cset "$control" on
+    fi
+  fi
+  exit 0
+done
