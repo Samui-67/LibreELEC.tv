@@ -44,6 +44,9 @@ if [ -f "${XORG_CONF_USER}" ]; then
   XORG_ARGS="${XORG_ARGS} -config ${XORG_CONF_USER}"
 elif [ -f "${XORG_CONF_USER_DRV}" ]; then
   XORG_ARGS="${XORG_ARGS} -config ${XORG_CONF_USER_DRV}"
+elif [ "${2:-}" = "/run/libreelec/ion-xorg.conf" ] && [ -s "${2}" ]; then
+  # Only the central ION startup helper supplies this transient file.
+  XORG_ARGS="${XORG_ARGS} -config ${2}"
 elif [ -f "${XORG_CONF_DEFAULT}" ]; then
   XORG_ARGS="${XORG_ARGS} -config ${XORG_CONF_DEFAULT}"
 elif [ -f "$XORG_CONF_DEFAULT_DRV" ]; then
@@ -56,8 +59,47 @@ fi
 
 logger -t Xorg "### creating needed directories and symlinks ###"
 
+# ION uses the early Hades link tree, never constructs a second vendor stack.
+# Other Generic devices retain the upstream selector below unchanged.
+if [ -f /usr/lib/ion-legacy/hades-stack-activate ]; then
+  prepared=/run/kernel-overlays/ion-nvidia-stack
+  [ -r "$prepared/driver" ] && [ -r /run/kernel-overlays/nvidia-family ] || exit 1
+  active=$(cat "$prepared/driver") || exit 1
+  [ "$active" = "$(cat /run/kernel-overlays/nvidia-family)" ] || exit 1
+  case "${1}" in
+    nvidia-legacy) [ "$active" = 340 ] || exit 1; links="$prepared" ;;
+    nvidia-open) [ "$active" = 580 ] && [ "${2:-}" = /run/libreelec/ion-xorg.conf ] && [ -s "$2" ] || exit 1; links="$prepared" ;;
+    nvidia) exit 1 ;;
+    *) links="$prepared/mesa" ;;
+  esac
+  alias_link() {
+    [ -s "$links/$2" ] && ln -sf "$links/$2" "/var/lib/$1"
+  }
+  for link in libGL.so libGLX.so libGLX_indirect.so.0 libglx.so; do
+    alias_link "$link" "$link" || exit 1
+  done
+  case "${1}" in
+    nvidia-legacy|nvidia-open)
+      for link in nvidia_drv.so libnvidia-ml.so.1 libvdpau_nvidia.so.1 nvidia-smi; do
+        alias_link "$link" "$link" || exit 1
+      done
+      alias_link libvdpau_nvidia.so libvdpau_nvidia.so.1 || exit 1 ;;
+  esac
+  case "${1}" in
+    nvidia-legacy)
+      alias_link nvidia-xconfig nvidia-xconfig || exit 1
+      alias_link nvidia.ko modules/nvidia.ko || exit 1
+      if [ ! -d /sys/module/nvidia ]; then
+        /usr/lib/ion-legacy/nvidia-legacy-load || exit 1
+      fi
+      [ "$(cat /sys/module/nvidia/version)" = 340.108 ] || exit 1
+      XORG_ARGS="${XORG_ARGS}@NVIDIA_LEGACY_ABI_ARGS@" ;;
+    nvidia-open)
+      [ "$(cat /sys/module/nvidia/version)" = 580.196.11 ] || exit 1
+      /usr/lib/ion-legacy/nvidia-open-session --check /usr/lib/ion-nvidia/580.196.11 || exit 1 ;;
+  esac
 # Used to support GeForce 600 Series & newer
-if [ "${1}" = "nvidia" ]; then
+elif [ "${1}" = "nvidia" ]; then
   ln -sf /usr/lib/xorg/modules/extensions/libglx_nvidia.so /var/lib/libglx.so
   ln -sf /usr/lib/libnvidia-ml.so.@NVIDIA_VERSION@ /var/lib/libnvidia-ml.so.1
   ln -sf /usr/lib/xorg/modules/drivers/nvidia-main_drv.so /var/lib/nvidia_drv.so
@@ -69,6 +111,43 @@ if [ "${1}" = "nvidia" ]; then
   # indirect rendering
   ln -sf /usr/lib/libGLX_nvidia.so.0 /var/lib/libGLX_indirect.so.0
   XORG_ARGS="${XORG_ARGS} -ignoreABI"
+elif [ "${1}" = "nvidia-open" ]; then
+  prefix=/usr/lib/ion-nvidia/580.196.11
+  [ "${2:-}" = /run/libreelec/ion-xorg.conf ] && [ -s "$2" ] &&
+    [ "$(/usr/lib/ion-legacy/nvidia-boot-family)" = open ] &&
+    [ "$(cat /sys/module/nvidia/version)" = 580.196.11 ] &&
+    /usr/lib/ion-legacy/nvidia-open-session --check "$prefix" || exit 1
+  # Xorg's own GLX dispatcher loads the NVIDIA server vendor module.
+  for f in /usr/lib/xorg/modules/extensions/libglx_mesa.so /usr/lib/libGL_glvnd.so.1 /usr/lib/libGLX_glvnd.so.0; do
+    [ -s "$f" ] || exit 1
+  done
+  ln -sf /usr/lib/xorg/modules/extensions/libglx_mesa.so /var/lib/libglx.so || exit 1
+  ln -sf /usr/lib/libGL_glvnd.so.1 /var/lib/libGL.so || exit 1
+  ln -sf /usr/lib/libGLX_glvnd.so.0 /var/lib/libGLX.so || exit 1
+  ln -sf "$prefix/lib/libGLX_nvidia.so.0" /var/lib/libGLX_indirect.so.0 || exit 1
+  ln -sf "$prefix/lib/libnvidia-ml.so.1" /var/lib/libnvidia-ml.so.1 || exit 1
+  ln -sf "$prefix/xorg/drivers/nvidia_drv.so" /var/lib/nvidia_drv.so || exit 1
+  ln -sf "$prefix/lib/vdpau/libvdpau_nvidia.so.1" /var/lib/libvdpau_nvidia.so || exit 1
+  ln -sf "$prefix/lib/vdpau/libvdpau_nvidia.so.1" /var/lib/libvdpau_nvidia.so.1 || exit 1
+  ln -sf "$prefix/bin/nvidia-smi" /var/lib/nvidia-smi || exit 1
+elif [ "${1}" = "nvidia-legacy" ]; then
+  ln -sf /usr/lib/libGL_nvidia-legacy.so.1 /var/lib/libGL.so
+  ln -sf /usr/lib/xorg/modules/extensions/libglx_nvidia-legacy.so /var/lib/libglx.so
+  ln -sf /usr/lib/libnvidia-ml.so.@NVIDIA_LEGACY_VERSION@ /var/lib/libnvidia-ml.so.1
+  ln -sf /usr/lib/xorg/modules/drivers/nvidia-legacy_drv.so /var/lib/nvidia_drv.so
+  ln -sf /usr/lib/nvidia-legacy/nvidia.ko /var/lib/nvidia.ko
+  ln -sf /usr/lib/vdpau/libvdpau_nvidia-legacy.so.1 /var/lib/libvdpau_nvidia.so
+  ln -sf /usr/lib/vdpau/libvdpau_nvidia-legacy.so.1 /var/lib/libvdpau_nvidia.so.1
+  ln -sf /usr/bin/nvidia-legacy-smi /var/lib/nvidia-smi
+  ln -sf /usr/bin/nvidia-legacy-xconfig /var/lib/nvidia-xconfig
+  if [ ! -d /sys/module/nvidia ] && ! insmod /var/lib/nvidia.ko; then
+    rm -f /var/run/xorg-configure.done
+    exit 1
+  fi
+  # 340.108 supplies the GLX client entry points in libGL.
+  ln -sf /usr/lib/libGL_nvidia-legacy.so.1 /var/lib/libGLX.so
+  ln -sf /usr/lib/libGL_nvidia-legacy.so.1 /var/lib/libGLX_indirect.so.0
+  XORG_ARGS="${XORG_ARGS}@NVIDIA_LEGACY_ABI_ARGS@"
 # Used for AMD & Intel GPUs supported by MESA 3D
 else
   ln -sf /usr/lib/xorg/modules/extensions/libglx_mesa.so /var/lib/libglx.so

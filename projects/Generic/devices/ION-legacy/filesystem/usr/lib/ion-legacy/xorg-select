@@ -1,0 +1,271 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# One serialized systemd ExecStartPre replaces competing udev services.
+set -eu
+state=/run/libreelec/ion-gpu-stack
+args=/run/libreelec/xorg-settings.conf
+marker=/var/run/xorg-configure.done
+mkdir -p /run/libreelec
+lock=/run/libreelec/ion-xorg-select.lock
+mkdir "$lock" || { echo 'ION: Xorg setup already running' >&2; exit 1; }
+started=no
+committed=no
+generated=
+tmp=
+state_tmp=
+cleanup() {
+    rc=$?
+    trap - EXIT
+    if [ "$started" = yes ] && [ "$committed" = no ]; then
+        # The kernel driver is left alone. Roll back only unpublished Xorg
+        # bookkeeping so a retry can revalidate the already-active driver.
+        rm -f "$marker" "$args" "$state" || true
+        [ -z "$generated" ] || rm -f "$generated" || true
+    fi
+    [ -z "$tmp" ] || rm -f "$tmp" || true
+    [ -z "$state_tmp" ] || rm -f "$state_tmp" || true
+    rmdir "$lock" || true
+    exit "$rc"
+}
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
+if [ -s "$state" ] && [ -s "$args" ] && [ -e "$marker" ]; then
+    exit 0 # Xorg restart: do not switch live libraries.
+fi
+if [ -e "$marker" ] || [ -e "$args" ] || [ -e "$state" ]; then
+    echo 'ION: incomplete or conflicting Xorg setup; reboot required' >&2
+    exit 1
+fi
+started=yes
+# udev may still be binding optional PCI modules. Wait only when unresolved.
+# Preserve the previous firmware-based selection when users provide a layout.
+for config in /storage/.config/xorg.conf /storage/.config/xorg-*.conf /etc/X11/xorg.conf; do
+    if [ -f "$config" ]; then
+        export ION_GPU_BOOT_ONLY=1
+        break
+    fi
+done
+# The early Hades selection owns the module and userspace family. The old
+# policy is now only a safety check against the live PCI/module state.
+early_family_file=/run/kernel-overlays/nvidia-family
+prepared=/run/kernel-overlays/ion-nvidia-stack
+[ -r "$early_family_file" ] && [ -r "$prepared/driver" ] || {
+    echo 'ION: early Hades activation missing; refusing late driver switching' >&2
+    exit 1
+}
+IFS= read -r early_family < "$early_family_file" || exit 1
+[ "$(cat "$prepared/driver")" = "$early_family" ] || exit 1
+case "$early_family" in
+    340) family=legacy ;;
+    580) family=open ;;
+    nouveau) family=nouveau ;;
+    none) family=skip ;;
+    *) echo "ION: invalid early Hades family $early_family" >&2; exit 1 ;;
+esac
+verified=$(/usr/lib/ion-legacy/nvidia-boot-family) || exit 1
+case "$family:$verified" in
+    legacy:legacy|legacy:off|open:open|nouveau:nouveau|nouveau:off|skip:skip) ;;
+    *) echo "ION: early Hades family $family conflicts with live policy $verified" >&2; exit 1 ;;
+esac
+case "$family" in
+    open)
+        /usr/lib/ion-legacy/nvidia-open-session --check /usr/lib/ion-nvidia/580.196.11
+        /usr/lib/ion-legacy/nvidia-open-load --activate || exit 1 ;;
+    off|nouveau)
+        if [ "$(/usr/lib/ion-legacy/nouveau-load --policy)" = allow ]; then
+            /usr/sbin/modprobe nouveau || echo 'ION: Nouveau did not load; continuing with available GPUs' >&2
+        fi ;;
+    legacy|skip) ;;
+    *) echo 'ION: incomplete packages or conflicting NVIDIA hardware; refusing automatic startup' >&2; exit 1 ;;
+esac
+select_stack() {
+    # No NVIDIA display GPU: do not require the optional NVIDIA PCI table.
+    # gpu-stack-select accepts a third argument only when that table exists.
+    case "$family" in
+        off|skip) /usr/lib/ion-legacy/gpu-stack-select ;;
+        legacy)
+            if [ -r /usr/lib/ion-nvidia/580.196.11/metadata/pci-family.tsv ]; then
+                /usr/lib/ion-legacy/gpu-stack-select /sys /usr/lib/ion-legacy/hardware-inventory /usr/lib/ion-nvidia/580.196.11/metadata/pci-family.tsv
+            else
+                /usr/lib/ion-legacy/gpu-stack-select
+            fi ;;
+        *) /usr/lib/ion-legacy/gpu-stack-select /sys /usr/lib/ion-legacy/hardware-inventory /usr/lib/ion-nvidia/580.196.11/metadata/pci-family.tsv ;;
+    esac
+}
+# U479: the Gateway LT31 may bind RS690M long after the usual 10 probes.
+# Match the PCI ID, not a particular bus address or DMI model. Only a sole,
+# unresolved RS690M display device may extend the existing bounded retry.
+is_rs690m() {
+    [ -r "$1/vendor" ] && [ -r "$1/device" ] &&
+        grep -qx '0x1002' "$1/vendor" && grep -qx '0x791f' "$1/device"
+}
+rs690m_pending() {
+    local gpu display_count=0 pending=no
+    for gpu in /sys/bus/pci/devices/*; do
+        [ -r "$gpu/class" ] || continue
+        case "$(cat "$gpu/class")" in 0x03*) ;; *) continue ;; esac
+        display_count=$((display_count + 1))
+        if is_rs690m "$gpu" && { [ ! -L "$gpu/driver" ] || [ ! -d "$gpu/drm" ]; }; then
+            pending=yes
+        fi
+    done
+    [ "$display_count:$pending" = 1:yes ]
+}
+i=0
+retry_limit=10
+while ! selection=$(select_stack); do
+    i=$((i + 1))
+    if [ "$i:$family" = 1:skip ] && rs690m_pending; then
+        retry_limit=45
+        echo 'ION: U479 waiting for late RS690M Radeon binding (45 probes maximum)' >&2
+    fi
+    if [ "$i" -ge "$retry_limit" ]; then
+        echo "ION: GPU selection unavailable after $i probes" >&2
+        exit 1
+    fi
+    sleep 1
+done
+IFS=$(printf '\t') read -r stack bdf profile count <<EOF_SELECTION
+$selection
+EOF_SELECTION
+case "$stack" in nvidia-open) [ "$family" = open ] || exit 1 ;; nvidia-legacy) case "$family" in off|legacy) ;; *) exit 1 ;; esac ;; i915|amdgpu|radeon|modesetting|vmware) ;; *) exit 1 ;; esac
+# One bounded native reprobe before the first Xorg start, only on a single
+# native GPU with no explicit custom layout. The helper also checks that no
+# connected output exists; failure must not block Xorg.
+if [ "$count" = 1 ] && [ "${ION_GPU_BOOT_ONLY:-0}" != 1 ] &&
+   [ -r /proc/cmdline ] && [ ! -d /sys/module/nvidia ]; then
+    case "$profile" in
+      intel-mesa|amd-mesa|nvidia-nouveau)
+        if command -v timeout >/dev/null 2>&1 &&
+           [ -x /usr/lib/ion-legacy/display-edid ]; then
+            timeout -k 2 8 /usr/lib/ion-legacy/display-edid auto-reprobe "$bdf" ||
+                echo 'ION: native connector reprobe incomplete; continuing with Xorg' >&2
+        fi ;;
+    esac
+fi
+# The restored Radeon DDX is shipped privately. Only an explicit opt-in
+# on a single native Radeon GPU can expose its module path to Xorg.
+radeon_ddx=no
+if [ "$stack:$profile:$count" = radeon:amd-mesa:1 ] &&
+   [ "${ION_GPU_BOOT_ONLY:-0}" != 1 ] && [ ! -d /sys/module/nvidia ] &&
+   [ -r /proc/cmdline ] && grep -Eq '(^| )ion.radeon_ddx=1( |$)' /proc/cmdline; then
+    if [ -s /usr/lib/ion-legacy/radeon-ddx/drivers/radeon_drv.so ]; then
+        radeon_ddx=yes
+    else
+        echo 'ION: Radeon DDX unavailable; keeping native Xorg path' >&2
+    fi
+fi
+# U480: the DRI2 candidate is private to the exact Gateway-class RS690M.
+# No change for other Radeon cards, mixed GPUs, or custom Xorg layouts.
+radeon_dri2=no
+if [ "$stack:$profile:$count:$family" = radeon:amd-mesa:1:skip ] &&
+   [ "${ION_GPU_BOOT_ONLY:-0}" != 1 ] && [ ! -d /sys/module/nvidia ] &&
+   is_rs690m "/sys/bus/pci/devices/$bdf" &&
+   [ -r /proc/cmdline ] && ! grep -Eq '(^| )ion.r300_dri2=0( |$)' /proc/cmdline &&
+   [ ! -f /etc/X11/xorg-radeon.conf ] &&
+   [ -s /usr/lib/ion-legacy/radeon-ddx/drivers/radeon_drv.so ] &&
+   [ -s /usr/lib/ion-r300-legacy/libGLX_mesa.so.0 ] &&
+   [ -s /usr/lib/ion-r300-legacy/libEGL_mesa.so.0 ] &&
+   [ -s /usr/lib/ion-r300-legacy/libgbm.so.1 ] &&
+   [ -s /usr/lib/ion-r300-legacy/gbm/dri_gbm.so ] &&
+   [ -s /usr/lib/ion-r300-legacy/dri/libdril_dri.so ] &&
+   [ -s /usr/lib/ion-r300-legacy/50_mesa.json ] &&
+   [ -s /usr/lib/ion-r300-legacy/dri/r300_dri.so ] &&
+   [ -s /usr/lib/ion-r300-legacy/dri/swrast_dri.so ]; then
+    radeon_ddx=yes
+    radeon_dri2=yes
+    echo 'ION: U480 RS690M private Mesa DRI2 candidate selected'
+fi
+# Preserve explicit user configuration and the tested single-GPU path.
+# Only generate a config for an unambiguous multi-GPU or private DDX selection.
+generated=
+if [ "$stack" = nvidia-open ]; then
+    # Do not silently override an explicit user or system Xorg configuration.
+    for config in /storage/.config/xorg.conf /storage/.config/xorg-*.conf /etc/X11/xorg.conf /etc/X11/xorg-nvidia-open.conf; do
+        if [ -f "$config" ]; then echo 'ION: custom Xorg layout for NVIDIA 580 requires review' >&2; exit 1; fi
+    done
+    generated=/run/libreelec/ion-xorg.conf
+    tmp=$(mktemp /run/libreelec/.ion-xorg.XXXXXXXX)
+    if ! /usr/lib/ion-legacy/nvidia-open-session --config "$bdf" > "$tmp"; then rm -f "$tmp"; exit 1; fi
+    chmod 644 "$tmp"
+    mv -f "$tmp" "$generated"
+    tmp=
+elif { [ "$count" -gt 1 ] || [ "$profile" = nvidia-nouveau ] || [ "$radeon_ddx" = yes ]; } && [ ! -f /storage/.config/xorg.conf ] && [ ! -f "/storage/.config/xorg-$stack.conf" ]; then
+    if [ -f /etc/X11/xorg.conf ] || { [ "$stack" != nvidia-legacy ] && [ -f "/etc/X11/xorg-$stack.conf" ]; }; then
+        echo "ION: custom system Xorg configuration requires explicit multi-GPU layout" >&2
+        exit 1
+    fi
+    generated=/run/libreelec/ion-xorg.conf
+    tmp=$(mktemp /run/libreelec/.ion-xorg.XXXXXXXX)
+    # Allow Xorg to discover additional Mesa GPUs using its
+    # native RandR provider mechanism. Never mix proprietary libraries or
+    # enable an unbound/unknown GPU. The single-GPU default is unchanged.
+    layout=single
+    [ "$radeon_ddx" != yes ] || layout=radeon-ddx
+    [ "$radeon_dri2" != yes ] || layout=radeon-dri2
+    if [ "$count" -gt 1 ] && [ "${ION_GPU_BOOT_ONLY:-0}" != 1 ] &&
+       [ -r /proc/cmdline ] &&
+       ! grep -Eq '(^| )ion.mesa_prime=0( |$)' /proc/cmdline &&
+       { [ "$early_family" = none ] || [ "$early_family" = nouveau ]; } &&
+       [ ! -d /sys/module/nvidia ]; then
+        if /usr/lib/ion-legacy/hardware-inventory | awk -F '\t' -v expected="$count" '
+          $1=="GPU" { n++; if ($8 !~ /^(intel-mesa|amd-mesa|nvidia-nouveau)$/) bad=1 }
+          END { exit !(n==expected && !bad) }'; then
+            layout=mesa-prime
+        fi
+    fi
+    if ! /usr/lib/ion-legacy/xorg-busid-config "$stack" "$bdf" /etc/X11/xorg-nvidia-legacy.conf "$layout" > "$tmp"; then
+        rm -f "$tmp"
+        exit 1
+    fi
+    chmod 644 "$tmp"
+    mv -f "$tmp" "$generated"
+    tmp=
+fi
+if [ "$stack" = nvidia-legacy ]; then
+    if [ -d /sys/module/nouveau ]; then
+        echo 'ION: refusing to load NVIDIA 340 while Nouveau is present' >&2
+        exit 1
+    fi
+    if [ -d /sys/module/nvidia ] && [ "$(cat /sys/module/nvidia/version)" != 340.108 ]; then exit 1; fi
+    /bin/sh /usr/lib/ion-legacy/release-boot-framebuffer
+fi
+if ! /usr/lib/xorg/xorg-configure "$stack" "$generated"; then
+    rm -f "$marker" "$args"
+    exit 1
+fi
+[ -s "$args" ] && [ -e "$marker" ] || exit 1
+# Validate the actual public aliases against the one published early tree.
+case "$stack" in
+    nvidia-legacy|nvidia-open) links="$prepared" ;;
+    *) links="$prepared/mesa" ;;
+esac
+check_link() {
+    [ "$(readlink "/var/lib/$1")" = "$links/$2" ] &&
+      [ -s "$links/$2" ] &&
+      [ "$(readlink -f "/var/lib/$1")" = "$(readlink -f "$links/$2")" ]
+}
+for link in libGL.so libGLX.so libGLX_indirect.so.0 libglx.so; do
+    check_link "$link" "$link" || exit 1
+done
+case "$stack" in
+    nvidia-legacy)
+        [ "$(cat /sys/module/nvidia/version 2>/dev/null || true)" = 340.108 ] || exit 1 ;;
+    nvidia-open)
+        [ "$(cat /sys/module/nvidia/version 2>/dev/null || true)" = 580.196.11 ] || exit 1 ;;
+esac
+case "$stack" in
+    nvidia-legacy|nvidia-open)
+        for link in nvidia_drv.so libnvidia-ml.so.1 libvdpau_nvidia.so.1 nvidia-smi; do
+            check_link "$link" "$link" || exit 1
+        done
+        check_link libvdpau_nvidia.so libvdpau_nvidia.so.1 || exit 1 ;;
+esac
+state_tmp=$(mktemp /run/libreelec/.ion-gpu-stack.XXXXXXXX)
+printf '%s\n' "$selection" > "$state_tmp"
+chmod 644 "$state_tmp"
+mv -f "$state_tmp" "$state"
+state_tmp=
+committed=yes
+printf 'ION: Xorg stack %s, PCI %s, profile %s\n' "$stack" "$bdf" "$profile"
+

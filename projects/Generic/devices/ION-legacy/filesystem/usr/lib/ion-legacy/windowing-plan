@@ -1,0 +1,42 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Read-only windowing eligibility policy; a GBM candidate is not an HDR guarantee.
+set -eu
+[ "$#" -le 2 ] || exit 2
+sys=${1:-/sys}
+state=${2:-/run/libreelec/ion-gpu-stack}
+"${0%/*}/gpu-runtime-profile" "$state" >/dev/null || exit 1
+IFS=$(printf '\t') read -r stack bdf profile count < "$state"
+fallback() { printf '%s\n' x11; exit 0; }
+# Kodi currently enumerates DRM devices itself. Do not select GBM on an
+# ambiguous/multi-GPU topology until DRM-device binding is implemented.
+[ "$count" = 1 ] || fallback
+case "$stack:$profile" in
+  amdgpu:amd-mesa|i915:intel-mesa|modesetting:intel-mesa|nvidia-open:nvidia-580) ;;
+  *) fallback ;;
+esac
+pci=$(readlink -f "$sys/bus/pci/devices/$bdf") || fallback
+[ -d "$pci" ] || fallback
+driver=$(readlink -f "$pci/driver") || fallback
+[ -d "$driver" ] || fallback
+case "$stack:${driver##*/}" in
+  amdgpu:amdgpu|i915:i915|modesetting:xe) ;;
+  nvidia-open:nvidia)
+    [ "$(cat "$sys/module/nvidia_drm/parameters/modeset" 2>/dev/null || true)" = Y ] || fallback ;;
+  *) fallback ;;
+esac
+for card in "$sys"/class/drm/card*; do
+  [ -d "$card" ] || continue
+  name=${card##*/}
+  number=${name#card}
+  case "$number" in ''|*[!0-9]*) continue ;; esac
+  owner=$(readlink -f "$card/device" 2>/dev/null) || continue
+  [ "$owner" = "$pci" ] || continue
+  for connector in "$sys"/class/drm/"$name"-*; do
+    [ -r "$connector/status" ] && [ -s "$connector/modes" ] || continue
+    [ "$(cat "$connector/status")" = connected ] || continue
+    printf '%s\n' gbm
+    exit 0
+  done
+done
+fallback

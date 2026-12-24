@@ -1,0 +1,62 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Private module-set selection for an explicitly built, single-card GTX 750 Ti test.
+set -eu
+variant() {
+    sys=${1:-/sys}
+    release=${2:-7.4.0-rc6}
+    case "$sys" in /sys) root= ;; */sys) root=${sys%/sys} ;; *) echo modules; return ;; esac
+    [ "$release" = 7.4.0-rc6 ] || { echo modules; return; }
+    if [ "$sys" = /sys ]; then
+        [ "$(uname -r)" = "$release" ] || { echo modules; return; }
+    fi
+    mods="$root/usr/lib/ion-nvidia/580.196.11/proprietary-test-modules/$release"
+    [ -s "$mods/SHA256SUMS" ] && [ -f "$mods/TEST_ONLY" ] &&
+      [ "$(cat "$mods/TEST_ONLY")" = '580.196.11:10de:1380:1043:84bb' ] &&
+      [ -r "$root/proc/cmdline" ] || { echo modules; return; }
+    # Emergency boot opt-out; ordinary images never contain this payload.
+    if grep -Eq '(^| )ion[.]nvidia580_test=0( |$)' "$root/proc/cmdline"; then
+        echo modules; return
+    fi
+    count=0
+    for p in "$sys"/bus/pci/devices/*; do
+        [ -d "$p" ] || continue
+        [ -r "$p/class" ] || { echo modules; return; }
+        case "$(cat "$p/class")" in 0x03????) ;; *) continue ;; esac
+        count=$((count + 1))
+        [ "$(cat "$p/vendor" 2>/dev/null || true)" = 0x10de ] &&
+          [ "$(cat "$p/device" 2>/dev/null || true)" = 0x1380 ] &&
+          [ "$(cat "$p/subsystem_vendor" 2>/dev/null || true)" = 0x1043 ] &&
+          [ "$(cat "$p/subsystem_device" 2>/dev/null || true)" = 0x84bb ] ||
+          { echo modules; return; }
+    done
+    if [ "$count" = 1 ]; then echo proprietary-test-modules; else echo modules; fi
+}
+names() {
+    case "$1" in
+      modules) echo 'nvidia nvidia-modeset nvidia-drm nvidia-uvm nvidia-peermem' ;;
+      proprietary-test-modules) echo 'nvidia nvidia-modeset nvidia-drm nvidia-uvm' ;;
+      *) return 2 ;;
+    esac
+}
+verify() {
+    setnames=$(names "$1") || return 1
+    dir=$2
+    [ -r "$dir/SHA256SUMS" ] || return 1
+    awk -v names="$setnames" '
+      BEGIN { n=split(names,a," "); for(i=1;i<=n;i++) allowed["./" a[i] ".ko"]=1 }
+      NF!=2 || length($1)!=64 || $1 !~ /^[0-9a-f]+$/ || !($2 in allowed) { bad=1 }
+      { seen[$2]++ }
+      END { if(NR!=n || bad) exit 1; for(k in allowed) if(seen[k]!=1) exit 1 }
+    ' "$dir/SHA256SUMS" || return 1
+    for m in $setnames; do
+        [ -s "$dir/$m.ko" ] && [ -f "$dir/$m.ko" ] && [ ! -L "$dir/$m.ko" ] || return 1
+    done
+    (cd "$dir" && sha256sum -c SHA256SUMS >/dev/null)
+}
+case "${1:-}" in
+  variant) shift; [ "$#" -le 2 ] || exit 2; variant "$@" ;;
+  names) [ "$#" = 2 ] || exit 2; names "$2" ;;
+  verify) [ "$#" = 3 ] || exit 2; verify "$2" "$3" ;;
+  *) exit 2 ;;
+esac

@@ -1,0 +1,95 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Package-presence gate; do not activate unverified legacy PCI IDs.
+set -eu
+[ "$#" -le 3 ] || exit 2
+sys=${1:-/sys}
+prefix=${2:-/usr/lib/ion-nvidia/580.196.11}
+release=${3:-$(uname -r)}
+# Missing PCI inventory is not evidence that the system has no NVIDIA GPU.
+[ -d "$sys/bus/pci/devices" ] || { echo blocked; exit 0; }
+# A broken optional NVIDIA 580 package must not prevent AMD/Intel-only
+# systems from starting Xorg. Detect NVIDIA display-class PCI devices first.
+nvidia_display=no
+for p in "$sys"/bus/pci/devices/*; do
+  [ -d "$p" ] || continue
+  [ "$(cat "$p/vendor" 2>/dev/null || true)" = 0x10de ] || continue
+  case "$(cat "$p/class" 2>/dev/null || true)" in
+    0x03????) nvidia_display=yes; break ;;
+  esac
+done
+if [ "$nvidia_display" = no ]; then
+  # Preserve fail-closed behavior if NVIDIA kernel modules are already loaded.
+  for m in nvidia nvidia_modeset nvidia_drm nvidia_uvm nvidia_peermem nouveau; do
+    [ ! -d "$sys/module/$m" ] || { echo blocked; exit 0; }
+  done
+  echo skip
+  exit 0
+fi
+if [ ! -e "$prefix" ] && [ ! -L "$prefix" ]; then
+  # The package-absent fallback is compatible with the ION 340 module,
+  # but must not silently accept a loaded modern/unknown NVIDIA driver.
+  if [ -d "$sys/module/nvidia" ]; then
+    [ "$(cat "$sys/module/nvidia/version" 2>/dev/null || true)" = 340.108 ] || {
+      echo blocked
+      exit 0
+    }
+  fi
+  # With a loaded 340 driver, every NVIDIA display function must be one
+  # of the three ION PCI IDs approved for the proprietary legacy package.
+  if [ -d "$sys/module/nvidia" ]; then
+    for p in "$sys"/bus/pci/devices/*; do
+      [ -d "$p" ] || continue
+      [ "$(cat "$p/vendor" 2>/dev/null || true)" = 0x10de ] || continue
+      case "$(cat "$p/class" 2>/dev/null || true)" in 0x03????) ;; *) continue ;; esac
+      case "$(cat "$p/device" 2>/dev/null || true)" in
+        0x0874|0x0876|0x087d) ;;
+        *) echo blocked; exit 0 ;;
+      esac
+    done
+  fi
+  # An already bound Nouveau stack can be retained without the optional
+  # proprietary package. Do not select or rebind any unverified device.
+  if [ -d "$sys/module/nouveau" ]; then
+    for m in nvidia nvidia_modeset nvidia_drm nvidia_uvm nvidia_peermem; do
+      [ ! -d "$sys/module/$m" ] || { echo blocked; exit 0; }
+    done
+    for p in "$sys"/bus/pci/devices/*; do
+      [ -d "$p" ] || continue
+      [ "$(cat "$p/vendor" 2>/dev/null || true)" = 0x10de ] || continue
+      case "$(cat "$p/class" 2>/dev/null || true)" in 0x03????) ;; *) continue ;; esac
+      case "$(cat "$p/device" 2>/dev/null || true)" in
+        0x0874|0x0876|0x087d) echo blocked; exit 0 ;;
+        0x[0-9a-f][0-9a-f][0-9a-f][0-9a-f]) ;;
+        *) echo blocked; exit 0 ;;
+      esac
+      [ -L "$p/driver" ] || { echo blocked; exit 0; }
+      driver=$(readlink "$p/driver") || { echo blocked; exit 0; }
+      [ "${driver##*/}" = nouveau ] || { echo blocked; exit 0; }
+    done
+    # 'off' is intentional: select_stack uses Mesa without the absent table.
+    echo off
+    exit 0
+  fi
+  # Never report 'off' while a competing NVIDIA stack is live.
+  # The 340 module alone is permitted for the supported ION fallback.
+  for m in nouveau nvidia_modeset nvidia_drm nvidia_uvm nvidia_peermem; do
+    [ ! -d "$sys/module/$m" ] || { echo blocked; exit 0; }
+  done
+  echo off
+  exit 0
+fi
+[ -r "$prefix/metadata/pci-family.tsv" ] && [ -s "$prefix/modules/$release/SHA256SUMS" ] || { echo blocked; exit 0; }
+family=$("${0%/*}/nvidia-boot-policy" "$sys" "$prefix/metadata/pci-family.tsv") || exit 1
+case "$family" in
+ legacy)
+    for p in "$sys"/bus/pci/devices/*; do
+      [ -d "$p" ] || continue
+      [ "$(cat "$p/vendor" 2>/dev/null || true)" = 0x10de ] || continue
+      case "$(cat "$p/class" 2>/dev/null || true)" in 0x03????) ;; *) continue ;; esac
+      case "$(cat "$p/device" 2>/dev/null || true)" in 0x0874|0x0876|0x087d) ;; *) echo blocked; exit 0 ;; esac
+    done ;;
+ open|nouveau|skip|blocked) ;;
+ *) exit 1 ;;
+esac
+printf '%s\n' "$family"

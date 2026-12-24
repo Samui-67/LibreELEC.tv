@@ -1,0 +1,99 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Hades-inspired preparation of one immutable NVIDIA module/userspace selection.
+# Validate and stage links only; the boot owner will publish the staged overlay.
+# prepare FAMILY IMAGE_ROOT KERNEL_RELEASE OUTPUT_DIRECTORY
+set -eu
+[ "$#" -eq 4 ] || exit 2
+family=$1
+root=${2%/}
+release=$3
+out=$4
+case "$2" in /*) ;; *) exit 2 ;; esac
+case "$release" in ''|*[!0-9A-Za-z._+-]*) exit 2 ;; esac
+case "$family" in 340|580|none|nouveau) ;; *) exit 2 ;; esac
+[ ! -e "$out" ] && [ ! -L "$out" ] || exit 1
+parent=${out%/*}
+[ "$parent" != "$out" ] && [ -d "$parent" ] || exit 2
+lock="$out.lock"
+mkdir "$lock" || exit 1
+tmp=
+trap '[ -z "$tmp" ] || rm -rf "$tmp"; rmdir "$lock"' EXIT
+tmp=$(mktemp -d "$parent/.ion-stack.XXXXXXXX")
+trap 'exit 1' HUP INT TERM
+mkdir "$tmp/modules"
+# Check through the complete link chain. On a real boot root this is /usr;
+# fixture roots are separate directories. Do not select paths via /var or /run.
+link_member() {
+    dest=$1
+    target=$2
+    case "$target" in /usr/*) ;; *) return 1 ;; esac
+    real=$(readlink -f "$root$target") || return 1
+    case "$real" in "$root"/usr/*) ;; *) return 1 ;; esac
+    [ -s "$real" ] && [ -f "$real" ] || {
+        printf 'ION stack: missing member %s\n' "$target" >&2
+        return 1
+    }
+    ln -s "$target" "$tmp/$dest"
+}
+mesa_links() {
+    link_member libGL.so /usr/lib/libGL_glvnd.so.1
+    link_member libGLX.so /usr/lib/libGLX_glvnd.so.0
+    link_member libglx.so /usr/lib/xorg/modules/extensions/libglx_mesa.so
+}
+# The display may be driven by an AMD/Intel GPU even when the selected NVIDIA
+# module family is present. Neutral Mesa links are immutable in every stack.
+mkdir "$tmp/mesa"
+link_member mesa/libGL.so /usr/lib/libGL_glvnd.so.1
+link_member mesa/libGLX.so /usr/lib/libGLX_glvnd.so.0
+link_member mesa/libGLX_indirect.so.0 /usr/lib/libGLX_mesa.so.0
+link_member mesa/libglx.so /usr/lib/xorg/modules/extensions/libglx_mesa.so
+case "$family" in
+  340)
+    link_member modules/nvidia.ko /usr/lib/nvidia-legacy/nvidia.ko
+    link_member libGL.so /usr/lib/libGL_nvidia-legacy.so.1
+    link_member libGLX.so /usr/lib/libGL_nvidia-legacy.so.1
+    link_member libGLX_indirect.so.0 /usr/lib/libGL_nvidia-legacy.so.1
+    link_member libglx.so /usr/lib/xorg/modules/extensions/libglx_nvidia-legacy.so
+    link_member nvidia_drv.so /usr/lib/xorg/modules/drivers/nvidia-legacy_drv.so
+    link_member libnvidia-ml.so.1 /usr/lib/libnvidia-ml.so.340.108
+    link_member libvdpau_nvidia.so.1 /usr/lib/vdpau/libvdpau_nvidia-legacy.so.1
+    link_member nvidia-smi /usr/bin/nvidia-legacy-smi
+    link_member nvidia-xconfig /usr/bin/nvidia-legacy-xconfig
+    ;;
+  580)
+    prefix=/usr/lib/ion-nvidia/580.196.11
+    helper="${0%/*}/nvidia-580-modules"
+    variant=$("$helper" variant "$root/sys" "$release") || exit 1
+    mods="$prefix/$variant/$release"
+    names=$("$helper" names "$variant") || exit 1
+    "$helper" verify "$variant" "$root$mods" || exit 1
+    for m in $names; do
+        link_member "modules/$m.ko" "$mods/$m.ko"
+    done
+    printf '%s\n' "$variant" > "$tmp/module-variant"
+    sh "${0%/*}/nvidia-open-session" --check "$root$prefix"
+    mesa_links
+    link_member libGLX_indirect.so.0 "$prefix/lib/libGLX_nvidia.so.0"
+    link_member nvidia_drv.so "$prefix/xorg/drivers/nvidia_drv.so"
+    link_member libglxserver_nvidia.so "$prefix/xorg/extensions/libglxserver_nvidia.so"
+    link_member libnvidia-ml.so.1 "$prefix/lib/libnvidia-ml.so.1"
+    link_member libvdpau_nvidia.so.1 "$prefix/lib/vdpau/libvdpau_nvidia.so.1"
+    link_member libEGL_nvidia.so.0 "$prefix/lib/libEGL_nvidia.so.0"
+    link_member libcuda.so.1 "$prefix/lib/libcuda.so.1"
+    link_member libnvcuvid.so.1 "$prefix/lib/libnvcuvid.so.1"
+    link_member libnvidia-encode.so.1 "$prefix/lib/libnvidia-encode.so.1"
+    link_member nvidia-smi "$prefix/bin/nvidia-smi"
+    ;;
+  none|nouveau)
+    mesa_links
+    link_member libGLX_indirect.so.0 /usr/lib/libGLX_mesa.so.0
+    ;;
+esac
+printf '%s\n' "$family" > "$tmp/driver"
+chmod 755 "$tmp"
+# Publish only a complete prepared tree. Never overwrite an existing stack.
+[ ! -e "$out" ] && [ ! -L "$out" ] || exit 1
+mv "$tmp" "$out"
+tmp=
+printf 'ION_STACK_PREPARE=PASS family=%s\n' "$family"

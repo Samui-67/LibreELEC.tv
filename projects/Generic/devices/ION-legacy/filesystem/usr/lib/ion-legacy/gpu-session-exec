@@ -1,0 +1,60 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Use private vendor libraries only for selected native processes.
+set -eu
+[ "$#" -gt 0 ] || exit 2
+profile=$("${0%/*}/gpu-runtime-profile") || exit 1
+case "$profile" in
+ nvidia-580)
+    [ "$(cat /sys/module/nvidia/version)" = 580.196.11 ] || exit 1
+    [ "$("${0%/*}/nvidia-boot-family")" = open ] || exit 1
+    "${0%/*}/nvidia-open-session" --check /usr/lib/ion-nvidia/580.196.11
+    envtext=$("${0%/*}/nvidia-open-session" --environment) || exit 1
+    # Fixed assignments emitted by the installed, immutable helper, not user data.
+    set -a
+    eval "$envtext"
+    set +a
+    # LE's NVDEC-to-VAAPI translation layer is private. Expose it only
+    # for the explicitly built, selected GTX 750 Ti test, never globally.
+    if [ "$(cat /run/kernel-overlays/ion-nvidia-stack/module-variant 2>/dev/null || true)" = proprietary-test-modules ]; then
+        [ "$("${0%/*}/nvidia-580-modules" variant /sys)" = proprietary-test-modules ] || exit 1
+        [ -s /usr/lib/ion-legacy/nvidia-vaapi/nvidia_drv_video.so ] || exit 1
+        [ "$(cat /sys/module/nvidia_drm/parameters/modeset)" = Y ] || exit 1
+        export LIBVA_DRIVER_NAME=nvidia LIBVA_DRIVERS_PATH=/usr/lib/ion-legacy/nvidia-vaapi NVD_BACKEND=direct
+        export __GL_YIELD=USLEEP
+    fi ;;
+ nvidia-340)
+    # The original ION must not attempt EGL initialization in Kodi.
+    if [ "$1" = /usr/lib/kodi/kodi.bin ]; then
+      set -- "$@" --gl-interface=glx
+    fi ;;
+ mesa)
+    # Xorg and native Kodi must use the same DRI2-capable Mesa.
+    # The generated and actually selected Xorg config is the activation
+    # record; do not touch the global dispatch links or Flatpak runtimes.
+    if grep -Fqx '    # ION U480 RS690M DRI2' /run/libreelec/ion-xorg.conf 2>/dev/null &&
+       grep -Fq ' -config /run/libreelec/ion-xorg.conf' /run/libreelec/xorg-settings.conf; then
+        prefix=/usr/lib/ion-r300-legacy
+        for library in libGLX_mesa.so.0 libEGL_mesa.so.0 libgbm.so.1 gbm/dri_gbm.so dri/libdril_dri.so dri/r300_dri.so dri/swrast_dri.so 50_mesa.json; do
+            [ -s "$prefix/$library" ] || exit 1
+        done
+        export LD_LIBRARY_PATH="$prefix${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+        export LIBGL_DRIVERS_PATH="$prefix/dri"
+        export LIBGL_DRI3_DISABLE=1
+        export __GLX_VENDOR_LIBRARY_NAME=mesa
+        # Xorg's DRI loader shim enumerates visuals via EGL/GBM.
+        # Both are private to the selected native session.
+        export __EGL_VENDOR_LIBRARY_FILENAMES="$prefix/50_mesa.json"
+        export GBM_BACKENDS_PATH="$prefix/gbm"
+        if [ "$1" = /usr/lib/kodi/kodi.bin ]; then
+            set -- "$@" --gl-interface=glx
+        fi
+        printf 'ION: native RS690M DRI2 environment: %s\n' "$1" >&2
+    fi ;;
+ *) exit 1 ;;
+esac
+if [ "$1" = /usr/lib/kodi/kodi.bin ] && [ -x "${0%/*}/hdr-kodi-session" ]; then
+    exec "${0%/*}/hdr-kodi-session" "$@"
+fi
+exec "$@"
+
