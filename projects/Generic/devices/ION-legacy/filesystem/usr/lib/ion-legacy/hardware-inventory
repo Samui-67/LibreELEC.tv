@@ -1,0 +1,124 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Report PCI, GPU, ALSA and USB audio inventory; never change driver binding.
+set -eu
+if [ "$#" -gt 1 ]; then
+    echo 'usage: hardware-inventory [sysfs-root]' >&2
+    exit 2
+fi
+SYS=${1:-/sys}
+[ -d "$SYS/bus/pci/devices" ] || exit 2
+SYS=$(cd "$SYS" && pwd -P)
+export LC_ALL=C
+read_attr() {
+    if [ -r "$1" ]; then
+        cat "$1" || printf 'unknown\n'
+    else
+        printf 'unknown\n'
+    fi
+}
+count=0
+boot_count=0
+candidate=none
+boot_candidate=none
+for dev in "$SYS"/bus/pci/devices/*; do
+    [ -d "$dev" ] || continue
+    class=$(read_attr "$dev/class")
+    bdf=${dev##*/}
+    vendor=$(read_attr "$dev/vendor")
+    device=$(read_attr "$dev/device")
+    boot=$(read_attr "$dev/boot_vga")
+    driver=unbound
+    if [ -L "$dev/driver" ]; then
+        link=$(readlink "$dev/driver")
+        driver=${link##*/}
+    fi
+    case "$class" in
+        0x03????) ;;
+        0x0401??|0x0403??) role=audio ;;
+        0x0480??)
+            # Multimedia-other is not universally audio. Recognize sound
+            # drivers and the AMD ACP PCI ID even before it binds.
+            case "$vendor:$device:$driver" in
+                0x1022:0x15e2:*|*:*:snd_*|*:*:snd-*) role=audio ;;
+                *) role=other ;;
+            esac ;;
+        0x06????) role=bridge ;;
+        0x01????) role=storage ;;
+        0x02????) role=network ;;
+        0x0c0340) role=usb4-controller ;;
+        0x0c03??) role=usb-controller ;;
+        0x0c05??) role=smbus ;;
+        0x08????) role=system ;;
+        *) role=other ;;
+    esac
+    case "$class" in
+        0x03????) ;;
+        *) printf 'PCI\t%s\t%s\t%s\t%s\t%s\t%s\n' \
+            "$bdf" "$vendor" "$device" "$class" "$driver" "$role"
+            continue ;;
+    esac
+    profile=unknown
+    case "$vendor:$driver" in
+        0x8086:i915|0x8086:xe) profile=intel-mesa ;;
+        0x1002:radeon|0x1002:amdgpu) profile=amd-mesa ;;
+        0x10de:nouveau) profile=nvidia-nouveau ;;
+        0x10de:nvidia)
+            version=$(read_attr "$SYS/module/nvidia/version")
+            case "$version" in
+                340.108) profile=nvidia-340 ;;
+                580.196.11) profile=nvidia-580 ;;
+                unknown|'') profile=nvidia-version-unknown ;;
+                *) profile=nvidia-other ;;
+            esac ;;
+        0x15ad:vmwgfx|0x1af4:virtio-pci|0x1af4:virtio_gpu) profile=virtual-mesa ;;
+        *:unbound) profile=unbound ;;
+    esac
+    printf 'GPU\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
+        "$bdf" "$vendor" "$device" "$class" "$boot" "$driver" "$profile"
+    count=$((count + 1))
+    candidate=$bdf
+    if [ "$boot" = 1 ]; then
+        boot_count=$((boot_count + 1))
+        boot_candidate=$bdf
+    fi
+done
+# This is a firmware hint, not proof of the active Xorg rendering GPU.
+if [ "$boot_count" = 1 ]; then
+    candidate=$boot_candidate
+    reason=boot-vga
+elif [ "$count" = 1 ]; then
+    reason=only-device
+elif [ "$count" = 0 ]; then
+    candidate=none
+    reason=no-display-device
+else
+    candidate=none
+    reason=ambiguous
+fi
+printf 'CANDIDATE\t%s\t%s\n' "$candidate" "$reason"
+# Sound cards are independent of graphics: PCI, USB and platform devices.
+for card in "$SYS"/class/sound/card[0-9]*; do
+    [ -d "$card" ] || continue
+    name=${card##*/}
+    case "${name#card}" in ''|*[!0-9]*) continue ;; esac
+    id=$(read_attr "$card/id")
+    path=unknown
+    if [ -L "$card/device" ]; then
+        path=$(readlink -f "$card/device") || path=unknown
+        case "$path" in "$SYS"/*) path=${path#"$SYS"} ;; *) path=unknown ;; esac
+    fi
+    printf 'ALSA\t%s\t%s\t%s\n' "$name" "$id" "$path"
+done
+# USB audio interface class 01; report even when no ALSA card was created.
+for intf in "$SYS"/bus/usb/devices/*; do
+    [ -d "$intf" ] || continue
+    [ -r "$intf/bInterfaceClass" ] || continue
+    [ "$(read_attr "$intf/bInterfaceClass")" = 01 ] || continue
+    driver=unbound
+    if [ -L "$intf/driver" ]; then
+        link=$(readlink "$intf/driver")
+        driver=${link##*/}
+    fi
+    printf 'USB-AUDIO\t%s\t%s\n' "${intf##*/}" "$driver"
+done

@@ -1,0 +1,12 @@
+[Unit]
+Description=Refresh the local ION Legacy diagnostic reports
+ConditionKernelCommandLine=!installer
+ConditionPathExists=!/storage/.config/ion-legacy-diagnostics.disabled
+
+[Timer]
+OnBootSec=75s
+OnUnitInactiveSec=5min
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target

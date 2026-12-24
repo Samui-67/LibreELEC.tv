@@ -1,0 +1,50 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-only
+"""Play a short stereo tone on MCP79 HDMI and report the ALSA result."""
+
+from array import array
+import math
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import wave
+
+
+def write_tone(path):
+    rate = 48000
+    with wave.open(str(path), "wb") as stream:
+        stream.setparams((2, 2, rate, 0, "NONE", "not compressed"))
+        frames = array("h")
+        for frame in range(rate * 2):
+            window = min(frame, rate * 2 - frame, 480) / 480
+            value = int(6000 * window * math.sin(2 * math.pi * 440 * frame / rate))
+            frames.extend((value, value))
+        if sys.byteorder != "little":
+            frames.byteswap()
+        stream.writeframes(frames.tobytes())
+
+
+def main():
+    pcm = subprocess.check_output(["/usr/lib/ion-legacy/hdmi-audio", "--pcm"], text=True).strip()
+    if not pcm:
+        raise SystemExit("No MCP79 HDMI PCM found")
+    active = subprocess.run(["systemctl", "is-active", "--quiet", "kodi.service"]).returncode == 0
+    try:
+        if active:
+            subprocess.run(["systemctl", "stop", "kodi.service"], check=True, timeout=40)
+        with tempfile.TemporaryDirectory(prefix="ion-hdmi-", dir="/run") as temp:
+            path = Path(temp) / "tone.wav"
+            write_tone(path)
+            subprocess.run(["aplay", "-D", pcm, str(path)], check=True, timeout=5)
+        print("ALSA transfer completed. Audio is confirmed only if the tone was heard.")
+    finally:
+        if active:
+            subprocess.run(["systemctl", "start", "kodi.service"], check=True, timeout=40)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, subprocess.SubprocessError) as error:
+        raise SystemExit(f"HDMI tone test failed: {error}")

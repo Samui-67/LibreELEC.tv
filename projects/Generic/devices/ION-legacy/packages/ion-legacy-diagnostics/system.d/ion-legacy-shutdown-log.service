@@ -1,0 +1,17 @@
+[Unit]
+Description=Save ION Legacy shutdown diagnostics after Kodi and Xorg
+RequiresMountsFor=/storage
+After=systemd-journald.service
+Before=kodi.service xorg.service
+ConditionKernelCommandLine=!installer
+ConditionPathExists=/storage/.config/ion-legacy-diagnostics.enabled
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/true
+ExecStop=-/usr/lib/ion-legacy/shutdown-log graphical-stopped
+TimeoutStopSec=7s
+
+[Install]
+WantedBy=multi-user.target
