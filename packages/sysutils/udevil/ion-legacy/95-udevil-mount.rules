@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+SUBSYSTEM!="block", GOTO="ion_media_end"
+IMPORT{cmdline}="installer"
+ENV{installer}=="1", GOTO="ion_media_end"
+# The USB interface and the disk are separated by SCSI ancestors.
+ACTION=="add", KERNEL=="sd*", SUBSYSTEMS=="usb", ENV{DEVTYPE}=="partition|disk", ENV{ID_FS_TYPE}=="ntfs|exfat|vfat|ext4", TAG+="systemd", ENV{SYSTEMD_WANTS}+="udevil-mount@%k.service"
+# Upstream LibreELEC handles optical block devices independently of their
+# controller. The runtime helper checks ID_CDROM, filesystem and boot safety.
+ACTION=="add", KERNEL=="sr*", ENV{DEVTYPE}=="disk", ENV{ID_CDROM}=="1", ENV{ID_FS_TYPE}=="iso9660|udf", TAG+="systemd", ENV{SYSTEMD_WANTS}+="udevil-mount@%k.service"
+# Media insertion/ejection can happen without reactivating the .device unit.
+ACTION=="change", KERNEL=="sr*", ENV{DEVTYPE}=="disk", ENV{ID_CDROM}=="1", ENV{SYNTH_ARG_IONMOUNT}!="1", RUN+="/usr/bin/systemctl --no-block restart udevil-mount@%k.service"
+# Keep AHCI (including controller modes with a different PCI class).
+ACTION=="add", KERNEL=="sd*", SUBSYSTEMS=="pci", DRIVERS=="ahci", ENV{DEVTYPE}=="partition|disk", ENV{ID_FS_TYPE}=="ntfs|exfat|vfat|ext4", ENV{SYNTH_ARG_IONMOUNT}!="1", TAG+="systemd", ENV{SYSTEMD_WANTS}+="udevil-mount@%k.service"
+# Native IDE/SATA controllers are not necessarily bound to ahci.
+ACTION=="add", KERNEL=="sd*", SUBSYSTEMS=="pci", DRIVERS=="?*", ATTRS{class}=="0x0101*|0x0106*", ENV{DEVTYPE}=="partition|disk", ENV{ID_FS_TYPE}=="ntfs|exfat|vfat|ext4", ENV{SYNTH_ARG_IONMOUNT}!="1", TAG+="systemd", ENV{SYSTEMD_WANTS}+="udevil-mount@%k.service"
+# NVMe partitions use the same guarded internal-media service as AHCI.
+# Match the PCI controller and let the runtime helper re-check the ancestry.
+ACTION=="add", KERNEL=="nvme[0-9]*n[0-9]*", SUBSYSTEMS=="pci", DRIVERS=="nvme", ENV{DEVTYPE}=="partition|disk", ENV{ID_FS_TYPE}=="ntfs|exfat|vfat|ext4", ENV{SYNTH_ARG_IONMOUNT}!="1", TAG+="systemd", ENV{SYSTEMD_WANTS}+="udevil-mount@%k.service"
+LABEL="ion_media_end"

@@ -1,0 +1,54 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Report block device visibility; do not open, mount or change any device.
+set -eu
+if [ "$#" -gt 2 ]; then
+    echo 'usage: storage-inventory [sysfs-root [mountinfo-file]]' >&2
+    exit 2
+fi
+SYS=${1:-/sys}
+MOUNTS=${2:-/proc/self/mountinfo}
+[ -d "$SYS/class/block" ] || { echo 'storage-inventory: block sysfs unavailable' >&2; exit 1; }
+[ -r "$MOUNTS" ] || { echo 'storage-inventory: mountinfo unavailable' >&2; exit 1; }
+export LC_ALL=C
+printf 'TYPE\tNAME\tKIND\tPARENT\tREMOVABLE\tMOUNTED\tSYSTEM_MOUNT\n'
+for entry in "$SYS"/class/block/*; do
+    [ -d "$entry" ] || continue
+    name=${entry##*/}
+    case "$name" in
+        sd[a-z]*) kind=scsi ;;
+        sr[0-9]*) kind=optical ;;
+        nvme[0-9]*n[0-9]*) kind=nvme ;;
+        mmcblk[0-9]*) kind=mmc ;;
+        *) continue ;;
+    esac
+    path=$(readlink -f "$entry") || continue
+    parent=$name
+    if [ -f "$entry/partition" ]; then
+        parent=${path%/*}
+        parent=${parent##*/}
+    fi
+    removable=unknown
+    if [ -r "$SYS/class/block/$parent/removable" ]; then
+        removable=$(cat "$SYS/class/block/$parent/removable")
+        case "$removable" in 0|1) ;; *) removable=unknown ;; esac
+    fi
+    dev=unknown
+    if [ -r "$entry/dev" ]; then
+        dev=$(cat "$entry/dev")
+        case "$dev" in *[!0-9:]*|:*|*:|'') dev=unknown ;; esac
+    fi
+    mounted=unknown
+    system=unknown
+    if [ "$dev" != unknown ]; then
+        mounted=no
+        system=no
+        if awk -v id="$dev" '$3 == id { found=1 } END { exit !found }' "$MOUNTS"; then
+            mounted=yes
+        fi
+        if awk -v id="$dev" '$3 == id && ($5 == "/flash" || $5 == "/storage") { found=1 } END { exit !found }' "$MOUNTS"; then
+            system=yes
+        fi
+    fi
+    printf 'BLOCK\t%s\t%s\t%s\t%s\t%s\t%s\n' "$name" "$kind" "$parent" "$removable" "$mounted" "$system"
+done
