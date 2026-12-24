@@ -1,0 +1,83 @@
+# SPDX-License-Identifier: GPL-2.0-only
+
+# Keep the complete Generic X11 defaults locally: upstream plans to
+# remove X11 when master moves to LibreELEC 14. See the ION overrides below.
+# Source: projects/Generic/devices/x11/options (blob a67058d5140fdb39b39f3df40a781eec113a936f).
+
+################################################################################
+# setup device defaults
+################################################################################
+
+  # OpenGL implementation to use (no / mesa)
+    OPENGL="mesa"
+
+  # OpenGL ES implementation to use (no / mesa)
+    OPENGLES="no"
+
+  # Vulkan implementation to use (vulkan-loader / no)
+    VULKAN="no"
+    # Separate LibreELEC build/cache for hardware Vulkan preflight; keep the
+    # ordinary ION image unchanged until target and hardware tests pass.
+    case "${BUILD_SUFFIX:-}" in
+      ion-vulkan|ion-vulkan-nvk) VULKAN="vulkan-loader" ;;
+    esac
+
+  # Displayserver to use (weston / x11 / no)
+    DISPLAYSERVER="x11"
+
+  # Windowmanager to use (fluxbox / weston / no)
+    WINDOWMANAGER="fluxbox"
+
+  # KODI Player implementation to use (default / mesa)
+    KODIPLAYER_DRIVER="default"
+
+  # set the addon project
+    ADDON_PROJECT="Generic-legacy"
+
+  # Graphic drivers to use (all / crocus,i915,iris,radeonsi,nvidia,vmware,virtio)
+  # Space separated list is supported,
+  # e.g. GRAPHIC_DRIVERS="crocus i915 iris radeonsi nvidia vmware virtio"
+    GRAPHIC_DRIVERS="crocus i915 iris radeonsi nvidia vmware virtio"
+
+################################################################################
+# ION Legacy overrides
+################################################################################
+
+TARGET_CPU="x86-64"
+GRAPHIC_DRIVERS="crocus i915 iris r300 r600 radeonsi nvidia-legacy nouveau vmware virtio"
+ADDITIONAL_PACKAGES+=" ion-legacy-diagnostics mesa-demos vdpauinfo bdj-runtime alsa-ucm-conf ion-intel-sof-firmware"
+# UH-035: select both isolated modern NVIDIA packages; keep legacy and Mesa drivers.
+ADDITIONAL_PACKAGES+=" ion-nvidia-580-userspace ion-nvidia-580-open"
+# Compile and stage the proprietary 580 test only on an explicit build request.
+# The separate package is never a dependency of the ordinary image.
+if [ "${ION_K7_NVIDIA580_TEST:-0}" = "1" ]; then
+  ADDITIONAL_PACKAGES+=" ion-nvidia-580-proprietary-test"
+fi
+# U388: package build and private staging verified; runtime probe remains opt-in.
+ADDITIONAL_PACKAGES+=" nvidia-vaapi-driver"
+# U480: compile the isolated RS690M DRI2 candidate only for a test build.
+# Once present in SYSTEM, it is selected automatically for the exact PCI ID.
+if [ "${ION_R300_DRI2_TEST:-0}" = "1" ]; then
+  ADDITIONAL_PACKAGES+=" mesa-r300-legacy"
+fi
+# U378: ship the compiled historical Radeon DDX in an isolated module path.
+ADDITIONAL_PACKAGES+=" xf86-video-ati"
+ADDON_PROJECT="ION-legacy"
+
+ROOT_PASSWORD="x"
+# Use the official LibreELEC Generic addon repository.
+ADDON_URL="${ADDON_SERVER_URL}/${ADDON_VERSION}/Generic/${TARGET_ARCH}"
+
+DRIVER_ADDONS_SUPPORT="no"
+ADDITIONAL_DRIVERS=""
+
+UDEVIL="yes"
+SWAP_SUPPORT="yes"
+SWAP_ENABLED_DEFAULT="no"
+
+# Keep the known-good 1024x768 VBE mode for legacy BIOS (ION 330).
+# On EFI-stub boots, let GOP choose the highest supported resolution.
+# An explicit Full HD and firmware-default recovery entry are provided.
+# Do not force framebuffer mode changes after bootloader handoff.
+SYSLINUX_PARAMETERS="vga=0x318 fbcon=map:1 vt.global_cursor_default=0 video=efifb:auto"
+

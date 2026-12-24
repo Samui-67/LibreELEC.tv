@@ -30,6 +30,7 @@ get_graphicdrivers() {
   LLVM_SUPPORT="no"
   COMPOSITE_SUPPORT="no"
   VAAPI_SUPPORT="no"
+  VDPAU_SUPPORT="no"
   V4L2_SUPPORT="no"
 
   if [ "${GRAPHIC_DRIVERS}" = "all" ]; then
@@ -44,6 +45,11 @@ get_graphicdrivers() {
 
   if listcontains "${GRAPHIC_DRIVERS}" "crocus"; then
     GALLIUM_DRIVERS+=" crocus"
+    # Mesa 26.3 retains the pre-Gen8 Intel Vulkan driver separately.
+    if [ "${DEVICE}" = "ION-legacy" ] && { [ "${BUILD_SUFFIX:-}" = "ion-vulkan" ] || [ "${BUILD_SUFFIX:-}" = "ion-vulkan-nvk" ]; } &&
+       [ "${VULKAN_SUPPORT}" = "yes" ]; then
+      VULKAN_DRIVERS_MESA+=" intel_hasvk"
+    fi
     XORG_DRIVERS+=" intel"
     COMPOSITE_SUPPORT="yes"
     VAAPI_SUPPORT="yes"
@@ -97,6 +103,23 @@ get_graphicdrivers() {
   if listcontains "${GRAPHIC_DRIVERS}" "nvidia-ng"; then
     VULKAN_DRIVERS_CONFIG+=" nvidia-ng"
     VAAPI_SUPPORT="yes"
+  fi
+
+  # ION universal X11 uses the built-in modesetting DDX for Nouveau.
+  if [ "${DEVICE}" = "ION-legacy" ] && listcontains "${GRAPHIC_DRIVERS}" "nouveau"; then
+    GALLIUM_DRIVERS+=" nouveau"
+    LLVM_SUPPORT="yes"
+    if [ "${BUILD_SUFFIX:-}" = "ion-vulkan-nvk" ] && [ "${VULKAN_SUPPORT}" = "yes" ] &&
+       [ "${MTADDONBUILD}" != "yes" ]; then
+      VULKAN_DRIVERS_MESA+=" nouveau"
+      GALLIUM_DRIVERS+=" zink"
+    fi
+    XORG_DRIVERS+=" nouveau"
+  fi
+
+  if listcontains "${GRAPHIC_DRIVERS}" "nvidia-legacy"; then
+    XORG_DRIVERS+=" nvidia-legacy"
+    VDPAU_SUPPORT="yes"
   fi
 
   if listcontains "${GRAPHIC_DRIVERS}" "panfrost"; then

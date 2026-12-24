@@ -1216,6 +1216,7 @@ go_configure() {
   case ${TARGET_ARCH} in
     x86_64)
       export GOARCH=amd64
+      [ "${DEVICE}" != "ION-legacy" ] || export GOAMD64=v1
       ;;
     arm)
       export GOARCH=arm
@@ -1397,6 +1398,65 @@ source_package() {
     if [ "$PKG_IS_ADDON" = "yes" -o "$PKG_IS_ADDON" = "embedded" ] ; then
       [ -z $PKG_SECTION ] && PKG_ADDON_ID="$PKG_NAME" || PKG_ADDON_ID="${PKG_SECTION//\//.}.$PKG_NAME"
       [ "$PKG_ADDON_IS_STANDALONE" != "yes" ] && PKG_NEED_UNPACK="${PKG_NEED_UNPACK} $(get_pkg_directory $MEDIACENTER)"
+    fi
+
+    # ION recovery changes the static libraries/cores embedded by these add-ons.
+    # A normal package stamp hashes its own recipe, not link dependencies.
+    # Bind only these affected consumers to the dependency recipe directories;
+    # retain all unrelated build stamps and avoid a full clean.
+    if [ "${DEVICE}" = "ION-legacy" ]; then
+      local ion_link_dep
+      case "${PKG_NAME}" in
+        game.libretro.beetle-pce|\
+        game.libretro.beetle-pce-fast|\
+        game.libretro.beetle-pcfx|\
+        game.libretro.beetle-psx|\
+        game.libretro.beetle-saturn|\
+        game.libretro.beetle-supergrafx|\
+        game.libretro.bsnes|\
+        game.libretro.bsnes-hd|\
+        game.libretro.dosbox|\
+        game.libretro.dosbox-pure|\
+        game.libretro.fbneo|\
+        game.libretro.fuse|\
+        game.libretro.genplus|\
+        game.libretro.hatari|\
+        game.libretro.mame2003_plus|\
+        game.libretro.mame2010|\
+        game.libretro.melonds|\
+        game.libretro.neocd|\
+        game.libretro.nestopia|\
+        game.libretro.nx|\
+        game.libretro.opera|\
+        game.libretro.pcsx-rearmed|\
+        game.libretro.picodrive|\
+        game.libretro.same_cdi|\
+        game.libretro.sameboy|\
+        game.libretro.scummvm|\
+        game.libretro.snes9x|\
+        game.libretro.stella|\
+        game.libretro.tyrquake|\
+        game.libretro.uae|\
+        game.libretro.uae2021)
+          for ion_link_dep in ${PKG_DEPENDS_TARGET}; do
+            case "${ion_link_dep}" in
+              libretro-*)
+                PKG_NEED_UNPACK+=" $(get_pkg_directory "${ion_link_dep}")"
+                PKG_NEED_UNPACK+=" ${PROJECT_DIR}/${PROJECT}/devices/${DEVICE}/patches/${ion_link_dep}"
+                ;;
+            esac
+          done
+          ;;
+        audioencoder.flac|audiodecoder.flac|snapcast|minidlna)
+          PKG_NEED_UNPACK+=" $(get_pkg_directory flac)"
+          ;;
+        libheif)
+          PKG_NEED_UNPACK+=" $(get_pkg_directory libde265)"
+          ;;
+        imagedecoder.heif)
+          PKG_NEED_UNPACK+=" $(get_pkg_directory libheif) $(get_pkg_directory libde265)"
+          ;;
+      esac
     fi
 
     if [ -n "${PKG_IS_KERNEL_PKG}" -a "${PKG_NAME}" != "linux" ]; then
