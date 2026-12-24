@@ -18,6 +18,11 @@ else
 fi
 
 pre_make_target() {
+  if [ "${DEVICE}" = "ION-legacy" ]; then
+    # Keep baseline x86-64 ISA and avoid optional instructions on Bonnell.
+    export CFLAGS="${CFLAGS} -mtune=bonnell"
+    export CXXFLAGS="${CXXFLAGS} -mtune=bonnell"
+  fi
   MAKEFLAGS+=" GIT_VERSION=\"\\ ${PKG_VERSION:0:7}\""
   PKG_MAKE_OPTS_TARGET+=" CC=${CC} CXX=${CXX} AR=${AR}"
 }

@@ -32,6 +32,11 @@ post_unpack() {
 }
 
 pre_make_target() {
+  if [ "${DEVICE}" = "ION-legacy" ]; then
+    # Keep x86-64 baseline ISA, tune code generation for the original Atom.
+    export CFLAGS="${CFLAGS} -mtune=bonnell"
+    export CXXFLAGS="${CXXFLAGS} -mtune=bonnell"
+  fi
   MAKEFLAGS+=" GIT_TAG= GIT_HASH=${PKG_VERSION:0:7}"
   CXXFLAGS+=" -DHAVE_POSIX_MEMALIGN=1"
 

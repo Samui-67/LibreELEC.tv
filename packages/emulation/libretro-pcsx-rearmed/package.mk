@@ -50,6 +50,11 @@ else
 fi
 
 pre_make_target() {
+  if [ "${DEVICE}" = "ION-legacy" ]; then
+    # Keep x86-64 baseline ISA, tune code generation for the original Atom.
+    export CFLAGS="${CFLAGS} -mtune=bonnell"
+    export CXXFLAGS="${CXXFLAGS} -mtune=bonnell"
+  fi
   MAKEFLAGS+=" GIT_VERSION=\"\\ ${PKG_VERSION:0:7}\""
   echo "#define REV \"${PKG_VERSION:0:7}\"" >${PKG_BUILD}/include/revision.h
   MAKEFLAGS+=" --assume-old=include/revision.h"

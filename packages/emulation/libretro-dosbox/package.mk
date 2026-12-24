@@ -37,6 +37,11 @@ case "${TARGET_ARCH}" in
 esac
 
 pre_make_target() {
+  if [ "${DEVICE}" = "ION-legacy" ]; then
+    # Keep x86-64 baseline ISA, tune code generation for the original Atom.
+    export CFLAGS="${CFLAGS} -mtune=bonnell"
+    export CXXFLAGS="${CXXFLAGS} -mtune=bonnell"
+  fi
   export CMAKE_TOOLCHAIN_FILE="${CMAKE_CONF}"
   MAKEFLAGS+=" GIT_VERSION=\"\\ ${PKG_VERSION:0:7}\""
 }

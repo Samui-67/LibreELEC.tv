@@ -18,6 +18,11 @@ PKG_LIBVAR="FUSE_LIB"
 PKG_MAKE_OPTS_TARGET="-f Makefile.libretro"
 
 pre_make_target() {
+  if [ "${DEVICE}" = "ION-legacy" ]; then
+    # Keep x86-64 baseline ISA, tune code generation for the original Atom.
+    export CFLAGS="${CFLAGS} -mtune=bonnell"
+    export CXXFLAGS="${CXXFLAGS} -mtune=bonnell"
+  fi
   sed "s/HASH/${PKG_VERSION}/g" ${PKG_BUILD}/etc/version.c.templ >${PKG_BUILD}/src/version.c
   MAKEFLAGS+=" --assume-old=src/version.c"
   CFLAGS+=" -DHAVE_LIBBZ2"

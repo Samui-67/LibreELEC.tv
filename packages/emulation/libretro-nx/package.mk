@@ -23,3 +23,11 @@ makeinstall_target() {
   mkdir -p ${SYSROOT_PREFIX}/usr/share/retroarch/system/nxengine
   cp -vr datafiles/* ${SYSROOT_PREFIX}/usr/share/retroarch/system/nxengine
 }
+
+pre_make_target() {
+  if [ "${DEVICE}" = "ION-legacy" ]; then
+    # Keep x86-64 baseline ISA, tune code generation for the original Atom.
+    export CFLAGS="${CFLAGS} -mtune=bonnell"
+    export CXXFLAGS="${CXXFLAGS} -mtune=bonnell"
+  fi
+}
