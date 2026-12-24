@@ -1,0 +1,142 @@
+# LibreELEC 13 – ION Legacy and Beyond
+
+[English](README.md) · **Deutsch**
+
+**Erhalten. Reparieren. Verbessern. Weiterverwenden.**
+
+![ION Legacy and Beyond](docs/ion-legacy/ION-Legacy.png)
+
+**Funktionierende Computer gehören nicht auf den Schrott.** Dieses Projekt macht aus alten PCs und Laptops wieder brauchbare Fernseher und Filmspieler und läuft auch auf modernen Geräten. Das spart Geld und Elektroschrott, vor allem dort, wo ein neues Gerät schwer zu bezahlen ist.
+
+**Ein USB-Stick. Eine Installation. Viele PCs.** Der Stick lässt sich einfach von einem PC in den nächsten stecken: Bei jedem Start wird der passende Treiber für Intel, AMD oder NVIDIA gewählt. Kodi-Einstellungen, Add-ons und Apps bleiben erhalten.
+
+> **Experimentell.** Ein unabhängiger Ableger und keine offizielle LibreELEC-Version. Grundlage sind Linux 7.4-rc6 und Kodi 22. Ein fertiges Image zum Herunterladen gibt es zurzeit nicht, man muss es [selbst bauen](#selbst-bauen).
+
+## Was es kann
+
+- Live-TV über VDR/VNSI, Filme, DVD und Blu-ray als Ordner oder ISO-Datei
+- Videos über den Grafikchip abspielen (VDPAU, VAAPI), wo die Hardware es unterstützt
+- **Broadcom-Crystal-HD-Karten funktionieren wieder**, mit aktuellem Kernel und FFmpeg, für Laptops, deren Grafikchip kein HD-Video entschlüsseln kann
+- **4K mit HDR10, schaltet sich von selbst ein**, wo die Hardware es kann, siehe [unten](#4k-und-hdr10)
+- **Blu-ray-Menüs und Blu-ray 3D eingebaut**, siehe [unten](#blu-ray-menüs-und-3d)
+- Chrome, Firefox, VacuumTube und RetroArch als zusätzliche Flatpak-Apps, mit Rückkehr zu Kodi
+- Offizielle Add-on-Quellen von Kodi und LibreELEC
+- Komprimierter Arbeitsspeicher (ZRAM) für PCs mit wenig RAM
+
+## Was man braucht
+
+- Einen PC mit **64-Bit**-Prozessor von Intel oder AMD, der von USB starten kann
+- Einen USB-Stick, für die Flatpak-Apps am besten ab 16 GB
+- Der kleinste PC in unseren Tests hat 2 GB Arbeitsspeicher
+
+## Getestete Hardware
+
+| Gerät | Ergebnis |
+| --- | --- |
+| ASRock ION 330 (NVIDIA ION) | [OpenGL, VDPAU, Fernsehen und Wechsel zu Flatpak-Apps](docs/ion-legacy/U471-PORTABLE-USB-ACCEPTANCE.md), Filme und 3D-Dateien, siehe unten |
+| ASUS GTX 750 Ti | [DVI, OpenGL, Start von VAAPI und VDPAU](docs/ion-legacy/U439-NVIDIA-VAAPI-RUNTIME.md) |
+| AMD Ryzen 5 2400G (Vega 11) | [4K HDR10, HEVC Main10 und Wechsel zu Flatpak-Apps](docs/ion-legacy/U459-HDR-FLATPAK-ACCEPTANCE.md), 4K-Blu-ray mit Menü, siehe unten |
+| Firebat Ryzen 7 | Läuft (Angabe des Betreuers) |
+| HP EliteBook 2530p | Live-TV, Flatpak-Apps und Ton (Angabe des Betreuers) |
+| Gateway LT3108c (Athlon X2 L310, Radeon X1270, Crystal HD) | HD-Fernsehen und 1080p-Filme, siehe unten |
+
+Nicht jede Funktion wurde auf jedem PC geprüft. Weitere Wege für Intel, NVIDIA und Nouveau sind eingebaut, warten aber noch auf einen Test an echter Hardware.
+
+### Beispiel: ein kleiner PC mit NVIDIA ION
+
+Der ASRock ION 330 hat einen Intel Atom 330 mit 1,6 GHz. Der NVIDIA-Chip übernimmt fast die ganze Videoarbeit. Gemessen im Dezember 2026:
+
+| Inhalt | Ergebnis | Prozessorlast |
+| --- | --- | --- |
+| Live-TV in 720p50, H.264 | 50 Bilder pro Sekunde | 15 % |
+| Live-TV in 576i, MPEG-2 | flüssig, mit Halbbild-Korrektur | 12 % |
+| Film in Full-HD-Breite, 24 Bilder, H.264 | volle Geschwindigkeit | 9 % |
+| 3D-Film mit zwei Bildern nebeneinander | volle Geschwindigkeit, räumlich an einem 3D-Fernseher | 8 % |
+| VacuumTube, Chrome, Firefox, RetroArch | starten in etwa 20 bis 45 Sekunden, Kodi ist nach etwa 10 Sekunden zurück | |
+
+### Beispiel: ein kleiner Laptop mit Crystal-HD-Karte
+
+Der Gateway LT3108c hat einen Zweikern-Prozessor mit 1,2 GHz und einen Grafikchip, der kein H.264 entschlüsseln kann. Das übernimmt eine Broadcom-BCM70015-Steckkarte. Gemessen im Dezember 2026:
+
+| Inhalt | Entschlüsselt von | Ergebnis |
+| --- | --- | --- |
+| Live-TV in 720p50, H.264 | Crystal-HD-Karte | 47 bis 57 Bilder pro Sekunde, nötig sind 50 |
+| Film in 1080p24, H.264 | Crystal-HD-Karte | volle Geschwindigkeit, Prozessor etwa halb ausgelastet |
+| 1080p24, MPEG-2 | Crystal-HD-Karte | volle Geschwindigkeit, kein Bild verloren |
+| DivX/XviD in 720p | Prozessor | volle Geschwindigkeit, kein Bild verloren |
+| VC-1 | Crystal-HD-Karte | eingebaut, noch nicht getestet |
+| Fernsehen mit Halbbildern (1080i) | Prozessor | noch nicht beschleunigt |
+| YouTube in VacuumTube | Prozessor | **nicht flüssig**, braucht einen schnelleren PC |
+
+## 4K und HDR10
+
+Bei jedem Start prüft das System, ob Grafikchip und angeschlossener Fernseher 4K mit HDR10 können. Wenn ja, nutzt Kodi HDR von selbst, einzustellen ist nichts. Sonst bleibt es bei der normalen Bildausgabe. So läuft derselbe Stick auch an einem alten PC mit altem Fernseher.
+
+Gemessen im Dezember 2026 mit einer 4K-Blu-ray auf einem AMD Ryzen 5 2400G (Vega 11) an einem TCL-Fernseher:
+
+| Geprüft | Ergebnis |
+| --- | --- |
+| HDR | HDR10-Signal mit BT.2020-Farben, der Fernseher zeigt HDR10 an |
+| Bild | 3840x2160 mit 23,98 Hz, passend zum Film |
+| Tempo | rund 24 Bilder pro Sekunde, volle Geschwindigkeit |
+| Entschlüsselung | HEVC mit 10 Bit durch den Grafikchip, Prozessorlast 1 % |
+
+Ausgegeben wird HDR10. Eine Ausgabe in Dolby Vision oder HDR10+ wird nicht unterstützt. Auf neuerer Grafik von Intel und NVIDIA ist HDR eingebaut, aber noch nicht getestet.
+
+## Blu-ray-Menüs und 3D
+
+| Funktion | Was enthalten ist | Stand |
+| --- | --- | --- |
+| Blu-ray-Menüs | Die Java-Umgebung für BD-J-Menüs steckt im Image, ein extra Add-on ist nicht nötig. Kodi wurde bei Einblendungen, Menügrafik, Ton und nahtlosen Szenen verbessert. | Bestätigt mit einer 4K-Blu-ray auf dem Ryzen 5 2400G |
+| 3D-Dateien | Filme, die beide Bilder schon nebeneinander enthalten (Side by Side), laufen wie normale Videos. Das 3D-Bild erzeugt der Fernseher. | Bestätigt auf dem ASRock ION 330 |
+| Blu-ray 3D | FFmpeg und Kodi entschlüsseln beide Ansichten einer MVC-Disc oder -Datei, aufbauend auf der Arbeit von LibreELEC-Hades und CB1. | Eingebaut, Test an einem 3D-Bildschirm steht noch aus |
+
+Für 3D braucht man einen 3D-Bildschirm, für Blu-ray 3D zusätzlich einen schnellen Prozessor. Lässt sich die zweite Ansicht nicht zeigen, soll der Film in 2D laufen. Gemeint sind Discs und Dateien ohne Kopierschutz.
+
+## In Arbeit
+
+- Test von Blu-ray 3D an einem 3D-Bildschirm
+- HDR10 mit Grafik von Intel und NVIDIA
+- Sender mit Halbbildern auf Crystal-HD-Karten
+- Schnellere Flatpak-Apps auf alten Radeon-Chips
+- Tests auf weiterer Hardware
+
+## Selbst bauen
+
+Nötig sind ein Linux-PC, die [Bauwerkzeuge für LibreELEC](https://wiki.libreelec.tv/development/build-basics), viel freier Speicherplatz und beim ersten Mal mehrere Stunden Zeit.
+
+```bash
+git clone -b ion-legacy-kernel7 https://github.com/Samui-67/LibreELEC.tv.git
+cd LibreELEC.tv
+ION_K7_NVIDIA580_TEST=1 ION_R300_DRI2_TEST=1 ION_K7_EXPERIMENTAL_OBJTOOL=1 PROJECT=Generic DEVICE=ION-legacy ARCH=x86_64 make image
+```
+
+Danach `target/*.img.gz` mit einem Image-Schreibprogramm auf einen USB-Stick schreiben. **Dabei wird der ganze Stick gelöscht.** Den PC vom Stick starten, der Rest geschieht von selbst.
+
+Die drei Schalter `ION_…` aktivieren experimentelle Treiber und eine Ausnahme für NVIDIA 340.108. Ein vollständiger Bau auf einem fremden PC ist noch nicht bestätigt, Rückmeldungen sind willkommen.
+
+<details>
+<summary>Einen vorhandenen Bau aktualisieren</summary>
+
+```bash
+git pull --ff-only origin ion-legacy-kernel7
+bash scripts/ion-universal-build
+```
+
+Dafür wird das geprüfte Vergleichs-SYSTEM benötigt. Die [Bau- und Prüfstufe](docs/ion-legacy/U485-UNIVERSAL-BUILD-GATE.md) behält alle nötigen Schalter bei, prüft, ob KERNEL und SYSTEM zusammengehören, und vergleicht den Inhalt. Einen Test an echter Hardware ersetzt sie nicht. Das letzte funktionierende Paar aus KERNEL und SYSTEM immer aufheben.
+
+</details>
+
+## Mithelfen
+
+Liegt noch ein alter PC im Schrank? Einfach ausprobieren und das Ergebnis als [Pull Request](https://github.com/Samui-67/LibreELEC.tv/pulls) mit einer neuen Zeile für die Tabelle oben schicken: Prozessor, Grafikchip, Stand des Baus (Commit) und was läuft oder nicht läuft.
+
+- [Technische Dokumentation](docs/ion-legacy/) (Englisch)
+- [Referenzzweig mit Linux 6.6](https://github.com/Samui-67/LibreELEC.tv/tree/ion-legacy)
+- SSH: unter Einstellungen > LibreELEC > Dienste einschalten und einen hinterlegten Schlüssel verwenden, die Anmeldung mit Passwort ist ab Werk aus
+
+## Dank und Lizenz
+
+Dank an LibreELEC, Kodi, FFmpeg, libbluray, Mesa, Linux und alle, die daran mitarbeiten. Technische Vorlagen kamen von [LibreELEC-Hades](https://github.com/hadesdevls/LibreELEC-Hades/tree/221ceeda886afcf69747b9f8226c9f792a3f68d2) und [CB1](https://github.com/CroqueMr/libreelec-CB1/tree/41cccaef4df850e7f2c61a0c3597da3b2103ad87). Die Verweise nennen nur die Quelle und bedeuten keine Empfehlung.
+
+Originalcode von LibreELEC: [GPLv2](https://www.gnu.org/licenses/gpl-2.0.html). Andere Bestandteile behalten ihre eigenen Lizenzen und Urheberrechte. Fertige Images werden nicht angeboten. Wer ein selbst gebautes Image weitergibt, muss alle Lizenzen einhalten, auch die Bedingungen für NVIDIA-Treiber und Broadcom-Firmware. Siehe die [ursprünglichen Urheber- und Projekthinweise von LibreELEC](docs/ion-legacy/UPSTREAM-LIBREELEC-NOTICES.md).

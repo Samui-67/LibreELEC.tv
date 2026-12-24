@@ -1,0 +1,15 @@
+# Hades activation U157–U159 (2026-12-18)
+
+Only `ion-legacy-kernel7`. Hades reference: [pinned 221ceeda](https://github.com/hadesdevls/LibreELEC-Hades/tree/221ceeda886afcf69747b9f8226c9f792a3f68d2), specifically stack-select, stack-links and kernel-overlays-setup. Existing ION package versions remain unchanged.
+
+| Step | Evidence / issue | Changes | Commit | Result |
+| --- | --- | --- | --- | --- |
+| U157 | Build checkout fast-forwarded from 660578ce to b587bbb75d. Actual baseline SYSTEM SHA256 ddc1b5622b921c5833b1cc0ecd32b4c2a767b8e113a6899077484b93b9c3f6b4, legacy base/private module identical, prepared 340/580/none/nouveau links all pass. | No source change. Actual image inventory only; no module loaded, no Xorg launch. | b587bbb75dbf6b4b340074377ff1c8d1e36e7881 | SYSTEM_STACK_PREFLIGHT=PASS, RUN_EXIT=0 TEE_EXIT=0 |
+| U158 | U156 prepare tree was not active at the early boot boundary. | kernel-overlays-setup + hades-stack-activate: validate and publish selected family after base/user overlays; replace only verified runtime NVIDIA module subtree, run depmod before publication, rollback on failure. Reject conflicting or already-active modules. Extend cumulative fixtures with actual relocated boot entry. | b26a2a4a5aeec011ba14ff6f32bc3bd68470573f | All 4 overlay cases pass, actual boot-entry fixture and depmod failure case pass. |
+| U159 | Xorg and explicit NVIDIA loaders previously constructed/loaded their own separate paths. | hades-stack-prepare: separate Mesa links for hybrid systems; xorg-select checks early marker and live policy, xorg-configure publishes aliases from that tree; nvidia-legacy-load and nvidia-open-load check early selected module links. Preserve generic non-ION configurator and X11 display selection. | 86effa2d807fb5bd47baf971e6f5d51a5e746a8d | Actual relocated Xorg configurator passes 340, 580, AMD, Nouveau and two hybrid Mesa display cases; cumulative regression suite passes. |
+
+Final test log U158-U159-Hades-Final-20261218-200625-Ac9hvdJZ.log, test and tee exit 0. The boot-entry and Xorg tests relocate paths and stub hardware/depmod operations; no actual kernel modules were loaded. No hardware boot, real depmod, Kodi launch or Flatpak acceptance has been demonstrated for these commits.
+
+U157 confirmed GBM libraries and metadata exist in the old SYSTEM. This proves file presence only; the display path remains X11/GLX/EGL. No GBM library was removed without dependency evidence. U157 did not print a modinfo section; do not infer module version or vermagic from that audit alone. NVIDIA 340 GLES public-name and Flatpak GL-runtime compatibility remain separate follow-up checks.
+
+Next: incremental experimental image build using the documented ION_K7_EXPERIMENTAL_OBJTOOL=1 command; verify the exact new SYSTEM payload and matching KERNEL/image. Preserve all prior images and STORAGE. Then test the same image on ION and Ryzen, including Kodi start, actual renderer/VDPAU, D-Bus/network/storage, all Flatpak starters, audio restoration and settings portability. No release or hardware success claimed.

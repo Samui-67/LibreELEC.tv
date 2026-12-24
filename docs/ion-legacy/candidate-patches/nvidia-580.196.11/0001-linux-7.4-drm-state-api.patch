@@ -1,0 +1,114 @@
+--- a/nvidia-drm/nvidia-drm-crtc.c
++++ b/nvidia-drm/nvidia-drm-crtc.c
+@@ -1913,34 +1913,22 @@
+ }
+
+ /**
+- * nv_drm_plane_atomic_reset - plane state reset hook
++ * nv_drm_plane_atomic_create_state - plane state creation hook
+  * @plane: DRM plane
+  *
+  * Allocate an empty DRM plane state.
+  */
+-static void nv_drm_plane_atomic_reset(struct drm_plane *plane)
++static struct drm_plane_state *nv_drm_plane_atomic_create_state(struct drm_plane *plane)
+ {
+     struct nv_drm_plane_state *nv_plane_state =
+         nv_drm_calloc(1, sizeof(*nv_plane_state));
+
+     if (!nv_plane_state) {
+-        return;
+-    }
+-
+-    drm_atomic_helper_plane_reset(plane);
+-
+-    /*
+-     * The drm atomic helper function allocates a state object that is the wrong
+-     * size. Copy its contents into the one we allocated above and replace the
+-     * pointer.
+-     */
+-    if (plane->state) {
+-        nv_plane_state->base = *plane->state;
+-        kfree(plane->state);
+-        plane->state = &nv_plane_state->base;
+-    } else {
+-        kfree(nv_plane_state);
+-    }
++        return ERR_PTR(-ENOMEM);
++    }
++
++    __drm_atomic_helper_plane_state_init(&nv_plane_state->base, plane);
++    return &nv_plane_state->base;
+ }
+
+
+@@ -2056,7 +2044,7 @@
+     .update_plane           = drm_atomic_helper_update_plane,
+     .disable_plane          = drm_atomic_helper_disable_plane,
+     .destroy                = nv_drm_plane_destroy,
+-    .reset                  = nv_drm_plane_atomic_reset,
++    .atomic_create_state    = nv_drm_plane_atomic_create_state,
+     .atomic_get_property    = nv_drm_plane_atomic_get_property,
+     .atomic_set_property    = nv_drm_plane_atomic_set_property,
+     .atomic_duplicate_state = nv_drm_plane_atomic_duplicate_state,
+@@ -2144,33 +2132,21 @@
+
+
+ /**
+- * nv_drm_atomic_crtc_reset - crtc state reset hook
++ * nv_drm_atomic_crtc_create_state - crtc state creation hook
+  * @crtc: DRM crtc
+  *
+  * Allocate an empty DRM crtc state.
+  */
+-static void nv_drm_atomic_crtc_reset(struct drm_crtc *crtc)
++static struct drm_crtc_state *nv_drm_atomic_crtc_create_state(struct drm_crtc *crtc)
+ {
+     struct nv_drm_crtc_state *nv_state = nv_drm_crtc_state_alloc();
+
+     if (!nv_state) {
+-        return;
+-    }
+-
+-    drm_atomic_helper_crtc_reset(crtc);
+-
+-    /*
+-     * The drm atomic helper function allocates a state object that is the wrong
+-     * size. Copy its contents into the one we allocated above and replace the
+-     * pointer.
+-     */
+-    if (crtc->state) {
+-        nv_state->base = *crtc->state;
+-        kfree(crtc->state);
+-        crtc->state = &nv_state->base;
+-    } else {
+-        kfree(nv_state);
+-    }
++        return ERR_PTR(-ENOMEM);
++    }
++
++    __drm_atomic_helper_crtc_state_init(&nv_state->base, crtc);
++    return &nv_state->base;
+ }
+
+ /**
+@@ -2265,7 +2241,7 @@
+ static struct drm_crtc_funcs nv_crtc_funcs = {
+     .set_config             = drm_atomic_helper_set_config,
+     .page_flip              = drm_atomic_helper_page_flip,
+-    .reset                  = nv_drm_atomic_crtc_reset,
++    .atomic_create_state    = nv_drm_atomic_crtc_create_state,
+     .destroy                = nv_drm_crtc_destroy,
+     .atomic_get_property    = nv_drm_atomic_crtc_get_property,
+     .atomic_set_property    = nv_drm_atomic_crtc_set_property,
+--- a/nvidia-drm/nvidia-drm-drv.c
++++ b/nvidia-drm/nvidia-drm-drv.c
+@@ -64,7 +64,7 @@
+ #endif
+
+ #if defined(NV_DRM_FBDEV_AVAILABLE)
+-#include <drm/drm_fb_helper.h>
++#include <drm/clients/drm_fbdev_helper.h>
+ #endif
+
+ #if defined(NV_DRM_DRM_CLIENT_SETUP_H_PRESENT)

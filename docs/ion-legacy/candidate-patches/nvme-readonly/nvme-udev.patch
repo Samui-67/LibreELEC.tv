@@ -1,0 +1,9 @@
+--- a/packages/sysutils/udevil/ion-legacy/95-udevil-mount.rules
++++ b/packages/sysutils/udevil/ion-legacy/95-udevil-mount.rules
+@@ -12,4 +12,6 @@
+ ACTION=="add", KERNEL=="sd*", SUBSYSTEMS=="pci", DRIVERS=="ahci", ENV{DEVTYPE}=="partition|disk", ENV{ID_FS_TYPE}=="ntfs|exfat|vfat|ext4", ENV{SYNTH_ARG_IONMOUNT}!="1", TAG+="systemd", ENV{SYSTEMD_WANTS}+="udevil-mount@%k.service"
+ ACTION=="add", KERNEL=="sr*", SUBSYSTEMS=="pci", DRIVERS=="ahci", ENV{ID_CDROM}=="1", ENV{ID_FS_TYPE}=="iso9660|udf", TAG+="systemd", ENV{SYSTEMD_WANTS}+="udevil-mount@%k.service"
+ ACTION=="change", KERNEL=="sr*", SUBSYSTEMS=="pci", DRIVERS=="ahci", ENV{ID_CDROM}=="1", ENV{SYNTH_ARG_IONMOUNT}!="1", RUN+="/usr/bin/systemctl --no-block restart udevil-mount@%k.service"
++# Candidate: NVMe data partitions, read-only helper validates exact type.
++ACTION=="add", KERNEL=="nvme*n*p*", ENV{DEVTYPE}=="partition", ENV{ID_FS_TYPE}=="ntfs|exfat|vfat|ext4", ENV{SYNTH_ARG_IONMOUNT}!="1", TAG+="systemd", ENV{SYSTEMD_WANTS}+="udevil-mount@%k.service"
+ LABEL="ion_media_end"

@@ -1,0 +1,501 @@
+diff --git a/driver/linux/crystalhd_cmds.c b/driver/linux/crystalhd_cmds.c
+index 835d06a..443b3c5 100644
+--- a/driver/linux/crystalhd_cmds.c
++++ b/driver/linux/crystalhd_cmds.c
+@@ -433,6 +433,7 @@ static BC_STATUS bc_cproc_hw_txdma(struct crystalhd_cmd *ctx,
+ {
+ 	struct device *dev = chddev();
+ 	uint32_t tx_listid = 0;
++	unsigned int retries = 30;
+ 	BC_STATUS sts = BC_STS_SUCCESS;
+ 	wait_queue_head_t event;
+ 	int rc = 0;
+@@ -450,7 +451,7 @@ static BC_STATUS bc_cproc_hw_txdma(struct crystalhd_cmd *ctx,
+ 				 &event, &tx_listid,
+ 				 idata->udata.u.ProcInput.Encrypted);
+ 
+-	while (sts == BC_STS_BUSY) {
++	while (sts == BC_STS_BUSY && retries--) {
+ 		sts = bc_cproc_codein_sleep(ctx);
+ 		if (sts != BC_STS_SUCCESS)
+ 			break;
+@@ -878,16 +879,20 @@ BC_STATUS bc_cproc_release_user(struct crystalhd_cmd *ctx, crystalhd_ioctl_data
+ 
+ 	dev_info(chddev(), "Closing user[%x] handle via ioctl with mode %x\n", idata->u_id, mode);
+ 
+-	if (((mode & 0xFF) == DTS_DIAG_MODE) ||
++	if (ctx->hw_ctx && (((mode & 0xFF) == DTS_DIAG_MODE) ||
+ 		((mode & 0xFF) == DTS_PLAYBACK_MODE) ||
+-		((bc_get_userhandle_count(ctx) == 0) && (ctx->hw_ctx != NULL))) {
++		(bc_get_userhandle_count(ctx) == 0))) {
+ 		ctx->cin_wait_exit = 1;
+ 		/* Stop the HW Capture just in case flush did not get called before stop */
+ 		ctx->pwr_state_change = BC_HW_RUNNING;
+-		crystalhd_hw_stop_capture(ctx->hw_ctx, true);
+-		crystalhd_hw_free_dma_rings(ctx->hw_ctx);
+-		crystalhd_destroy_dio_pool(ctx->adp);
+-		crystalhd_delete_elem_pool(ctx->adp);
++		if (ctx->hw_ctx->rx_freeq) {
++			crystalhd_hw_stop_capture(ctx->hw_ctx, true);
++			crystalhd_hw_free_dma_rings(ctx->hw_ctx);
++		}
++		if (ctx->adp->fill_byte_pool)
++			crystalhd_destroy_dio_pool(ctx->adp);
++		if (ctx->adp->elem_pool_head)
++			crystalhd_delete_elem_pool(ctx->adp);
+ 		ctx->state = BC_LINK_INVALID;
+ 		crystalhd_hw_close(ctx->hw_ctx, ctx->adp);
+ 		kfree(ctx->hw_ctx);
+diff --git a/driver/linux/crystalhd_lnx.c b/driver/linux/crystalhd_lnx.c
+index 00987b7..54d602d 100644
+--- a/driver/linux/crystalhd_lnx.c
++++ b/driver/linux/crystalhd_lnx.c
+@@ -16,7 +16,7 @@
+ ***************************************************************************/
+ 
+ #include <linux/version.h>
+-#include <linux/mutex.h>
++#include <linux/rwsem.h>
+ #include <linux/capability.h>
+ 
+ #include "crystalhd_lnx.h"
+@@ -24,7 +24,17 @@
+ static struct class *crystalhd_class;
+ 
+ static struct crystalhd_adp *g_adp_info;
+-static DEFINE_MUTEX(chd_probe_lock);
++/* Process-side adapter lifetime. IRQs never take this semaphore.
++ * Destructive control commands and PCI/PM callbacks take it exclusively;
++ * normal input/output calls can still operate concurrently.
++ */
++static DECLARE_RWSEM(chd_probe_lock);
++static u64 chd_generation;
++
++struct chd_file_context {
++	u64 generation;
++	struct crystalhd_user *user;
++};
+ 
+ extern int bc_get_userhandle_count(struct crystalhd_cmd *ctx);
+ 
+@@ -296,135 +306,146 @@ static int chd_dec_api_cmd(struct crystalhd_adp *adp, unsigned long ua,
+ 	return rc;
+ }
+ 
+-/* API interfaces */
+-#if LINUX_VERSION_CODE < KERNEL_VERSION(2, 6, 35)
+-static int chd_dec_ioctl(struct inode *in, struct file *fd,
+-			 unsigned int cmd, unsigned long ua)
+-#else
+-static long chd_dec_ioctl(struct file *fd,
+-			  unsigned int cmd, unsigned long ua)
+-#endif
++/* API interfaces (Linux 7.x candidate). */
++static long chd_dec_ioctl(struct file *fd, unsigned int cmd, unsigned long ua)
+ {
+-	struct crystalhd_adp *adp = chd_get_adp();
+-	struct device *dev;
+-	crystalhd_cmd_proc cproc;
++	struct crystalhd_adp *adp;
++	struct chd_file_context *file;
+ 	struct crystalhd_user *uc;
++	crystalhd_cmd_proc cproc;
++	long rc;
++	bool exclusive = cmd == BCM_IOC_RELEASE || cmd == BCM_IOC_NOTIFY_MODE ||
++			 cmd == BCM_IOC_FW_DOWNLOAD || cmd == BCM_IOC_FLUSH_RX_CAP ||
++			 cmd == BCM_IOC_START_RX_CAP;
+ 
+-	if (!adp || !fd || !READ_ONCE(adp->present))
+-		return -ENODEV;
+ 	if (!capable(CAP_SYS_RAWIO))
+ 		return -EPERM;
+-	dev = &adp->pdev->dev;
+-	dev_dbg(dev, "Entering %s\n", __func__);
++	if (exclusive) {
++		if (down_write_killable(&chd_probe_lock))
++			return -EINTR;
++	} else if (down_read_killable(&chd_probe_lock)) {
++		return -EINTR;
++	}
++
++	adp = chd_get_adp();
++	file = fd->private_data;
++	rc = -ENODEV;
++	if (!adp || !READ_ONCE(adp->present) || adp->suspended || !file ||
++	    file->generation != adp->generation || !file->user || !adp->cmds.hw_ctx)
++		goto out;
+ 
+-	uc = fd->private_data;
+-	if (!uc) {
+-		dev_err(chddev(), "Failed to get uc\n");
+-		return -ENODATA;
+-	}
++	uc = file->user;
++	if (!uc->in_use)
++		goto out;
+ 
+ 	cproc = crystalhd_get_cmd_proc(&adp->cmds, cmd, uc);
+ 	if (!cproc && !(adp->cmds.state & BC_LINK_SUSPEND)) {
+-		dev_err(chddev(), "Unhandled command: %d\n", cmd);
+-		return -EINVAL;
++		rc = -EINVAL;
++		goto out;
+ 	}
+ 
+-	return chd_dec_api_cmd(adp, ua, uc->uid, cmd, cproc);
++	rc = chd_dec_api_cmd(adp, ua, uc->uid, cmd, cproc);
++	/* BCM_IOC_RELEASE may free the slot even when copy_to_user fails.
++	 * Invalidate this file before a later open can reuse the same slot.
++	 */
++	if (cmd == BCM_IOC_RELEASE && !uc->in_use)
++		file->user = NULL;
++out:
++	if (exclusive)
++		up_write(&chd_probe_lock);
++	else
++		up_read(&chd_probe_lock);
++	return rc;
+ }
+ 
+ static int chd_dec_open(struct inode *in, struct file *fd)
+ {
+-	struct crystalhd_adp *adp = chd_get_adp();
+-	struct device *dev;
+-	int rc = 0;
+-	BC_STATUS sts = BC_STS_SUCCESS;
++	struct crystalhd_adp *adp;
++	struct chd_file_context *file;
+ 	struct crystalhd_user *uc = NULL;
++	int rc = -ENODEV;
+ 
+-	if (!adp || !READ_ONCE(adp->present))
+-		return -ENODEV;
+ 	if (!capable(CAP_SYS_RAWIO))
+ 		return -EPERM;
+-	dev = &adp->pdev->dev;
+-	dev_dbg(dev, "Entering %s\n", __func__);
++	if (down_write_killable(&chd_probe_lock))
++		return -EINTR;
+ 
++	adp = chd_get_adp();
++	if (!adp || !READ_ONCE(adp->present) || adp->suspended)
++		goto out;
+ 	if (adp->cfg_users >= BC_LINK_MAX_OPENS) {
+-		dev_info(dev, "Already in use.%d\n", adp->cfg_users);
+-		return -EBUSY;
++		rc = -EBUSY;
++		goto out;
+ 	}
+ 
+-	sts = crystalhd_user_open(&adp->cmds, &uc);
+-	if (sts != BC_STS_SUCCESS) {
+-		dev_err(dev, "cmd_user_open - %d\n", sts);
+-		rc = -EBUSY;
++	file = kzalloc(sizeof(*file), GFP_KERNEL);
++	if (!file) {
++		rc = -ENOMEM;
++		goto out;
+ 	}
+-	else {
+-		adp->cfg_users++;
+-		fd->private_data = uc;
++	if (crystalhd_user_open(&adp->cmds, &uc) != BC_STS_SUCCESS) {
++		kfree(file);
++		rc = -EBUSY;
++		goto out;
+ 	}
+-
++	file->generation = adp->generation;
++	file->user = uc;
++	adp->cfg_users++;
++	fd->private_data = file;
++	rc = 0;
++out:
++	up_write(&chd_probe_lock);
+ 	return rc;
+ }
+ 
+ static int chd_dec_close(struct inode *in, struct file *fd)
+ {
+-	struct crystalhd_adp *adp = chd_get_adp();
+-	struct device *dev;
++	struct crystalhd_adp *adp;
+ 	struct crystalhd_cmd *ctx;
++	struct chd_file_context *file = fd->private_data;
+ 	struct crystalhd_user *uc;
+ 	uint32_t mode;
+ 
+-	if (!adp || !READ_ONCE(adp->present))
+-		return -ENODEV;
+-	dev = &adp->pdev->dev;
+-	ctx = &adp->cmds;
+-	dev_dbg(dev, "Entering %s\n", __func__);
+-
+-	uc = fd->private_data;
+-	if (!uc) {
+-		dev_err(dev, "Failed to get uc\n");
+-		return -ENODATA;
+-	}
+-
+-	/* Check and close only if we have not flush/closed before */
+-	/* This is needed because release is not guarenteed to be called immediately on close,
+-	 * if duplicate file handles exist due to fork etc. This causes problems with close and re-open
+-	 of the device immediately */
++	down_write(&chd_probe_lock);
++	adp = chd_get_adp();
++	/* A detached file must never operate on a newly probed adapter. */
++	if (!file || !adp || !READ_ONCE(adp->present) ||
++	    file->generation != adp->generation || !file->user)
++		goto out;
+ 
+-	if(uc->in_use) {
++	uc = file->user;
++	ctx = &adp->cmds;
++	if (uc->in_use) {
+ 		mode = uc->mode;
++		uc->mode = DTS_MODE_INV;
++		uc->in_use = 0;
+ 
+-		ctx->user[uc->uid].mode = DTS_MODE_INV;
+-		ctx->user[uc->uid].in_use = 0;
+-
+-		dev_info(chddev(), "Closing user[%x] handle with mode %x\n", uc->uid, mode);
+-
+-		if (((mode & 0xFF) == DTS_DIAG_MODE) ||
+-			((mode & 0xFF) == DTS_PLAYBACK_MODE) ||
+-			((bc_get_userhandle_count(ctx) == 0) && (ctx->hw_ctx != NULL))) {
++		if (ctx->hw_ctx &&
++		    (((mode & 0xFF) == DTS_DIAG_MODE) ||
++		     ((mode & 0xFF) == DTS_PLAYBACK_MODE) ||
++		     bc_get_userhandle_count(ctx) == 0)) {
+ 			ctx->cin_wait_exit = 1;
+ 			ctx->pwr_state_change = BC_HW_RUNNING;
+-			/* Stop the HW Capture just in case flush did not get called before stop */
+-			/* And only if we had actually started it */
+-			if(ctx->hw_ctx->rx_freeq != NULL) {
++			if (ctx->hw_ctx->rx_freeq != NULL) {
+ 				crystalhd_hw_stop_capture(ctx->hw_ctx, true);
+ 				crystalhd_hw_free_dma_rings(ctx->hw_ctx);
+ 			}
+-			if(ctx->adp->fill_byte_pool)
++			if (ctx->adp->fill_byte_pool)
+ 				crystalhd_destroy_dio_pool(ctx->adp);
+-			if(ctx->adp->elem_pool_head)
++			if (ctx->adp->elem_pool_head)
+ 				crystalhd_delete_elem_pool(ctx->adp);
+ 			ctx->state = BC_LINK_INVALID;
+ 			crystalhd_hw_close(ctx->hw_ctx, ctx->adp);
+ 			kfree(ctx->hw_ctx);
+ 			ctx->hw_ctx = NULL;
+ 		}
+-
+-		uc->in_use = 0;
+-
+-		if(adp->cfg_users > 0)
++		if (adp->cfg_users > 0)
+ 			adp->cfg_users--;
+ 	}
+-
++out:
++	fd->private_data = NULL;
++	kfree(file);
++	up_write(&chd_probe_lock);
+ 	return 0;
+ }
+ 
+@@ -610,17 +631,20 @@ static void chd_dec_pci_remove(struct pci_dev *pdev)
+ 	struct crystalhd_adp *pinfo;
+ 	BC_STATUS sts = BC_STS_SUCCESS;
+ 
+-	mutex_lock(&chd_probe_lock);
++	down_write(&chd_probe_lock);
+ 	dev_dbg(&pdev->dev, "Entering %s\n", __func__);
+ 
+ 	pinfo = (struct crystalhd_adp *) pci_get_drvdata(pdev);
+ 	if (!pinfo) {
+ 		dev_err(&pdev->dev, "could not get adp\n");
+-		mutex_unlock(&chd_probe_lock);
++		up_write(&chd_probe_lock);
+ 		return;
+ 	}
+ 	WRITE_ONCE(pinfo->present, 0);
+-	chd_dec_disable_int(pinfo);
++	if (!pinfo->suspended) {
++		chd_dec_disable_int(pinfo);
++		pci_clear_master(pdev);
++	}
+ 
+ 	sts = crystalhd_delete_cmd_context(&pinfo->cmds);
+ 	if (sts != BC_STS_SUCCESS)
+@@ -629,12 +653,13 @@ static void chd_dec_pci_remove(struct pci_dev *pdev)
+ 	chd_dec_release_chdev(pinfo);
+ 
+ 	chd_pci_release_mem(pinfo);
+-	pci_disable_device(pinfo->pdev);
++	if (!pinfo->suspended)
++		pci_disable_device(pinfo->pdev);
+ 
+ 	pci_set_drvdata(pdev, NULL);
+ 	kfree(pinfo);
+ 	g_adp_info = NULL;
+-	mutex_unlock(&chd_probe_lock);
++	up_write(&chd_probe_lock);
+ }
+ 
+ static int chd_dec_pci_probe(struct pci_dev *pdev,
+@@ -645,7 +670,7 @@ static int chd_dec_pci_probe(struct pci_dev *pdev,
+ 	int rc;
+ 	BC_STATUS sts = BC_STS_SUCCESS;
+ 
+-	mutex_lock(&chd_probe_lock);
++	down_write(&chd_probe_lock);
+ 	if (g_adp_info) {
+ 		rc = -EBUSY;
+ 		goto out;
+@@ -660,6 +685,7 @@ static int chd_dec_pci_probe(struct pci_dev *pdev,
+ 	}
+ 
+ 	pinfo->pdev = pdev;
++	pinfo->generation = ++chd_generation;
+ 
+ 	rc = pci_enable_device(pdev);
+ 	if (rc) {
+@@ -723,85 +749,71 @@ disable_device:
+ free_priv:
+ 	kfree(pinfo);
+ out:
+-	mutex_unlock(&chd_probe_lock);
++	up_write(&chd_probe_lock);
+ 	return rc;
+ }
+ 
+-int chd_dec_pci_suspend(struct pci_dev *pdev, pm_message_t state)
++/* Initial test policy: do not suspend a live decoder context. */
++static int chd_dec_pci_suspend(struct pci_dev *pdev, pm_message_t state)
+ {
+ 	struct crystalhd_adp *adp;
+-	struct device *dev = &pdev->dev;
+-	crystalhd_ioctl_data *temp;
+-	BC_STATUS sts = BC_STS_SUCCESS;
+-
+-	adp = (struct crystalhd_adp *)pci_get_drvdata(pdev);
+-	if (!adp) {
+-		dev_err(dev, "%s: could not get adp\n", __func__);
+-		return -ENODEV;
+-	}
++	int rc = -ENODEV;
+ 
+-	temp = chd_dec_alloc_iodata(adp, false);
+-	if (!temp) {
+-		dev_err(dev, "could not get ioctl data\n");
+-		return -ENODEV;
++	down_write(&chd_probe_lock);
++	adp = pci_get_drvdata(pdev);
++	if (!adp)
++		goto out;
++	if (adp->cfg_users || adp->cmds.hw_ctx) {
++		dev_warn(&pdev->dev, "CrystalHD active; suspend deferred\n");
++		rc = -EBUSY;
++		goto out;
+ 	}
+-
+-	sts = crystalhd_suspend(&adp->cmds, temp);
+-	if (sts != BC_STS_SUCCESS) {
+-		dev_err(dev, "Crystal HD Suspend %d\n", sts);
+-		chd_dec_free_iodata(adp, temp, false);
+-		return -ENODEV;
++	if (adp->suspended) {
++		rc = 0;
++		goto out;
+ 	}
+-
+-	chd_dec_free_iodata(adp, temp, false);
++	adp->suspended = true;
+ 	chd_dec_disable_int(adp);
+ 	pci_save_state(pdev);
+-
+-	/* Disable IO/bus master/irq router */
++	pci_clear_master(pdev);
+ 	pci_disable_device(pdev);
+ 	pci_set_power_state(pdev, pci_choose_state(pdev, state));
+-	return 0;
++	rc = 0;
++out:
++	up_write(&chd_probe_lock);
++	return rc;
+ }
+ 
+-int chd_dec_pci_resume(struct pci_dev *pdev)
++static int chd_dec_pci_resume(struct pci_dev *pdev)
+ {
+ 	struct crystalhd_adp *adp;
+-	struct device *dev = &pdev->dev;
+-	BC_STATUS sts = BC_STS_SUCCESS;
+-	int rc;
++	int rc = -ENODEV;
+ 
+-	adp = (struct crystalhd_adp *)pci_get_drvdata(pdev);
+-	if (!adp) {
+-		dev_err(dev, "%s: could not get adp\n", __func__);
+-		return -ENODEV;
++	down_write(&chd_probe_lock);
++	adp = pci_get_drvdata(pdev);
++	if (!adp)
++		goto out;
++	if (!adp->suspended) {
++		rc = 0;
++		goto out;
+ 	}
+ 
+ 	pci_set_power_state(pdev, PCI_D0);
+ 	pci_restore_state(pdev);
+-
+-	/* device's irq possibly is changed, driver should take care */
+-	if (pci_enable_device(pdev)) {
+-		dev_err(dev, "Failed to enable PCI device\n");
+-		return 1;
+-	}
+-
+-	pci_set_master(pdev);
+-
++	rc = pci_enable_device(pdev);
++	if (rc)
++		goto out;
+ 	rc = chd_dec_enable_int(adp);
+ 	if (rc) {
+-		dev_err(dev, "_enable_int err:%d\n", rc);
+-		pci_disable_device(pdev);
+-		return -ENODEV;
+-	}
+-
+-	sts = crystalhd_resume(&adp->cmds);
+-	if (sts != BC_STS_SUCCESS) {
+-		dev_err(dev, "Crystal HD Resume %d\n", sts);
+ 		pci_disable_device(pdev);
+-		return -ENODEV;
++		goto out;
+ 	}
+-
+-	return 0;
++	pci_set_master(pdev);
++	adp->suspended = false;
++	/* No HW context exists while suspended; first open initializes it. */
++out:
++	up_write(&chd_probe_lock);
++	return rc;
+ }
+ 
+ #if LINUX_VERSION_CODE > KERNEL_VERSION(2, 6, 24)
+diff --git a/driver/linux/crystalhd_lnx.h b/driver/linux/crystalhd_lnx.h
+index a486b2a..9677e6c 100644
+--- a/driver/linux/crystalhd_lnx.h
++++ b/driver/linux/crystalhd_lnx.h
+@@ -71,6 +71,8 @@ struct crystalhd_adp {
+ 	unsigned int		registered;
+ 	unsigned int		present;
+ 	unsigned int		msi;
++	u64			generation;
++	bool			suspended;
+ 
+ 	spinlock_t		lock;
+ 
