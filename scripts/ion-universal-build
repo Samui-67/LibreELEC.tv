@@ -1,0 +1,85 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-2.0-only
+# Private experimental universal profile; never writes a USB device.
+set -uo pipefail
+
+root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd) || exit 1
+cd -- "$root" || exit 1
+reference="target/LibreELEC-ION-legacy.x86_64-13.0-devel-20261222121156-fe648d6.system"
+candidate=""
+mode=build
+while (( $# )); do
+  case "$1" in
+    --reference) (( $# >= 2 )) || exit 2; reference=$2; shift 2 ;;
+    --verify-only) (( $# >= 2 )) || exit 2; mode=verify; candidate=$2; shift 2 ;;
+    *) echo "Usage: $0 [--reference accepted.system] [--verify-only candidate.system]" >&2; exit 2 ;;
+  esac
+done
+
+mkdir -p "$HOME/Downloads" || exit 1
+log=$(mktemp "$HOME/Downloads/ION-Universal-$(date +%Y%m%d-%H%M%S)-XXXXXX.log") || exit 1
+
+main() {
+  set -euo pipefail
+  echo "DATE=$(date -Is)"
+  echo "ROOT=$root"
+  echo "MODE=$mode"
+  echo "REFERENCE=$reference"
+  test -s "$reference" || { echo "Accepted reference missing: $reference"; return 1; }
+  command -v python3 >/dev/null
+  local unsquash
+  unsquash=$(command -v unsquashfs || true)
+  if [[ -z "$unsquash" ]]; then
+    unsquash="$root/build.LibreELEC-ION-legacy.x86_64-13.0-devel/toolchain/bin/unsquashfs"
+  fi
+  test -x "$unsquash" || { echo "unsquashfs required (squashfs-tools)."; return 1; }
+
+  if [[ "$mode" == build ]]; then
+    test "$(git branch --show-current)" = ion-legacy-kernel7
+    test -z "$(git status --porcelain --untracked-files=no)" || {
+      echo "Tracked source changes present; commit or review them first."; return 1;
+    }
+    git fetch origin ion-legacy-kernel7
+    local head remote
+    head=$(git rev-parse HEAD)
+    remote=$(git rev-parse FETCH_HEAD)
+    echo "LOCAL_HEAD=$head"
+    echo "REMOTE_HEAD=$remote"
+    test "$head" = "$remote" || { echo "Run git pull --ff-only first."; return 1; }
+
+    # The previously accepted ASUS NVIDIA path is mandatory in this private
+    # profile, alongside the new R300 candidate and the existing 340 setting.
+    export ION_K7_NVIDIA580_TEST=1 ION_R300_DRI2_TEST=1 ION_K7_EXPERIMENTAL_OBJTOOL=1
+    export PROJECT=Generic DEVICE=ION-legacy ARCH=x86_64
+    unset BUILD_SUFFIX CUSTOM_IMAGE_NAME CUSTOM_GIT_HASH
+    printf '%s\n' "ION_K7_NVIDIA580_TEST=$ION_K7_NVIDIA580_TEST" \
+      "ION_R300_DRI2_TEST=$ION_R300_DRI2_TEST" \
+      "ION_K7_EXPERIMENTAL_OBJTOOL=$ION_K7_EXPERIMENTAL_OBJTOOL"
+
+    # Require a fresh artifact from this invocation, not an earlier file
+    # sharing the same commit suffix. No clean, no image/USB writing.
+    marker=$(mktemp)
+    trap 'rm -f -- "$marker"' EXIT
+    make system
+    local -a outputs=()
+    mapfile -d '' -t outputs < <(find target -maxdepth 1 -type f \
+      -name "LibreELEC-ION-legacy.x86_64-*-${head:0:7}.system" \
+      -newer "$marker" -print0)
+    if (( ${#outputs[@]} != 1 )); then
+      printf 'Expected exactly one fresh SYSTEM, found %s\n' "${#outputs[@]}"
+      return 1
+    fi
+    candidate=${outputs[0]}
+  fi
+  echo "CANDIDATE=$candidate"
+  python3 "$root/scripts/ion-universal-audit.py" --unsquashfs "$unsquash" "$reference" "$candidate"
+  echo "UNIVERSAL_BUILD_GATE=PASS (inventory only; hardware tests still required)"
+}
+
+( main ) 2>&1 | tee "$log"
+rc=( "${PIPESTATUS[@]}" )
+printf 'LOG: %s\n' "$log"
+if (( rc[0] || rc[1] )); then
+  echo "UNIVERSAL_BUILD_GATE=FAIL; do not install." >&2
+  exit 1
+fi

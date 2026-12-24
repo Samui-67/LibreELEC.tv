@@ -6,7 +6,78 @@
 
 unset _CACHE_PACKAGE_LOCAL _CACHE_PACKAGE_GLOBAL _DEBUG_DEPENDS_LIST _DEBUG_PACKAGE_LIST
 
+# ION universal images contain files traversed by unprivileged services.
+# Do not inherit a private log/archive umask into package or image staging.
+if [ "${PROJECT:-}" = "Generic" ] && [ "${DEVICE:-}" = "ION-legacy" ]; then
+  umask 022
+fi
+
+# Bound the default package/compiler fan-out for ION image builds.
+# Respect explicit tuning; do not change defaults for other devices.
+if [ "${PROJECT:-}" = "Generic" ] &&
+   [ "${DEVICE:-}" = "ION-legacy" ] &&
+   [ "${ARCH:-}" = "x86_64" ] &&
+   [ -z "${THREADCOUNT:-}" ] &&
+   [ -z "${CONCURRENCY_MAKE_LEVEL:-}" ]; then
+  ion_cpus=$(nproc)
+  ion_mem_kib=$(awk '/^MemTotal:/ {print $2; exit}' /proc/meminfo)
+  # Heuristic: reserve 2 GiB, then budget 1 GiB per nominal compiler job.
+  # This is not a hard memory limit; large link jobs can need more.
+  ion_jobs=$(( (ion_mem_kib - 2097152) / 1048576 ))
+  (( ion_jobs >= 1 )) || ion_jobs=1
+  (( ion_jobs <= ion_cpus )) || ion_jobs=$ion_cpus
+  (( ion_jobs <= 12 )) || ion_jobs=12
+  THREADCOUNT=$(( ion_jobs / 4 ))
+  (( THREADCOUNT >= 1 )) || THREADCOUNT=1
+  CONCURRENCY_MAKE_LEVEL=$(( ion_jobs / THREADCOUNT ))
+  export THREADCOUNT CONCURRENCY_MAKE_LEVEL
+  echo "ION build defaults: ${THREADCOUNT} package workers x ${CONCURRENCY_MAKE_LEVEL} compiler jobs"
+  unset ion_cpus ion_mem_kib ion_jobs
+fi
+
+# Build and verify ION starters before image configuration.
+# Keep the add-on and image build environments separate.
+if [ "${PROJECT:-}" = "Generic" ] &&
+   [ "${DEVICE:-}" = "ION-legacy" ] &&
+   [ "${ARCH:-}" = "x86_64" ] &&
+   [ -z "${ION_STARTER_RUN:-}" ]; then
+
+  echo "Preparing required ION starter packages..."
+
+  ion_result=$(mktemp) || exit 1
+
+  if ! ./tools/ion-legacy-build-starters.sh --build "${ion_result}"; then
+    rm -f "${ion_result}"
+    echo "ION starter build failed" >&2
+    exit 1
+  fi
+
+  if ! IFS= read -r ION_STARTER_RUN < "${ion_result}"; then
+    rm -f "${ion_result}"
+    echo "Missing ION starter build result" >&2
+    exit 1
+  fi
+
+  rm -f "${ion_result}"
+
+  if [ -z "${ION_STARTER_RUN}" ] ||
+     [ ! -f "${ION_STARTER_RUN}/starters-complete" ] ||
+     [ ! -f "${ION_STARTER_RUN}/source-commit.txt" ] ||
+     [ "$(cat "${ION_STARTER_RUN}/source-commit.txt")" != "$(git rev-parse HEAD)" ]; then
+    echo "Invalid ION starter build provenance" >&2
+    exit 1
+  fi
+
+  export ION_STARTER_RUN
+fi
+
 . config/options ""
+
+# Apply normal permissions after project/device configuration.
+if [ "${PROJECT:-}" = "Generic" ] && [ "${DEVICE:-}" = "ION-legacy" ]; then
+  umask 022
+fi
+
 . config/multithread
 . config/show_config
 
@@ -51,6 +122,7 @@ function do_mkimage() {
     DISTRO_BOOTLABEL="${DISTRO_BOOTLABEL}" \
     DISTRO_DISKLABEL="${DISTRO_DISKLABEL}" \
     UBOOT_SYSTEM="${UBOOT_SYSTEM}" \
+    SYSLINUX_PARAMETERS="${SYSLINUX_PARAMETERS:-}" \
     EXTRA_CMDLINE="${EXTRA_CMDLINE}" \
     SYSTEM_SIZE="${SYSTEM_SIZE}" \
     SYSTEM_PART_START="${SYSTEM_PART_START}" \
@@ -216,6 +288,35 @@ if [ -n "${DEVICE}" ] && [ -d "${PROJECT_DIR}/${PROJECT}/devices/${DEVICE}/files
   done
 fi
 
+# U503: optional, hardware-gated R300 Flatpak extension payload.
+# Both bundles were built in their corresponding SDK and tested in U502.
+# No SDK/toolchain binaries from the build host enter SYSTEM.
+if [ "${DEVICE}" = "ION-legacy" ] && [ -n "${ION_R300_FLATPAK_BUNDLE_DIR:-}" ]; then
+  [ "${ION_R300_DRI2_TEST:-0}" = "1" ] || die "R300 Flatpak requires the native DRI2 candidate"
+  bash "${ROOT}/scripts/ion-r300-flatpak-stage" "${ION_R300_FLATPAK_BUNDLE_DIR}" "${INSTALL}" ||
+    die "U503 R300 Flatpak bundle verification/staging failed"
+fi
+
+# Provide a dedicated, locked account for the ION Chrome session.
+if [ "${DEVICE}" = "ION-legacy" ]; then
+  awk -F: '$1 == "ion-chrome" || $3 == 61000 { bad=1 } END { exit bad }' "${INSTALL}/etc/passwd" ||
+    die "ION Chrome user name or UID already in use"
+  awk -F: '$1 == "ion-chrome" || $3 == 61000 { bad=1 } END { exit bad }' "${INSTALL}/etc/group" ||
+    die "ION Chrome group name or GID already in use"
+
+  add_group ion-chrome 61000
+  add_user ion-chrome x 61000 61000 "ION Chrome service" "/storage/.ion-chrome" "/bin/false"
+
+  awk -F: '$1 == "ion-vacuumtube" || $3 == 61001 { bad=1 } END { exit bad }' "${INSTALL}/etc/passwd" ||
+    die "ION VacuumTube user name or UID already in use"
+  awk -F: '$1 == "ion-vacuumtube" || $3 == 61001 { bad=1 } END { exit bad }' "${INSTALL}/etc/group" ||
+    die "ION VacuumTube group name or GID already in use"
+  add_group ion-vacuumtube 61001
+  add_user ion-vacuumtube x 61001 61001 "ION VacuumTube service" "/storage/.ion-vacuumtube" "/bin/false"
+
+  chmod 0755 "${INSTALL}/usr/lib/ion-legacy" "${INSTALL}/usr/lib/ion-legacy/external-session"
+fi
+
 # Replace placeholders with values in install script to eMMC
 if [ -f ${INSTALL}/usr/bin/install2emmc ]; then
   sed -e "s%@SYSTEM_SIZE@%${SYSTEM_SIZE}%g" \
@@ -249,6 +350,50 @@ rm -rf ${TARGET_IMG}/${IMAGE_NAME}.kernel
 # Copy kernel to target dir
 cp -PR $(get_install_dir linux)/.image/${KERNEL_TARGET} ${TARGET_IMG}/${IMAGE_NAME}.kernel
 chmod 0644 ${TARGET_IMG}/${IMAGE_NAME}.kernel
+
+# Install only the required ION application starter packages.
+if [ "${DEVICE}" = "ION-legacy" ]; then
+  [ -n "${ION_STARTER_RUN:-}" ] ||
+    die "ION image requires a verified starter build"
+
+  python3 "${ROOT}/tools/ion-legacy-stage-starters.py" \
+    "${ION_STARTER_RUN}" "${INSTALL}" ||
+    die "ION starter staging failed"
+fi
+
+# Verify both original ION boot images before SYSTEM packaging.
+if [ "${DEVICE}" = "ION-legacy" ]; then
+  (cd "${PROJECT_DIR}/${PROJECT}/devices/${DEVICE}/branding" && sha256sum --strict -c SHA256SUMS) ||
+    die "Invalid ION boot artwork"
+
+  cmp -s "${PROJECT_DIR}/${PROJECT}/devices/${DEVICE}/branding/ION-Legacy.png" \
+    "${INSTALL}/usr/share/kodi/media/splash.png" ||
+    die "ION SYSTEM Kodi splash mismatch"
+fi
+
+# Reject the U67/U68 permission regression before packaging SYSTEM.
+# Existing package caches can retain bad modes even after fixing the umask.
+if [ "${DEVICE}" = "ION-legacy" ]; then
+  for ion_public_dir in . etc etc/dbus-1 usr usr/lib usr/share usr/share/dbus-1 usr/share/dbus-1/interfaces usr/share/dbus-1/services usr/share/dbus-1/system-services usr/lib/gconv usr/lib/gconv/gconv-modules.d; do
+    [ -d "${INSTALL}/${ion_public_dir}" ] || die "Missing public SYSTEM directory: ${ion_public_dir}"
+    ion_mode=$(stat -c '%a' "${INSTALL}/${ion_public_dir}") || die "Cannot stat ${ion_public_dir}"
+    (( (8#${ion_mode} & 0005) == 0005 )) ||
+      die "SYSTEM directory inaccessible to unprivileged services: ${ion_public_dir} (mode ${ion_mode}); rebuild affected package staging with umask 022"
+  done
+  for ion_public_file in etc/passwd etc/group etc/dbus-1/system.conf; do
+    [ -f "${INSTALL}/${ion_public_file}" ] || die "Missing public SYSTEM file: ${ion_public_file}"
+    ion_mode=$(stat -Lc '%a' "${INSTALL}/${ion_public_file}") || die "Cannot stat ${ion_public_file}"
+    (( (8#${ion_mode} & 0004) == 0004 )) ||
+      die "SYSTEM file unreadable by unprivileged services: ${ion_public_file} (mode ${ion_mode})"
+  done
+  unset ion_public_dir ion_public_file ion_mode
+fi
+
+# Audit public SYSTEM directories before SquashFS packaging.
+if [ "${DEVICE}" = "ION-legacy" ]; then
+  bash "${ROOT}/tools/ion-legacy-permission-audit.sh" "${INSTALL}" ||
+    die "ION SYSTEM permission audit failed"
+fi
 
 # Set mksquashfs options for each compression method
 if [ -z "${SQUASHFS_COMPRESSION_OPTION}" ]; then

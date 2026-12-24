@@ -5,7 +5,18 @@
 # Copyright (C) 2009-2016 Stephan Raue (stephan@openelec.tv)
 # Copyright (C) 2018-present Team LibreELEC (https://libreelec.tv)
 
+# Preserve normal system directory creation even when a caller protects logs.
+if [ "${PROJECT:-}" = "Generic" ] && [ "${DEVICE:-}" = "ION-legacy" ]; then
+  umask 022
+fi
+
 . config/options "${1}"
+
+# Apply normal permissions after project/device configuration.
+if [ "${PROJECT:-}" = "Generic" ] && [ "${DEVICE:-}" = "ION-legacy" ]; then
+  umask 022
+fi
+
 
 if [ -z "${1}" ]; then
   die "usage: ${0} package_name [parent_pkg]"
@@ -145,6 +156,12 @@ if [ "${TARGET}" = "target" ]; then
 fi
 
 if [ -n "${PKG_INSTALL}" -a -d "${PKG_INSTALL}" ]; then
+  tar_extract_permissions=()
+  # Limit mode preservation to SYSTEM. The initramfs is packed outside
+  # fakeroot and must not inherit setuid bits with the builder's UID.
+  if [ "${DEVICE}" = "ION-legacy" ] && [ "${TARGET}" = "target" ]; then
+    tar_extract_permissions+=(--same-permissions)
+  fi
   tar \
     -C "${PKG_INSTALL}" \
     --exclude=./usr/local/include \
@@ -166,7 +183,7 @@ if [ -n "${PKG_INSTALL}" -a -d "${PKG_INSTALL}" ]; then
     --exclude=./.* \
     --exclude='*.a' \
     --exclude='*.la' \
-    -cf - . | tar -C "${INSTALL}" -xf -
+    -cf - . | tar -C "${INSTALL}" "${tar_extract_permissions[@]}" -xf -
 fi
 
 if [ "${TARGET}" = "target" ]; then
