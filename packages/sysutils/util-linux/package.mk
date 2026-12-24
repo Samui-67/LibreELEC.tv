@@ -86,7 +86,7 @@ if [ "${INITRAMFS_PARTED_SUPPORT}" = "yes" ]; then
 fi
 
 post_makeinstall_target() {
-  if [ "${SWAP_SUPPORT}" = "yes" ]; then
+  if [ "${SWAP_SUPPORT}" = "yes" ] && [ "${DEVICE}" != "ION-legacy" ]; then
     mkdir -p ${INSTALL}/usr/lib/libreelec
       cp -PR ${PKG_DIR}/scripts/mount-swap ${INSTALL}/usr/lib/libreelec
 
@@ -98,8 +98,10 @@ post_makeinstall_target() {
   fi
 }
 
-post_install()  {
-  if [ "${SWAP_SUPPORT}" = "yes" ]; then
+post_install() {
+  if [ "${DEVICE}" = "ION-legacy" ]; then
+    rm -f "${INSTALL}/usr/lib/systemd/system/swap.service"
+  elif [ "${SWAP_SUPPORT}" = "yes" ]; then
     enable_service swap.service
   fi
 }
