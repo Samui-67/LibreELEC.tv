@@ -14,6 +14,11 @@ PKG_DEPENDS_HOST="toolchain"
 PKG_LONGDESC="A free and open source cross-platform media player."
 PKG_BUILD_FLAGS="+speed"
 
+if [ "${DEVICE}" = "ION-legacy" ]; then
+  PKG_NEED_UNPACK+=" ${PROJECT_DIR}/${PROJECT}/devices/${DEVICE}/branding"
+  PKG_NEED_UNPACK+=" ${PROJECT_DIR}/${PROJECT}/devices/${DEVICE}/splash"
+fi
+
 if [ "${TARGET_ARCH}" = "arm" ]; then
   PKG_BUILD_FLAGS+=" -gold"
 fi
@@ -53,6 +58,13 @@ configure_package() {
     PKG_DEPENDS_TARGET+=" libX11 libXext libdrm libXrandr"
     KODI_PLATFORM="-DCORE_PLATFORM_NAME=x11 \
                    -DAPP_RENDER_SYSTEM=gl"
+    if [ "${DEVICE}" = "ION-legacy" ]; then
+      # Kodi's upstream Platform.cmake accepts a semicolon-separated list.
+      # Keep the X11/VDPAU path and compile the GBM/KMS OpenGL backend too.
+      # Runtime selection and HDR still require separate hardware validation.
+      PKG_DEPENDS_TARGET+=" libglvnd libinput libdisplay-info"
+      KODI_PLATFORM="-DCORE_PLATFORM_NAME=x11;gbm -DAPP_RENDER_SYSTEM=gl -DENABLE_GLX=ON -DENABLE_OPENGL=ON"
+    fi
   elif [ "${DISPLAYSERVER}" = "wl" ]; then
     PKG_DEPENDS_TARGET+=" wayland waylandpp"
     PKG_PATCH_DIRS+=" wayland"
@@ -147,6 +159,9 @@ configure_package() {
   if [ "${KODI_BLURAY_SUPPORT}" = yes ]; then
     PKG_DEPENDS_TARGET+=" libbluray"
     KODI_BLURAY="-DENABLE_BLURAY=ON"
+    if [ "${DEVICE}" = "ION-legacy" ]; then
+      KODI_BLURAY+=" -DENABLE_INTERNAL_BLURAY=OFF"
+    fi
   else
     KODI_BLURAY="-DENABLE_BLURAY=OFF"
   fi
@@ -227,6 +242,12 @@ configure_package() {
     KODI_VAAPI="-DENABLE_VAAPI=OFF"
   fi
 
+  KODI_VDPAU=""
+  if [ "${VDPAU_SUPPORT}" = "yes" ] && [ "${DISPLAYSERVER}" = "x11" ]; then
+    PKG_DEPENDS_TARGET+=" libvdpau"
+    KODI_VDPAU="-DENABLE_VDPAU=ON"
+  fi
+
   if [ "${TARGET_ARCH}" = "x86_64" ]; then
     KODI_ARCH="-DWITH_CPU=${TARGET_ARCH}"
   else
@@ -284,6 +305,7 @@ configure_package() {
                          ${KODI_ARCH} \
                          ${KODI_NEON} \
                          ${KODI_VAAPI} \
+                         ${KODI_VDPAU} \
                          ${KODI_CEC} \
                          ${KODI_PLATFORM} \
                          ${KODI_SAMBA} \
@@ -327,6 +349,37 @@ makeinstall_host() {
 }
 
 pre_configure_target() {
+  # Kodi consumes the DVD source archives directly through CMake.
+  # Restore missing archives even when dependencies are already built.
+  if [ "${DEVICE}" = "ION-legacy" ]; then
+    local dvd_pkg dvd_archive
+
+    for dvd_pkg in libdvdread libdvdnav libdvdcss; do
+      if [ "${dvd_pkg}" = "libdvdcss" ] && [ "${KODI_DVDCSS_SUPPORT}" != "yes" ]; then
+        continue
+      fi
+
+      dvd_archive="${SOURCES}/${dvd_pkg}/${dvd_pkg}-$(get_pkg_version "${dvd_pkg}").tar.xz"
+
+      if [ ! -s "${dvd_archive}" ]; then
+        (cd "${ROOT}" && ./scripts/get "${dvd_pkg}") || die "Unable to restore ${dvd_pkg} source archive"
+      fi
+
+      test -s "${dvd_archive}" || die "Missing ${dvd_pkg} source archive"
+    done
+  fi
+
+  if [ "${DEVICE}" = "ION-legacy" ] && [ "${KODI_BLURAY_SUPPORT}" = "yes" ]; then
+    local bluray_version="$(get_pkg_version libbluray)"
+    local bdj_dir="$(get_install_dir libbluray)/usr/share/java"
+
+    test "${bluray_version}" = "1.5.2" || die "Unexpected ION libbluray version"
+    test -s "${bdj_dir}/libbluray-j2se-${bluray_version}.jar" || die "Missing ION BDJ jar"
+    test -s "${bdj_dir}/libbluray-awt-j2se-${bluray_version}.jar" || die "Missing ION BDJ AWT jar"
+
+    PKG_CMAKE_OPTS_TARGET+=" -DBDJ_HOME=${bdj_dir}"
+  fi
+
   export LIBS="${LIBS} -lncurses"
   if [ "${TARGET_ARCH}" = "arm" ]; then
     LDFLAGS+=" -Wl,--allow-shlib-undefined"
@@ -334,6 +387,17 @@ pre_configure_target() {
 }
 
 post_makeinstall_target() {
+  if [ "${DEVICE}" = "ION-legacy" ]; then
+    local branding="${PROJECT_DIR}/${PROJECT}/devices/${DEVICE}/branding"
+
+    (cd "${branding}" && sha256sum --strict -c SHA256SUMS) || die "Invalid ION boot artwork"
+
+    rm -f "${INSTALL}/usr/share/kodi/media/splash.png"
+    rm -f "${INSTALL}/usr/share/kodi/media/splash.jpg"
+
+    install -Dm644 "${branding}/ION-Legacy.png" "${INSTALL}/usr/share/kodi/media/splash.png"
+  fi
+
   mkdir -p ${INSTALL}/.noinstall
   mv ${INSTALL}/usr/share/kodi/addons/skin.estuary \
      ${INSTALL}/usr/share/kodi/addons/service.xbmc.versioncheck \
