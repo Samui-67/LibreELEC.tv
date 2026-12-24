@@ -21,6 +21,10 @@ PKG_ADDON_REQUIRES="tools.flatpak:0.0.0"
 
 PKG_IS_FLATPAK_ADDON="yes"
 PKG_FLATPAK_APPID="org.mozilla.firefox"
+if [ "${DEVICE}" = "ION-legacy" ]; then
+  PKG_REV="3"
+  PKG_ADDON_REQUIRES="tools.flatpak:${ADDON_VERSION}.11"
+fi
 
 addon() {
   :

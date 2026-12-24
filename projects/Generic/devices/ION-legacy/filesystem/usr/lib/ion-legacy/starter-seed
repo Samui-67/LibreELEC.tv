@@ -1,0 +1,421 @@
+#!/usr/bin/python3
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""Install the seven native ION starter packages once."""
+
+import argparse
+import fcntl
+import gzip
+import hashlib
+import json
+import os
+import re
+from pathlib import Path, PurePosixPath
+import shutil
+import stat
+import subprocess
+import time
+import uuid
+import xml.etree.ElementTree as ET
+import zipfile
+
+ADDONS = (
+    "tools.gnupg",
+    "tools.externalhelper",
+    "tools.flatpak",
+    "flatpak.chrome",
+    "flatpak.firefox",
+    "flatpak.vacuumtube",
+    "flatpak.retroarch",
+)
+
+MANAGED = ".ion-legacy-starter-seed"
+DATABASE = re.compile(r"Addons[0-9]+[.]db(?:-wal|-shm|-journal)?")
+PENDING = "starter-seed-pending"
+ACTIVATION_TIMEOUT = 90
+# Known, unmodified ION ExternalHelper revision 20. Do not overwrite custom add-ons.
+EXTERNALHELPER_20_SHA256 = "1622251bb4140497e3bc51450903d1b92e63a56a0169e04f512e80fe6dc042f6"
+
+def verified(path):
+    expected = Path(f"{path}.sha256").read_text(encoding="ascii").split()
+    with path.open("rb") as stream:
+        actual = hashlib.file_digest(stream, "sha256").hexdigest()
+    if expected != [actual, path.name]:
+        raise ValueError(f"{path.name}: offline package hash mismatch")
+    return actual
+
+def extract_addon(archive, directory, addon, version):
+    seen = set()
+    with zipfile.ZipFile(archive) as source:
+        for member in source.infolist():
+            path = PurePosixPath(member.filename)
+            if (path.parts[:1] != (addon,) or ".." in path.parts or path in seen
+                    or "\\" in member.filename or stat.S_ISLNK(member.external_attr >> 16)):
+                raise ValueError(f"Unexpected {addon} ZIP entry: {member.filename}")
+            seen.add(path)
+        root = ET.fromstring(source.read(f"{addon}/addon.xml"))
+        if root.tag != "addon" or root.get("id") != addon or root.get("version") != version:
+            raise ValueError(f"{addon}: wrong manifest")
+        source.extractall(directory)
+        for member in source.infolist():
+            path = directory / member.filename
+            if (not member.is_dir() and
+                    (member.external_attr >> 16 & 0o111 or
+                     PurePosixPath(member.filename).parts[1:2] == ("bin",))):
+                path.chmod(0o755)
+
+def durable(path):
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+def sync_tree(path):
+    if path.is_file() and not path.is_symlink():
+        durable(path)
+    elif path.is_dir() and not path.is_symlink():
+        for child in path.iterdir():
+            sync_tree(child)
+        durable(path)
+
+def move(source, target):
+    source.rename(target)
+    durable(source.parent)
+    if source.parent != target.parent:
+        durable(target.parent)
+
+def exists(path):
+    return path.exists() or path.is_symlink()
+
+def write_journal(cache, data):
+    temporary = cache / f"{PENDING}.tmp"
+    temporary.write_text(json.dumps(data), encoding="utf-8")
+    durable(temporary)
+    temporary.replace(cache / PENDING)
+    durable(cache)
+
+def db_directories(storage):
+    userdata = storage / ".kodi/userdata"
+    paths = [userdata / "Database", *(profile / "Database"
+              for profile in (userdata / "profiles").glob("*") if profile.is_dir())]
+    for path in paths:
+        if path.resolve() != path:
+            raise ValueError(f"Redirected Kodi add-on database directory: {path}")
+    return paths
+
+def database_files(directories):
+    for directory in directories:
+        if directory.is_dir():
+            for path in directory.iterdir():
+                if DATABASE.fullmatch(path.name):
+                    if path.is_symlink() or not path.is_file():
+                        raise ValueError(f"Unexpected Kodi add-on database: {path}")
+                    yield path
+
+def confirmed(cache, ident=None):
+    installed = cache / "starter-seed-installed"
+    enabled = cache / "starter-seed-enabled"
+    if not installed.is_file() or not enabled.is_file():
+        return False
+    payload = installed.read_bytes()
+    if payload != enabled.read_bytes():
+        return False
+    if ident is None:
+        return True
+    try:
+        record = json.loads(payload)
+    except ValueError:
+        return False
+    return isinstance(record, dict) and record.get("transaction") == ident
+
+def finish(storage, cache, rollback=False):
+    journal = cache / PENDING
+    if not journal.is_file():
+        return False
+    state = json.loads(journal.read_text(encoding="utf-8"))
+    if not re.fullmatch(r"[a-f0-9]{32}", state.get("id", "")):
+        raise ValueError("Invalid pending migration transaction")
+    backup = cache / "starter-seed-backups" / state["id"]
+    stage = cache / f".starter-seed-stage-{state['id']}"
+    if not rollback and state.get("applied") and not state["rollback"] and confirmed(cache, state["id"]):
+        journal.unlink()
+        durable(cache)
+        shutil.rmtree(stage, ignore_errors=True)
+        return True
+
+    if not state["rollback"]:
+        state["rollback"] = True
+        write_journal(cache, state)
+    for index, (relative, staged, had_old) in reversed(list(enumerate(state["files"]))):
+        target = storage / relative
+        original = backup / relative
+        if exists(original):
+            if exists(target):
+                move(target, stage / f"discarded-{index}")
+            move(original, target)
+        elif not had_old and exists(target) and (staged is None or not exists(stage / staged)):
+            move(target, stage / f"discarded-{index}")
+
+    # Kodi is stopped. Restore the entire add-on catalog and its sidecars,
+    # including files first created by the failed activation.
+    snapshot = backup / "catalog"
+    for path in database_files(db_directories(storage)):
+        if not (snapshot / path.relative_to(storage)).is_file():
+            path.unlink()
+            durable(path.parent)
+    for relative in state["databases"]:
+        target = storage / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        temporary = target.with_name(target.name + ".ion-restore")
+        shutil.copy2(snapshot / relative, temporary)
+        durable(temporary)
+        temporary.replace(target)
+        durable(target.parent)
+
+    journal.unlink()
+    durable(cache)
+    shutil.rmtree(stage, ignore_errors=True)
+    print("Restored the pre-migration add-ons, runtime and Kodi catalog", flush=True)
+    return True
+
+def lock_cache(storage):
+    cache = storage / ".cache/ion-legacy"
+    cache.mkdir(parents=True, exist_ok=True)
+    lock = (cache / "starter-seed.lock").open("a")
+    fcntl.flock(lock, fcntl.LOCK_EX)
+    return cache, lock
+
+def externalhelper_upgrade(storage, repository):
+    """Recognize only the known revision-20 -> revision-21 handoff upgrade."""
+    addon = storage / ".kodi/addons/tools.externalhelper"
+    manifest = addon / "addon.xml"
+    utils = addon / "resources/lib/externalhelper/utils.py"
+    if not manifest.is_file() or not utils.is_file():
+        return False
+    if any(p.resolve() != p for p in (addon, manifest, utils)):
+        return False
+    try:
+        root = ET.parse(manifest).getroot()
+        old = root.get("version", "")
+        if root.get("id") != "tools.externalhelper" or not re.fullmatch(r"[0-9]+(?:\.[0-9]+)+\.20", old):
+            return False
+        if hashlib.sha256(utils.read_bytes()).hexdigest() != EXTERNALHELPER_20_SHA256:
+            print("Preserving modified ExternalHelper; HDR needs revision 21", flush=True)
+            return False
+        index = repository / "addons.xml.gz"
+        verified(index)
+        entries = [item.get("version") for item in ET.fromstring(gzip.decompress(index.read_bytes()))
+                   if item.get("id") == "tools.externalhelper"]
+        return entries == [old.rsplit(".", 1)[0] + ".21"]
+    except (OSError, ValueError, ET.ParseError) as error:
+        print(f"ExternalHelper upgrade not available: {error}", flush=True)
+        return False
+
+
+def migrate_locked(storage, repository, cache, refresh_helper=False, only_helper=False):
+    target = storage / ".kodi/addons"
+    target.mkdir(parents=True, exist_ok=True)
+    index = repository / "addons.xml.gz"
+    verified(index)
+    entries = {item.attrib["id"]: item.attrib["version"]
+               for item in ET.fromstring(gzip.decompress(index.read_bytes()))}
+    ident = uuid.uuid4().hex
+    backups = cache / "starter-seed-backups" / ident
+    backup_root = backups.parent
+    stage = cache / f".starter-seed-stage-{ident}"
+    stage.mkdir(mode=0o700)
+    requested = {}
+    files = []
+    journal = cache / PENDING
+    addons = ("tools.externalhelper",) if only_helper else ADDONS
+    try:
+        for addon in addons:
+            version = entries[addon]
+            if not version or any(c not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.+~_-" for c in version):
+                raise ValueError(f"{addon}: unexpected add-on version")
+            archive = repository / addon / f"{addon}-{version}.zip"
+            digest = verified(archive)
+
+            if exists(target / addon) and not (refresh_helper and addon == "tools.externalhelper"):
+                print(f"Preserving existing {addon}", flush=True)
+                continue
+            requested[addon] = {"digest": digest, "version": version}
+            extract_addon(archive, stage, addon, version)
+            (stage / addon / MANAGED).write_text(digest + "\n", encoding="ascii")
+
+
+        for addon in addons:
+            if exists(stage / addon):
+                files.append((target / addon, addon))
+
+        installed = cache / "starter-seed-installed"
+        if not files and installed.is_file() and confirmed(cache):
+            try:
+                previous = json.loads(installed.read_bytes())
+                if isinstance(previous, dict) and previous.get("addons") == requested:
+                    return False
+            except ValueError:
+                pass  # Older 014 stored a plain list of archive hashes.
+        payload = json.dumps(dict(transaction=ident, addons=requested), sort_keys=True)
+        (stage / "installed").write_text(payload, encoding="utf-8")
+        enabled = cache / "starter-seed-enabled"
+        files.extend(((installed, "installed"), (enabled, None), (enabled.with_suffix(".tmp"), None)))
+
+        # Save Kodi's catalog before publishing the pending transaction.
+        backups.mkdir(mode=0o700, parents=True)
+        databases = []
+        for source in database_files(db_directories(storage)):
+            relative = source.relative_to(storage)
+            snapshot = backups / "catalog" / relative
+            snapshot.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source, snapshot)
+            databases.append(str(relative))
+        sync_tree(stage)
+        sync_tree(backups)
+        durable(backup_root)
+        if os.stat(stage).st_dev != os.stat(target).st_dev:
+            raise RuntimeError("Migration stage and add-ons must use the same STORAGE filesystem")
+        state = dict(id=ident, files=[], databases=databases, applied=False, rollback=False)
+        for destination, staged in files:
+            if destination.parent.resolve() != destination.parent:
+                raise ValueError(f"Redirected migration path: {destination.parent}")
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            if os.stat(destination.parent).st_dev != os.stat(stage).st_dev:
+                raise RuntimeError(f"Separate migration filesystem: {destination}")
+            relative = destination.relative_to(storage)
+            if exists(destination):
+                (backups / relative).parent.mkdir(parents=True, exist_ok=True)
+            state["files"].append((str(relative), staged, exists(destination)))
+        sync_tree(backups)
+        write_journal(cache, state)
+
+        for destination, staged, old in state["files"]:
+            target = storage / destination
+            if old:
+                move(target, backups / destination)
+            if staged is not None:
+                move(stage / staged, target)
+        state["applied"] = True
+        write_journal(cache, state)
+        return True
+    except Exception:
+        if journal.is_file():
+            finish(storage, cache, rollback=True)
+        raise
+    finally:
+        if not journal.is_file():
+            shutil.rmtree(stage, ignore_errors=True)
+
+def run(*args, check=True, timeout=40):
+    return subprocess.run(args, check=check, timeout=timeout).returncode
+
+def monitor(storage):
+    cache, lock = lock_cache(storage)
+    with lock:
+        journal = cache / PENDING
+        if not journal.is_file():
+            return True
+        ident = json.loads(journal.read_text(encoding="utf-8"))["id"]
+    for _ in range(ACTIVATION_TIMEOUT):
+        if confirmed(cache, ident):
+            _, lock = lock_cache(storage)
+            with lock:
+                if confirmed(cache, ident):
+                    finish(storage, cache)
+                    return True
+        if not journal.is_file():
+            return True
+        time.sleep(1)
+    return False
+
+def rollback_running(storage):
+    cache, lock = lock_cache(storage)
+    with lock:
+        journal = cache / PENDING
+        if not journal.is_file():
+            return
+        state = json.loads(journal.read_text(encoding="utf-8"))
+        if confirmed(cache, state["id"]):
+            finish(storage, cache)
+            return
+    run("systemctl", "stop", "kodi.service")
+    cache, lock = lock_cache(storage)
+    with lock:
+        # A late acknowledgement can arrive while Kodi is shutting down.
+        finish(storage, cache)
+    run("systemctl", "daemon-reload")
+    run("systemctl", "start", "kodi.service")
+
+def handle_boot(storage, repository, marker):
+    cache, lock = lock_cache(storage)
+
+    with lock:
+        journal = cache / PENDING
+
+        if marker.exists():
+            if journal.is_file():
+                state = json.loads(journal.read_text())
+                if state["rollback"] or not state.get("applied"):
+                    raise RuntimeError("Starter recovery incomplete")
+            return
+
+        finish(storage, cache)
+
+        complete = confirmed(cache)
+        refresh_helper = externalhelper_upgrade(storage, repository)
+        if complete and not refresh_helper:
+            return
+
+        if not (repository / "addons.xml.gz").is_file():
+            return
+
+        migrate_locked(storage, repository, cache, refresh_helper=refresh_helper,
+                       only_helper=complete and refresh_helper)
+        marker.touch()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--repository",
+        type=Path,
+        default=Path("/usr/share/ion-legacy/starter-seed")
+    )
+
+    actions = parser.add_mutually_exclusive_group(required=True)
+    actions.add_argument("--once-per-boot", action="store_true")
+    actions.add_argument("--schedule", action="store_true")
+    actions.add_argument("--watch-activation", action="store_true")
+
+    args = parser.parse_args()
+    storage = Path("/storage")
+    cache = storage / ".cache/ion-legacy"
+
+    for path in (cache, storage / ".kodi/addons"):
+        if path.resolve() != path:
+            raise RuntimeError(f"Redirected starter path: {path}")
+
+    if args.once_per_boot:
+        handle_boot(
+            storage,
+            args.repository,
+            Path("/run/ion-legacy-starter-seed-ready")
+        )
+    elif args.watch_activation:
+        if not monitor(storage):
+            rollback_running(storage)
+    elif args.schedule:
+        if (cache / PENDING).exists():
+            run(
+                "systemd-run", "--quiet", "--collect",
+                "--on-active=1s",
+                "--timer-property=AccuracySec=1s",
+                "--unit=ion-starter-seed-activation",
+                "/usr/bin/python3",
+                str(Path(__file__).resolve()),
+                "--watch-activation"
+            )
+
+
+if __name__ == "__main__":
+    main()
