@@ -2,17 +2,33 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Copyright (C) 2026-present Team LibreELEC (https://libreelec.tv)
 
-systemctl stop kodi
-
 mydir=$(dirname "$0")
 
-if [ "${KODI_EXTERNAL_SESSION}" = "plain" ]; then
-  "${mydir}/start-plain-session" "$@"
-else
-  "${mydir}/start-wayland-session" "$@"
+if [ "${ION_EXTERNAL_X11:-0}" = "1" ]; then
+  # Capture the child which runs after Kodi and its log have been closed.
+  umask 077
+  mkdir -p /storage/.cache/ion-legacy
+  rm -f /storage/.cache/ion-legacy/last-external-app.log
+  exec >>/storage/.cache/ion-legacy/last-external-app.log 2>&1
+  printf 'ION X11 application start on DISPLAY=%s\n' "$DISPLAY"
+  if ! systemctl is-active --quiet xorg.service; then
+    echo "Xorg is inactive. Keeping Kodi running."
+    exit 1
+  fi
 fi
 
-if [ "$(systemctl is-system-running 2>/dev/null || true)" != "stopping" ]; then
-  systemctl start kodi
+systemctl stop kodi || exit $?
+
+result=0
+if [ "${KODI_EXTERNAL_SESSION}" = "plain" ]; then
+  "${mydir}/start-plain-session" "$@" || result=$?
+else
+  "${mydir}/start-wayland-session" "$@" || result=$?
 fi
+printf 'External application exit status: %s\n' "$result"
+
+if [ "$(systemctl is-system-running 2>/dev/null || true)" != "stopping" ]; then
+  systemctl start kodi || exit $?
+fi
+exit "$result"
 

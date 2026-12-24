@@ -18,9 +18,16 @@ PKG_ADDON_NAME="External programs helper"
 PKG_ADDON_ICON_NAME="HELPER"
 PKG_ADDON_ICON_SIZE="250"
 PKG_ADDON_PROJECTS="any !Generic-legacy"
+if [ "${DEVICE}" = "ION-legacy" ]; then
+  PKG_DEPENDS_TARGET="toolchain"
+  PKG_REV="21"
+fi
+
 PKG_ADDON_VERSION="${ADDON_VERSION}.${PKG_REV}"
 
 addon() {
+  [ "${DEVICE}" != "ION-legacy" ] || return 0
+
   mkdir -p "${ADDON_BUILD}/${PKG_ADDON_ID}/bin"
     cp -P $(get_install_dir seatd)/usr/bin/{seatd,seatd-launch} "${ADDON_BUILD}/${PKG_ADDON_ID}/bin"
     cp -P $(get_install_dir labwc)/usr/bin/labwc "${ADDON_BUILD}/${PKG_ADDON_ID}/bin"
@@ -45,4 +52,13 @@ addon() {
     patchelf --add-rpath '${ORIGIN}/../lib.private' "${ADDON_BUILD}/${PKG_ADDON_ID}/lib.private/"libwlroots*.so
     cp -L $(get_install_dir pango)/usr/lib/{libpango,libpangocairo,libpangoft2}-1.0.so.0 "${ADDON_BUILD}/${PKG_ADDON_ID}/lib.private"
     patchelf --add-rpath '${ORIGIN}/../lib.private' "${ADDON_BUILD}/${PKG_ADDON_ID}/lib.private/"libpangocairo-1.0.so.0
+}
+
+post_install_addon() {
+  local settings="${INSTALL}/resources/settings.xml"
+  if [ "${DEVICE}" = "ION-legacy" ]; then
+    xmlstarlet ed -L -d '//category[@id="VNC"]' "${settings}"
+  else
+    xmlstarlet ed -L -d '//category[@id="ion_legacy"]' "${settings}"
+  fi
 }

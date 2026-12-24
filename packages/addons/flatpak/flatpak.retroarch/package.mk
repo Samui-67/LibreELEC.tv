@@ -6,7 +6,7 @@ PKG_VERSION="0"
 PKG_REV="1"
 PKG_ARCH="aarch64 x86_64"
 PKG_LICENSE="GPL-3.0-or-later"
-PKG_SITE="https://supertuxkart.net/"
+PKG_SITE="https://www.retroarch.com/"
 PKG_DEPENDS_TARGET="toolchain"
 PKG_SHORTDESC="RetroArch"
 PKG_LONGDESC="This is the flatpak version of RetroArch.\nUse the Flatpak addon to update it."
@@ -22,6 +22,10 @@ PKG_ADDON_REQUIRES="tools.flatpak:0.0.0"
 
 PKG_IS_FLATPAK_ADDON="yes"
 PKG_FLATPAK_APPID="org.libretro.RetroArch"
+if [ "${DEVICE}" = "ION-legacy" ]; then
+  PKG_REV="3"
+  PKG_ADDON_REQUIRES="tools.flatpak:${ADDON_VERSION}.11"
+fi
 
 addon() {
   :

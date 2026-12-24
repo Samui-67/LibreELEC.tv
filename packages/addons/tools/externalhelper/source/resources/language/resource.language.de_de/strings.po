@@ -1,0 +1,196 @@
+msgid ""
+msgstr ""
+"Language: de_DE\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+
+msgctxt "#30300"
+msgid "ION Legacy external programs"
+msgstr "Externe Programme für ION Legacy"
+
+msgctxt "#30301"
+msgid "Session"
+msgstr "Sitzung"
+
+msgctxt "#30302"
+msgid "Automatic"
+msgstr "Automatisch"
+
+msgctxt "#30303"
+msgid "An active X11 session is required on ION Legacy."
+msgstr "Für ION Legacy ist eine aktive X11-Sitzung erforderlich."
+
+msgctxt "#30304"
+msgid "Could not start the external session. See the system journal."
+msgstr "Die externe Sitzung konnte nicht gestartet werden. Details stehen im Systemjournal."
+
+msgctxt "#30305"
+msgid "Use the application default"
+msgstr "Anwendungsvorgabe verwenden"
+
+msgctxt "#30306"
+msgid "Refresh rate"
+msgstr "Bildwiederholfrequenz"
+
+msgctxt "#30307"
+msgid "Retain the current mode"
+msgstr "Aktuellen Modus beibehalten"
+
+msgctxt "#30308"
+msgid "Graphics backend"
+msgstr "Grafikbackend"
+
+msgctxt "#30309"
+msgid "GPU rendering"
+msgstr "GPU-Rendering"
+
+msgctxt "#30310"
+msgid "Video decoding"
+msgstr "Videodecodierung"
+
+msgctxt "#30311"
+msgid "Software decoding (Chromium apps)"
+msgstr "Softwaredecodierung (Chromium-Anwendungen)"
+
+msgctxt "#30312"
+msgid "Display resolution"
+msgstr "Bildschirmauflösung"
+
+msgctxt "#30313"
+msgid "HDMI audio handoff"
+msgstr "Automatische HDMI-Audioübergabe"
+
+msgctxt "#30314"
+msgid "Audio output"
+msgstr "Audioausgang"
+
+msgctxt "#30315"
+msgid "NVIDIA HDMI"
+msgstr "NVIDIA-HDMI"
+
+msgctxt "#30316"
+msgid "Use the Kodi audio output"
+msgstr "Kodi-Audioausgang verwenden"
+
+msgctxt "#30317"
+msgid "Use the existing PulseAudio output"
+msgstr "Vorhandenen PulseAudio-Ausgang verwenden"
+
+msgctxt "#30318"
+msgid "PCM sample rate"
+msgstr "PCM-Abtastrate"
+
+msgctxt "#30319"
+msgid "PCM channels"
+msgstr "PCM-Kanäle"
+
+msgctxt "#30320"
+msgid "Prefer H.264 in VacuumTube"
+msgstr "H.264 in VacuumTube bevorzugen"
+
+msgctxt "#30321"
+msgid "Use the VacuumTube setting"
+msgstr "VacuumTube-Einstellung verwenden"
+
+msgctxt "#30322"
+msgid "Prefer H.264"
+msgstr "H.264 bevorzugen"
+
+msgctxt "#30323"
+msgid "Allow all application codecs"
+msgstr "Alle Anwendungscodecs zulassen"
+
+msgctxt "#30324"
+msgid "Return to Kodi"
+msgstr "Rückkehr zu Kodi"
+
+msgctxt "#30325"
+msgid "Restart Kodi after audio and display restore"
+msgstr "Kodi nach Audio- und Bildschirmwiederherstellung starten"
+
+msgctxt "#30326"
+msgid "Keep idle Kodi open when sharing audio and display"
+msgstr "Inaktives Kodi bei gemeinsamem Audio und Bildschirm geöffnet lassen"
+
+msgctxt "#30327"
+msgid "ANGLE OpenGL / Firefox WebRender"
+msgstr "ANGLE/OpenGL oder Firefox-WebRender"
+
+msgctxt "#30328"
+msgid "Display and graphics"
+msgstr "Bildschirm und Grafik"
+
+msgctxt "#30329"
+msgid "HDMI and playback"
+msgstr "HDMI und Wiedergabe"
+
+msgctxt "#30330"
+msgid "X11"
+msgstr "X11"
+
+msgctxt "#30332"
+msgid "1280 × 720"
+msgstr "1280 × 720"
+
+msgctxt "#30333"
+msgid "1920 × 1080"
+msgstr "1920 × 1080"
+
+msgctxt "#30334"
+msgid "23.98 Hz"
+msgstr "23.98 Hz"
+
+msgctxt "#30335"
+msgid "24.00 Hz"
+msgstr "24.00 Hz"
+
+msgctxt "#30336"
+msgid "25.00 Hz"
+msgstr "25.00 Hz"
+
+msgctxt "#30337"
+msgid "29.97 Hz"
+msgstr "29.97 Hz"
+
+msgctxt "#30338"
+msgid "30.00 Hz"
+msgstr "30.00 Hz"
+
+msgctxt "#30339"
+msgid "50.00 Hz"
+msgstr "50.00 Hz"
+
+msgctxt "#30340"
+msgid "59.94 Hz"
+msgstr "59.94 Hz"
+
+msgctxt "#30341"
+msgid "60.00 Hz"
+msgstr "60.00 Hz"
+
+msgctxt "#30342"
+msgid "44.1 kHz"
+msgstr "44.1 kHz"
+
+msgctxt "#30343"
+msgid "48 kHz"
+msgstr "48 kHz"
+
+msgctxt "#30344"
+msgid "Stereo"
+msgstr "Stereo"
+
+msgctxt "#30345"
+msgid "5.1"
+msgstr "5.1"
+
+msgctxt "#30346"
+msgid "7.1"
+msgstr "7.1"
+
+msgctxt "#30347"
+msgid "Chrome and VacuumTube root compatibility"
+msgstr "Root-Kompatibilität für Chrome und VacuumTube"
+
+msgctxt "#30348"
+msgid "Chrome and VacuumTube reject the root account used by LibreELEC. Compatibility mode keeps the Flatpak sandbox and turns off Chromium's additional sandbox. This reduces browser isolation. Enable for these two applications?"
+msgstr "Chrome und VacuumTube verweigern den Start unter dem von LibreELEC verwendeten Root-Konto. Der Kompatibilitätsmodus verwendet weiterhin die Flatpak-Sandbox und schaltet die zusätzliche Chromium-Sandbox aus. Das verringert die Browser-Isolation. Für diese beiden Anwendungen aktivieren?"

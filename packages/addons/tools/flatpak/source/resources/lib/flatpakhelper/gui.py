@@ -2,6 +2,7 @@
 # Copyright (C) 2026-present Team LibreELEC (https://libreelec.tv)
 
 import os
+import subprocess
 from contextlib import contextmanager
 
 import xbmc
@@ -92,9 +93,10 @@ class FlatpakGui:
             return True
 
         with self.progress_dialog(self.ls(30019).format(name=name)):
+            scope = self.flatpak.app_scope(appid)
             ok = self.flatpak.update(appid)
             if ok:
-                ok = self.flatpak.uninstall_unused()
+                ok = self.flatpak.uninstall_unused(scope)
 
         if not ok:
             self.toast_error(self.ls(30006).format(name=name))
@@ -116,9 +118,10 @@ class FlatpakGui:
         delete_data = xbmcgui.Dialog().yesno(self.addon_name, self.ls(30009).format(name=name))
 
         with self.progress_dialog(self.ls(30020).format(name=name)):
+            scope = self.flatpak.app_scope(appid)
             ok = self.flatpak.uninstall(appid, delete_data=delete_data)
             if ok:
-                ok = self.flatpak.uninstall_unused()
+                ok = self.flatpak.uninstall_unused(scope)
 
         if not ok:
             self.toast_error(self.ls(30010).format(name=name))
@@ -132,6 +135,29 @@ class FlatpakGui:
         if not ok:
             self.toast_error(self.ls(30013).format(remote=remote))
         return ok
+
+    def prepare_graphics_runtime(self, appid: str) -> bool:
+        # The managed launcher previously returned before the normal start
+        # confirmation if the exact NVIDIA extension was absent.
+        try:
+            requirement = self.flatpak.required_graphics_runtime(appid)
+            if requirement is None:
+                return True
+            scope, driver = requirement
+            if self.flatpak.graphics_runtime_present(scope, driver):
+                return True
+            name = f"Flatpak GL ({driver})"
+            if not xbmcgui.Dialog().yesno(self.addon_name, self.ls(30000).format(name=name)):
+                return False
+            with self.progress_dialog(self.ls(30018).format(name=name)):
+                ok = self.flatpak.install_graphics_runtime(scope, driver)
+            if not ok:
+                self.toast_error(self.ls(30001).format(name=name))
+            return ok
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            xbmc.log(f'ION Flatpak graphics runtime preparation failed: {error}', xbmc.LOGERROR)
+            self.toast_error(str(error))
+            return False
 
     def start(
         self,
@@ -166,6 +192,9 @@ class FlatpakGui:
             ok = self.confirm_and_install(appid, remote, name)
             if not ok:
                 return False
+
+        if not self.prepare_graphics_runtime(appid):
+            return False
 
         return self.flatpak.start(
             appid=appid,

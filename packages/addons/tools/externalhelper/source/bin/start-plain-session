@@ -2,7 +2,11 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Copyright (C) 2026-present Team LibreELEC (https://libreelec.tv)
 
+session_home=${HOME:-/storage}
 . /etc/profile
+if [ "${ION_EXTERNAL_MANAGED:-0}" = "1" ]; then
+  export HOME="$session_home"
+fi
 
 if [ -n "${KODI_KEYBOARD_LAYOUT}" ]; then
   export XKB_DEFAULT_LAYOUT="${KODI_KEYBOARD_LAYOUT}"
@@ -11,5 +15,27 @@ fi
 export XDG_RUNTIME_DIR="/run/user/$(id -u)"
 mkdir -p "${XDG_RUNTIME_DIR}"
 chmod 0700 "${XDG_RUNTIME_DIR}"
+
+
+if [ "${ION_EXTERNAL_MANAGED:-0}" = "1" ]; then
+  case "${1##*/}" in
+    flatpak-run-wrapper) exec "$@" ;;
+    *) exec dbus-run-session -- "$@" ;;
+  esac
+fi
+
+if [ "${ION_EXTERNAL_X11:-0}" = "1" ] && [ "${KODI_FLATPAK_PULSEAUDIO:-no}" = "yes" ]; then
+  case "${KODI_AUDIO_DEVICE-}" in
+    ALSA:*)
+      device=${KODI_AUDIO_DEVICE#ALSA:}
+      if sink_id=$(pactl load-module module-alsa-sink "device=$device" sink_name=ion_legacy_external); then
+        export ION_EXTERNAL_PULSE_SINK=ion_legacy_external
+        trap 'pactl unload-module "$sink_id"' EXIT
+      else
+        echo "PulseAudio could not open the ALSA output selected in Kodi."
+      fi
+      ;;
+  esac
+fi
 
 dbus-run-session -- "$@"
