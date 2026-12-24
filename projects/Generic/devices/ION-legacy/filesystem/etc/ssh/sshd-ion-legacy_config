@@ -1,0 +1,10 @@
+PubkeyAuthentication yes
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PermitRootLogin prohibit-password
+PermitEmptyPasswords no
+AllowUsers root
+AuthorizedKeysFile /storage/.ssh/authorized_keys
+StrictModes yes
+DisableForwarding yes
+Subsystem sftp internal-sftp

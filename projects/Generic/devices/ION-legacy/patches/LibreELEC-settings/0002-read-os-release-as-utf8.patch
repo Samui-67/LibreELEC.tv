@@ -1,0 +1,19 @@
+Subject: [PATCH] Settings: read os-release using UTF-8
+
+Read the operating system identification file explicitly as UTF-8 so the result does not depend on the process locale.
+
+Integration: Samui-67 (ION Legacy)
+Origin: https://github.com/Samui-67/LibreELEC.tv/commit/8797a02f9f94b632cc9ddfa4c55ec10795cb151e
+
+diff --git a/resources/lib/oe.py b/resources/lib/oe.py
+--- a/resources/lib/oe.py
++++ b/resources/lib/oe.py
+@@ -742,7 +742,7 @@
+     os_release_fields = re.compile(r'(?!#)(?P<key>.+)=(?P<quote>[\'\"]?)(?P<value>.+)(?P=quote)$')
+     os_release_unescape = re.compile(r'\\(?P<escaped>[\'\"\\])')
+     try:
+-        with open('/etc/os-release') as f:
++        with open('/etc/os-release', encoding='utf-8') as f:
+             info = {}
+             for line in f:
+                 m = re.match(os_release_fields, line)
