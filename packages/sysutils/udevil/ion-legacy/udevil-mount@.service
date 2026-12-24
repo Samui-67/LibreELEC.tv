@@ -1,0 +1,15 @@
+[Unit]
+Description=Mount removable ION Legacy media on %I
+BindsTo=dev-%i.device
+After=dev-%i.device
+RequiresMountsFor=/flash /storage
+
+[Service]
+Type=oneshot
+ExecCondition=/usr/lib/ion-legacy/removable-media %I
+ExecStart=/usr/lib/ion-legacy/removable-media %I mount
+ExecStop=-/usr/bin/udevil --umount /dev/%I
+ExecStartPost=-/usr/lib/ion-legacy/removable-media %I notify
+ExecStartPost=-/usr/lib/samba/samba-autoshare
+ExecStopPost=-/usr/lib/samba/samba-autoshare
+RemainAfterExit=yes
