@@ -1,0 +1,11 @@
+[Unit]
+Description=Select the Atom 330 clock modulation policy
+Before=kodi.service
+ConditionKernelCommandLine=!installer
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/ion-legacy/cpu-policy
+
+[Install]
+WantedBy=kodi.target

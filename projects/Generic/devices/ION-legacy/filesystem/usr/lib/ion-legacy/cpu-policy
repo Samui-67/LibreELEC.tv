@@ -1,0 +1,22 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+
+grep -Eq '^model name[[:space:]]*:.*Intel.*Atom.*CPU[[:space:]]+330([[:space:]]|$)' /proc/cpuinfo ||
+  exit 0
+
+# p4-clockmod changes the software duty cycle. Use its top permitted state
+# without writing thermal limits, MSRs, firmware settings or idle policies.
+status=0
+for policy in /sys/devices/system/cpu/cpufreq/policy*; do
+  [ -r "$policy/scaling_driver" ] || continue
+  read -r driver < "$policy/scaling_driver"
+  [ "$driver" = p4-clockmod ] || continue
+  if grep -qw performance "$policy/scaling_available_governors"; then
+    if printf '%s\n' performance > "$policy/scaling_governor"; then
+      printf '%s\n' "${policy##*/}: p4-clockmod performance governor"
+    else
+      status=1
+    fi
+  fi
+done
+exit "$status"
