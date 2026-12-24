@@ -302,6 +302,10 @@ load_splash() {
     progress "Loading bootsplash"
 
     if [ -e /dev/fb0 ]; then
+      if [ -f /splash/splash.conf ]; then
+        . /splash/splash.conf
+      fi
+
       # Set framebuffer to a custom resolution and/or fallback to default resolution (1024x768-32), if required.
       if [ ! "$SWITCH_FRAMEBUFFER" = "no" ]; then
         if [ "$SWITCH_FRAMEBUFFER" = "1080" ]; then
@@ -319,11 +323,6 @@ load_splash() {
         if [ "$set_default_res" = "yes" ]; then
           fbset -g 1024 768 1024 768 32
         fi
-      fi
-
-      # load splash
-      if [ -f /splash/splash.conf ]; then
-        . /splash/splash.conf
       fi
 
       # Select splash image based on current native resolution
@@ -344,7 +343,17 @@ load_splash() {
       fi
 
       if [ -n "$SPLASHIMAGE" ] && [ -f "$SPLASHIMAGE" ]; then
-        ply-image $SPLASHIMAGE > /dev/null 2>&1
+        local splash_status=0
+        ply-image "$SPLASHIMAGE" > /dev/null 2>&1 || splash_status=$?
+        if [ "${ION_SPLASH_AUDIT:-no}" = "yes" ]; then
+          local splash_geometry splash_driver
+          splash_geometry="$(fbset 2>/dev/null | awk '/geometry/ { print $2 "x" $3 " depth=" $6; exit }')"
+          splash_driver="$(cat /sys/class/graphics/fb0/name 2>/dev/null)"
+          if [ -w /dev/kmsg ]; then
+            printf 'ION_BOOT_SPLASH geometry=%s driver=%s image=%s draw_exit=%s\n' \
+              "${splash_geometry:-unknown}" "${splash_driver:-unknown}" "$SPLASHIMAGE" "$splash_status" >/dev/kmsg || :
+          fi
+        fi
       fi
 
       debug_msg "Framebuffer vertical res: $vres"

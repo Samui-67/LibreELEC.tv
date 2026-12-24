@@ -270,24 +270,67 @@ do_install_quick() {
     # configuring bootloader
     msg_progress_install "80" "Setup bootloader with boot label = $DISKLABEL_SYSTEM and disk label = $DISKLABEL_STORAGE"
     mkdir -p $TMPDIR/part1/EFI/BOOT
+    ION_BOOT_PROMPT=0
+    ION_BOOT_TIMEOUT=""
+    ION_GRUB_TIMEOUT=0
+    ION_GRUB_PAYLOAD=""
+    if grep -qx 'DISTRO_DEVICE="ION-legacy"' /etc/os-release; then
+      ION_BOOT_PROMPT=1
+      ION_BOOT_TIMEOUT="TIMEOUT 30"
+      ION_GRUB_TIMEOUT=3
+      ION_GRUB_PAYLOAD="set gfxpayload=1920x1080,1280x720,auto"
+    fi
     cat << EOF > $TMPDIR/part1/syslinux.cfg
 DEFAULT linux
-PROMPT 0
+PROMPT $ION_BOOT_PROMPT
+$ION_BOOT_TIMEOUT
 
 LABEL linux
  KERNEL /KERNEL
  APPEND boot=UUID=$UUID_SYSTEM disk=UUID=$UUID_STORAGE $SYSLINUX_PARAMETERS quiet
 EOF
 
+    # Mirror the private image recovery and diagnostic video entries.
+    if grep -qx 'DISTRO_DEVICE="ION-legacy"' /etc/os-release; then
+      ION_VIDEO_TEST_ARGS="$(printf '%s\n' "$SYSLINUX_PARAMETERS" | sed 's/^vga=0x318 /vga=ask /')"
+      ION_EFI_HD_ARGS="$(printf '%s\n' "$SYSLINUX_PARAMETERS" | sed 's/video=efifb:auto/video=efifb:1920x1080/')"
+      ION_VIDEO_SAFE_ARGS="$(printf '%s\n' "$SYSLINUX_PARAMETERS" | sed 's/ video=efifb:auto//')"
+      cat << EOF >> $TMPDIR/part1/syslinux.cfg
+
+LABEL linux-video
+ KERNEL /KERNEL
+ APPEND boot=UUID=$UUID_SYSTEM disk=UUID=$UUID_STORAGE $ION_VIDEO_TEST_ARGS quiet
+
+LABEL linux-efi-hd
+ KERNEL /KERNEL
+ APPEND boot=UUID=$UUID_SYSTEM disk=UUID=$UUID_STORAGE $ION_EFI_HD_ARGS quiet
+
+LABEL linux-safe
+ KERNEL /KERNEL
+ APPEND boot=UUID=$UUID_SYSTEM disk=UUID=$UUID_STORAGE $ION_VIDEO_SAFE_ARGS quiet
+EOF
+    fi
+
     cat << EOF > $TMPDIR/part1/EFI/BOOT/grub.cfg
-set timeout="0"
+set timeout="$ION_GRUB_TIMEOUT"
 set default="@DISTRONAME@"
 
 menuentry "@DISTRONAME@" {
+	$ION_GRUB_PAYLOAD
 	search --set -f /KERNEL
 	linux /KERNEL boot=UUID=$UUID_SYSTEM disk=UUID=$UUID_STORAGE quiet
 }
 EOF
+
+    if grep -qx 'DISTRO_DEVICE="ION-legacy"' /etc/os-release; then
+      cat << EOF >> $TMPDIR/part1/EFI/BOOT/grub.cfg
+menuentry "@DISTRONAME@ (safe video)" {
+	unset gfxpayload
+	search --set -f /KERNEL
+	linux /KERNEL boot=UUID=$UUID_SYSTEM disk=UUID=$UUID_STORAGE quiet
+}
+EOF
+    fi
 
     # uefi boot / hybrid mode
     cp /usr/share/syslinux/bootx64.efi $TMPDIR/part1/EFI/BOOT
