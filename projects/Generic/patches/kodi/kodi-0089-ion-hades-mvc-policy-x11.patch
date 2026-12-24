@@ -1,0 +1,56 @@
+Subject: [PATCH] VideoPlayer: retain MVC playback policy with a safe X11 fallback
+
+Retain the never/automatic/always setting policy while avoiding the unavailable stereo-display query on X11. Automatic second-view selection therefore remains disabled until display detection is available.
+
+Attribution: Adapted from Hades kodi-9124 playback policy and Hades disc selection work; original Kodi/Hades authorship retained.
+Integration: Samui-67 (ION Legacy; AI-assisted metadata normalization).
+Origin: https://github.com/Samui-67/LibreELEC.tv/commit/f273e223c8f12262739a358d492d0150dc87a0d8
+Hades source reference: https://github.com/hadesdevls/LibreELEC-Hades/tree/221ceeda886afcf69747b9f8226c9f792a3f68d2/projects/Generic/patches/kodi/x86
+
+diff --git a/xbmc/cores/VideoPlayer/MultiviewChoice.h b/xbmc/cores/VideoPlayer/MultiviewChoice.h
+--- a/xbmc/cores/VideoPlayer/MultiviewChoice.h
++++ b/xbmc/cores/VideoPlayer/MultiviewChoice.h
+@@ -167,6 +167,20 @@
+       return true;
+   }
+   return false;
++}
++
++//! Hades MVC setting: never, automatic on a stereo display, always.
++inline constexpr int SETTING_OFF = 0;
++inline constexpr int SETTING_AUTOMATIC = 1;
++inline constexpr int SETTING_ALWAYS = 2;
++
++/*!
++ * \brief Whether MVC's second view is allowed by the playback setting.
++ * Original policy from Hades kodi-9124.
++ */
++constexpr bool Allowed(int setting, bool stereoDisplay)
++{
++  return setting == SETTING_ALWAYS || (setting == SETTING_AUTOMATIC && stereoDisplay);
+ }
+
+ //! Which eye the base view of a stream is
+diff --git a/xbmc/cores/VideoPlayer/MultiviewDisc.cpp b/xbmc/cores/VideoPlayer/MultiviewDisc.cpp
+--- a/xbmc/cores/VideoPlayer/MultiviewDisc.cpp
++++ b/xbmc/cores/VideoPlayer/MultiviewDisc.cpp
+@@ -13,7 +13,6 @@
+ #include "guilib/StereoscopicsManager.h"
+ #include "settings/Settings.h"
+ #include "settings/SettingsComponent.h"
+-#include "windowing/WinSystem.h"
+
+ extern "C"
+ {
+@@ -35,10 +34,9 @@
+   }
+
+   const int setting = settings->GetInt(CSettings::SETTING_VIDEOPLAYER_HADES3DMVC);
+-  CWinSystemBase* const winSystem = CServiceBroker::GetWinSystem();
+
+   Player player;
+-  player.allowed = Allowed(setting, winSystem && winSystem->HasStereoDisplay());
++  player.allowed = Allowed(setting, false);
+   player.decoder = avcodec_find_decoder_by_name(DECODER_NAME) != nullptr;
+   player.mono = settings->GetInt(CSettings::SETTING_VIDEOPLAYER_STEREOSCOPICPLAYBACKMODE) ==
+                 STEREOSCOPIC_PLAYBACK_MODE_MONO;
