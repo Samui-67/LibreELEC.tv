@@ -11,7 +11,18 @@ if [ -z "${REUSABLE_CACHE}" ]; then
   trap 'rm -rf "${REUSABLE_CACHE}"' EXIT
 fi
 
+# Keep package payload permissions independent of a private caller umask.
+if [ "${PROJECT:-}" = "Generic" ] && [ "${DEVICE:-}" = "ION-legacy" ]; then
+  umask 022
+fi
+
 . config/options "${1}"
+
+# Apply normal permissions after project/device configuration.
+if [ "${PROJECT:-}" = "Generic" ] && [ "${DEVICE:-}" = "ION-legacy" ]; then
+  umask 022
+fi
+
 
 record_timestamp BUILD_BEGIN
 
