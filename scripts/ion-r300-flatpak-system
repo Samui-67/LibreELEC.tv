@@ -1,0 +1,81 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-2.0-only
+# U503: reuse the universal build/inventory gate and deliver only KERNEL/SYSTEM.
+set -uo pipefail
+root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd) || exit 1
+mkdir -p "$HOME/Downloads" || exit 1
+log=$(mktemp "$HOME/Downloads/U503-R300-System-$(date +%Y%m%d-%H%M%S)-XXXXXX.log") || exit 1
+main() {
+  set -euo pipefail
+  cd "$root"
+  test "$(git branch --show-current)" = ion-legacy-kernel7
+  export ION_R300_FLATPAK_BUNDLE_DIR="$HOME/Downloads"
+  (
+    cd "$ION_R300_FLATPAK_BUNDLE_DIR"
+    cat <<'HASHES' | sha256sum -c
+2c2f06f983489575bf11356f425471099429b2ccf3bf3c057dbd9934f6dc33c3  U501-ion-r300-dri2-26.08.flatpak
+95885f4ca18940da8c75a471be34e5bf8e355a4d5ade0f99eecbd5c1bdf4f649  U501-ion-r300-dri2-25.08.flatpak
+HASHES
+  )
+  reference="target/LibreELEC-ION-legacy.x86_64-13.0-devel-20261222213139-80b0115.system"
+  test -s "$reference"
+  printf '%s  %s\n' 2660f94ea58f09f0f1a1fc9f3d5f9d4eaa060c00d16085f363a29f7940cecf9d "$reference" | sha256sum -c
+  python3 tests/test-ion-r300-flatpak-session.py
+  bash tests/test-ion-crystalhd-detect.sh
+  head=$(git rev-parse HEAD)
+  marker=$(mktemp)
+  trap 'rm -f -- "$marker"' EXIT
+  bash scripts/ion-universal-build --reference "$reference"
+  mapfile -d '' -t outputs < <(find target -maxdepth 1 -type f -name "LibreELEC-ION-legacy.x86_64-*-${head:0:7}.system" -newer "$marker" -print0)
+  (( ${#outputs[@]} == 1 ))
+  system=${outputs[0]}
+  kernel=${system%.system}.kernel
+  test -s "$kernel"
+  unsquash=$(command -v unsquashfs || true)
+  if [[ -z "$unsquash" ]]; then unsquash="$root/build.LibreELEC-ION-legacy.x86_64-13.0-devel/toolchain/bin/unsquashfs"; fi
+  test -x "$unsquash"
+  for branch in 26.08 25.08; do
+    file="U501-ion-r300-dri2-$branch.flatpak"
+    expected=$(sha256sum "$ION_R300_FLATPAK_BUNDLE_DIR/$file" | awk '{print $1}')
+    actual=$("$unsquash" -cat "$system" "usr/share/ion-legacy/r300-flatpak/$file" | sha256sum | awk '{print $1}')
+    test "$actual" = "$expected"
+    echo "SYSTEM_BUNDLE_$branch=$actual PASS"
+  done
+  for helper in external-session flatpak-gl-policy r300-flatpak-runtime crystalhd-detect; do
+    path="usr/lib/ion-legacy/$helper"
+    expected=$(sha256sum "projects/Generic/devices/ION-legacy/filesystem/$path" | awk '{print $1}')
+    actual=$("$unsquash" -cat "$system" "$path" | sha256sum | awk '{print $1}')
+    test "$actual" = "$expected"
+    echo "SYSTEM_HELPER_$helper=PASS"
+  done
+  # Only the read-only PCI discovery is included at U504. Verify its
+  # rule and service as well; no experimental driver may be installed.
+  for path in usr/lib/udev/rules.d/85-ion-crystalhd.rules usr/lib/systemd/system/ion-crystalhd-detect.service; do
+    expected=$(sha256sum "projects/Generic/devices/ION-legacy/filesystem/$path" | awk '{print $1}')
+    actual=$("$unsquash" -cat "$system" "$path" | sha256sum | awk '{print $1}')
+    test "$actual" = "$expected"
+    echo "SYSTEM_CRYSTALHD_DETECTION_FILE=$path PASS"
+  done
+  manifest=$("$unsquash" -ll "$system")
+  if grep -E '/crystalhd[.]ko([.](xz|zst|gz))?([[:space:]]|$)' <<< "$manifest"; then
+    echo "Unexpected experimental CrystalHD module in SYSTEM." >&2
+    return 1
+  fi
+  unset manifest
+  echo "CRYSTALHD_AUTODETECTION=PASS (decoder not enabled)"
+  # The image must not unexpectedly shrink versus the complete accepted image.
+  (( $(stat -c %s "$system") >= $(stat -c %s "$reference") ))
+  dest=$(mktemp -d "$HOME/Downloads/ION-U503-XXXXXXXX")
+  cp -- "$kernel" "$dest/KERNEL"
+  cp -- "$system" "$dest/SYSTEM"
+  cmp -s "$kernel" "$dest/KERNEL"
+  cmp -s "$system" "$dest/SYSTEM"
+  ls -lh "$dest/KERNEL" "$dest/SYSTEM"
+  sha256sum "$dest/KERNEL" "$dest/SYSTEM"
+  echo "OUTPUT=$dest"
+  echo 'U503_IMAGE_GATE=PASS (actual app playback pending)'
+}
+( main ) 2>&1 | tee "$log"
+rc=( "${PIPESTATUS[@]}" )
+echo "LOG: $log"
+if (( rc[0] || rc[1] )); then echo 'U503 IMAGE GATE FAILED; do not install.' >&2; exit 1; fi

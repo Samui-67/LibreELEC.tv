@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-2.0-only
+# Read-only diagnostic from the build host; no installation or profile changes.
+set -uo pipefail
+host=${1:-192.168.178.56}
+[[ "$host" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 2
+mkdir -p "$HOME/Downloads" || exit 1
+log=$(mktemp "$HOME/Downloads/U498-R300-Flatpak-$(date +%Y%m%d-%H%M%S)-XXXXXX.log") || exit 1
+ssh -o ConnectTimeout=10 "root@$host" 'sh -s' <<'REMOTE' 2>&1 | tee "$log"
+echo "=== DEVICE AND NATIVE XORG ==="
+date -Is
+uname -a
+cat /run/libreelec/ion-gpu-stack 2>/dev/null
+lspci -nnk 2>/dev/null
+ls -l /dev/dri /dev/crystalhd* 2>/dev/null
+for f in /var/log/Xorg.0.log /storage/.local/share/xorg/Xorg.0.log; do
+  [ -r "$f" ] || continue
+  grep -Ei 'DRI[23]|AIGLX|glamor|r300|radeon|llvmpipe|swrast|direct rendering' "$f" | tail -n 100
+done
+echo "=== FLATPAK RUNTIME AND EXTENSIONS ==="
+export PATH="/storage/.kodi/addons/tools.flatpak/bin:$PATH"
+fp=$(command -v flatpak) || { echo "Flatpak binary missing"; exit 1; }
+"$fp" --gl-drivers
+"$fp" list --system --runtime --columns=ref
+for app in com.google.Chrome org.mozilla.firefox rocks.shy.VacuumTube org.libretro.RetroArch; do
+  echo "--- $app ---"
+  runtime=$("$fp" info --system --show-runtime "$app" 2>/dev/null) || { echo "Not installed (system)"; continue; }
+  printf 'RUNTIME=%s\n' "$runtime"
+  "$fp" info --system --show-location "$runtime"
+  branch=${runtime##*/}
+  ext="org.freedesktop.Platform.GL.default/x86_64/$branch"
+  d=$("$fp" info --system --show-location "$ext" 2>/dev/null)
+  if [ -n "$d" ]; then
+    echo "GL_DEFAULT=$d"
+    find "$d/files" \( -name '*r300*' -o -name '*gallium*' -o -name '*swrast*' -o -name '*GLX_mesa*' \) -print
+  else
+    echo "No default GL extension with matching branch; inspect declared metadata."
+  fi
+  "$fp" info --system --show-metadata "$runtime" | sed -n '/^\[Extension .*Platform.GL\]/,/^\[/p'
+done
+echo "=== ACTIVE APP GRAPHICS LIBRARIES (if playing) ==="
+for p in /proc/[0-9]*; do
+  [ -r "$p/comm" ] || continue
+  name=$(cat "$p/comm" 2>/dev/null)
+  case "$name" in chrome*|electron*|firefox*|WebExtensions|retroarch*|vacuumtube*|VacuumTube*)
+    echo "PID=${p##*/} COMM=$name"
+    grep -Ei 'r300|gallium|libGLX|libEGL|libva|swrast|radeon|crystalhd' "$p/maps" 2>/dev/null | awk '{print $NF}' | sort -u
+    ;;
+  esac
+done
+echo "=== RECENT EXTERNAL SESSION GRAPHICS MESSAGES ==="
+journalctl -b -u kodi-run-external.service -u ion-chrome-private.service -u ion-vacuumtube-private.service --no-pager -n 300 | grep -Ei 'egl|glx|mesa|dri|r300|radeon|vaapi|vdpau|gpu|render|driver' | tail -n 100
+echo "PROBE_COMPLETE (loaded libraries alone do not prove GPU rendering or video decoding)"
+REMOTE
+rc=( "${PIPESTATUS[@]}" )
+echo "LOG: $log"
+if (( rc[0] || rc[1] )); then exit 1; fi
