@@ -20,3 +20,11 @@ makeinstall_target() {
   cp ${PKG_LIBPATH} ${SYSROOT_PREFIX}/usr/lib/${PKG_LIBNAME}
   echo "set(${PKG_LIBVAR} ${SYSROOT_PREFIX}/usr/lib/${PKG_LIBNAME})" >${SYSROOT_PREFIX}/usr/lib/cmake/${PKG_NAME}/${PKG_NAME}-config.cmake
 }
+
+pre_make_target() {
+  if [ "${DEVICE}" = "ION-legacy" ]; then
+    # Keep baseline x86-64 ISA and avoid optional instructions on Bonnell.
+    export CFLAGS="${CFLAGS} -mtune=bonnell -DDYNAMIC_BMI2=0"
+    export CXXFLAGS="${CXXFLAGS} -mtune=bonnell -DDYNAMIC_BMI2=0"
+  fi
+}

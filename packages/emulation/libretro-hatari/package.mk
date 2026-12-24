@@ -18,6 +18,11 @@ PKG_LIBVAR="HATARI_LIB"
 PKG_MAKE_OPTS_TARGET="-C ../ -f Makefile.libretro"
 
 pre_make_target() {
+  if [ "${DEVICE}" = "ION-legacy" ]; then
+    # Keep x86-64 baseline ISA, tune code generation for the original Atom.
+    export CFLAGS="${CFLAGS} -mtune=bonnell"
+    export CXXFLAGS="${CXXFLAGS} -mtune=bonnell"
+  fi
   MAKEFLAGS+=" GIT_VERSION=\"\\ ${PKG_VERSION:0:7}\""
   if [ "${ARCH}" = "arm" ]; then
     CFLAGS+=" -DNO_ASM -DARM -D__arm__ -DARM_ASM -DNOSSE -DARM_HARDFP"

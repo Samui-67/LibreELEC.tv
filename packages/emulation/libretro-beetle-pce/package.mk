@@ -18,6 +18,12 @@ PKG_LIBPATH="${PKG_LIBNAME}"
 PKG_LIBVAR="BEETLE-FAST_LIB"
 
 pre_make_target() {
+  if [ "${DEVICE}" = "ION-legacy" ]; then
+    # The bundled Zstd has an optional BMI2/LZCNT decoder selected at runtime.
+    # Bonnell never uses it. Keep the generic decoder and all CHD support.
+    export CFLAGS="${CFLAGS} -mtune=bonnell -DDYNAMIC_BMI2=0"
+    export CXXFLAGS="${CXXFLAGS} -mtune=bonnell -DDYNAMIC_BMI2=0"
+  fi
   MAKEFLAGS+=" GIT_VERSION=\"\\ ${PKG_VERSION:0:7}\""
 }
 

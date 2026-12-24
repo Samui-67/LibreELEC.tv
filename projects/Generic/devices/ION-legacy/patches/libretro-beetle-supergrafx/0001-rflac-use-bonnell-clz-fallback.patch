@@ -1,0 +1,17 @@
+Subject: [PATCH] rflac: use the software CLZ fallback on Bonnell
+
+Avoid LZCNT on the Atom Bonnell CPU by retaining the existing software count-leading-zero implementation, without altering the remaining SIMD optimizations.
+
+Integration: Samui-67 (ION Legacy)
+Origin: https://github.com/Samui-67/LibreELEC.tv/commit/18e0c9a805204dac504c759c17d062139bb3dff4
+
+diff --git a/libretro-common/formats/flac/rflac.c b/libretro-common/formats/flac/rflac.c
+--- a/libretro-common/formats/flac/rflac.c
++++ b/libretro-common/formats/flac/rflac.c
+@@ -1299,3 +1299,5 @@
+-#if defined(RFLAC_HAS_LZCNT_INTRINSIC)
++/* ION Bonnell has no LZCNT. Retain the software CLZ fallback. */
++/* Keep the remaining SIMD optimizations unchanged. */
++#if 0
+ #define RFLAC_IMPLEMENT_CLZ_LZCNT
+ #endif

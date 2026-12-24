@@ -1,0 +1,17 @@
+Subject: [PATCH] Beetle PC-FX: use the software CLZ fallback on Bonnell
+
+Avoid the unsupported LZCNT intrinsic on the Atom Bonnell CPU by retaining the existing software count-leading-zero implementation. Other SIMD dispatch is unchanged.
+
+Integration: Samui-67 (ION Legacy)
+Origin: https://github.com/Samui-67/LibreELEC.tv/commit/17cdbb376e888f3c2ffd57538f4308d3cd3d5ba3
+
+diff --git a/deps/libchdr/include/dr_libs/dr_flac.h b/deps/libchdr/include/dr_libs/dr_flac.h
+--- a/deps/libchdr/include/dr_libs/dr_flac.h
++++ b/deps/libchdr/include/dr_libs/dr_flac.h
+@@ -2405,3 +2405,5 @@
+-#if defined(DRFLAC_HAS_LZCNT_INTRINSIC)
++/* ION Bonnell has no LZCNT. Keep the existing software CLZ fallback. */
++/* This device-only patch does not change SSE or other SIMD dispatch. */
++#if 0
+ #define DRFLAC_IMPLEMENT_CLZ_LZCNT
+ #endif
