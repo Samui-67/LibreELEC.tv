@@ -139,7 +139,11 @@ for file in $KODI_ROOT/userdata/Database/*.db; do
   fi
 done
 
-/usr/lib/kodi/kodi.bin $SAVED_ARGS
+if [ -x /usr/lib/ion-legacy/gpu-session-exec ]; then
+  /usr/lib/ion-legacy/gpu-session-exec /usr/lib/kodi/kodi.bin $SAVED_ARGS
+else
+  /usr/lib/kodi/kodi.bin $SAVED_ARGS
+fi
 RET=$?
 
 if [ $(( ($RET >= 131 && $RET <= 136) || $RET == 139 )) = "1" ] ; then

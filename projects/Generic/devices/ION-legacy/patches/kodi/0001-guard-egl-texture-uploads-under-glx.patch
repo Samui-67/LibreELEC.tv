@@ -1,0 +1,48 @@
+Subject: [PATCH] X11: guard EGL texture upload methods when using GLX
+Author: Samui-67 (ION Legacy integration)
+Origin: https://github.com/Samui-67/LibreELEC.tv/commit/a04013a90898261036182064ee15cfca881f2b9e
+
+The X11 window system can hold a GLX context rather than an EGL context.
+Casting it unconditionally to CGLContextEGL is unsafe. Check the actual
+context type before invoking EGL-specific texture upload methods and
+return false when the context is not EGL.
+
+Attribution refers to the recorded integration commit; existing upstream
+code authorship is unchanged.
+
+diff --git a/xbmc/windowing/X11/WinSystemX11GLContext.cpp b/xbmc/windowing/X11/WinSystemX11GLContext.cpp
+--- a/xbmc/windowing/X11/WinSystemX11GLContext.cpp
++++ b/xbmc/windowing/X11/WinSystemX11GLContext.cpp
+@@ -120,26 +120,20 @@
+ 
+ bool CWinSystemX11GLContext::BindTextureUploadContext()
+ {
+-  if (m_pGLContext)
+-    return static_cast<CGLContextEGL*>(m_pGLContext)->BindTextureUploadContext();
+-  else
+-    return false;
++  auto* context = dynamic_cast<CGLContextEGL*>(m_pGLContext);
++  return context != nullptr && context->BindTextureUploadContext();
+ }
+ 
+ bool CWinSystemX11GLContext::UnbindTextureUploadContext()
+ {
+-  if (m_pGLContext)
+-    return static_cast<CGLContextEGL*>(m_pGLContext)->UnbindTextureUploadContext();
+-  else
+-    return false;
++  auto* context = dynamic_cast<CGLContextEGL*>(m_pGLContext);
++  return context != nullptr && context->UnbindTextureUploadContext();
+ }
+ 
+ bool CWinSystemX11GLContext::HasContext()
+ {
+-  if (m_pGLContext)
+-    return static_cast<CGLContextEGL*>(m_pGLContext)->HasContext();
+-  else
+-    return false;
++  auto* context = dynamic_cast<CGLContextEGL*>(m_pGLContext);
++  return context != nullptr && context->HasContext();
+ }
+ 
+ bool CWinSystemX11GLContext::SetWindow(int width, int height, bool fullscreen, const std::string &output, int *winstate)

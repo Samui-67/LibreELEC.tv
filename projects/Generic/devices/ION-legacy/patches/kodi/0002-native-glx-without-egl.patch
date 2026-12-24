@@ -1,0 +1,173 @@
+Subject: [PATCH] X11: support native GLX builds without EGL
+Author: Samui-67 (ION Legacy integration)
+Origin: https://github.com/Samui-67/LibreELEC.tv/commit/a04013a90898261036182064ee15cfca881f2b9e
+
+Legacy NVIDIA ION uses native GLX for desktop OpenGL rendering. The
+X11 build currently requires EGL even for this configuration. Require
+GLX and EGL for desktop GL on the universal branch, compile EGL sources
+and methods when EGL is available, and retain the GLX context and video-sync fallback.
+
+Attribution refers to the recorded integration commit; existing upstream
+code authorship is unchanged.
+
+diff --git a/cmake/platform/linux/x11.cmake b/cmake/platform/linux/x11.cmake
+--- a/cmake/platform/linux/x11.cmake
++++ b/cmake/platform/linux/x11.cmake
+@@ -1,9 +1,9 @@
+-list(APPEND PLATFORM_REQUIRED_DEPS EGL X XRandR LibDRM>=2.4.95)
++list(APPEND PLATFORM_REQUIRED_DEPS X XRandR LibDRM>=2.4.95)
+ list(APPEND PLATFORM_OPTIONAL_DEPS VAAPI)
+ 
+ if(APP_RENDER_SYSTEM STREQUAL "gl")
+-  list(APPEND PLATFORM_REQUIRED_DEPS OpenGl)
+-  list(APPEND PLATFORM_OPTIONAL_DEPS GLX VDPAU)
++  list(APPEND PLATFORM_REQUIRED_DEPS OpenGl GLX EGL)
++  list(APPEND PLATFORM_OPTIONAL_DEPS VDPAU)
+ elseif(APP_RENDER_SYSTEM STREQUAL "gles")
+   list(APPEND PLATFORM_REQUIRED_DEPS OpenGLES)
+ endif()
+diff --git a/xbmc/windowing/X11/CMakeLists.txt b/xbmc/windowing/X11/CMakeLists.txt
+--- a/xbmc/windowing/X11/CMakeLists.txt
++++ b/xbmc/windowing/X11/CMakeLists.txt
+@@ -1,5 +1,4 @@
+-set(SOURCES GLContextEGL.cpp
+-            GLContext.cpp
++set(SOURCES GLContext.cpp
+             OptionalsReg.cpp
+             OSScreenSaverX11.cpp
+             WinEventsX11.cpp
+@@ -8,13 +7,17 @@
+             X11DPMSSupport.cpp)
+ 
+ set(HEADERS GLContext.h
+-            GLContextEGL.h
+             OptionalsReg.h
+             OSScreenSaverX11.h
+             WinEventsX11.h
+             WinSystemX11.h
+             XRandR.h
+             X11DPMSSupport.h)
++
++if(TARGET ${APP_NAME_LC}::EGL)
++  list(APPEND SOURCES GLContextEGL.cpp)
++  list(APPEND HEADERS GLContextEGL.h)
++endif()
+ 
+ if(TARGET ${APP_NAME_LC}::GLX)
+   list(APPEND SOURCES GLContextGLX.cpp
+diff --git a/xbmc/windowing/X11/WinSystemX11GLContext.h b/xbmc/windowing/X11/WinSystemX11GLContext.h
+--- a/xbmc/windowing/X11/WinSystemX11GLContext.h
++++ b/xbmc/windowing/X11/WinSystemX11GLContext.h
+@@ -14,7 +14,9 @@
+ 
+ #include <memory>
+ 
++#ifdef HAS_EGL
+ #include "system_egl.h"
++#endif
+ 
+ class CGLContext;
+ class CVideoReferenceClock;
+@@ -56,10 +58,13 @@
+ 
+   XID GetWindow() const;
+   void* GetGlxContext() const;
++#ifdef HAS_EGL
+   EGLDisplay GetEGLDisplay() const;
+   EGLSurface GetEGLSurface() const;
+   EGLContext GetEGLContext() const;
+   EGLConfig GetEGLConfig() const;
++
++#endif
+ 
+   bool BindTextureUploadContext() override;
+   bool UnbindTextureUploadContext() override;
+diff --git a/xbmc/windowing/X11/WinSystemX11GLContext.cpp b/xbmc/windowing/X11/WinSystemX11GLContext.cpp
+--- a/xbmc/windowing/X11/WinSystemX11GLContext.cpp
++++ b/xbmc/windowing/X11/WinSystemX11GLContext.cpp
+@@ -8,7 +8,9 @@
+ 
+ #include "WinSystemX11GLContext.h"
+ 
++#ifdef HAS_EGL
+ #include "GLContextEGL.h"
++#endif
+ #include "OptionalsReg.h"
+ #include "ServiceBroker.h"
+ #include "VideoSyncOML.h"
+@@ -92,6 +94,7 @@
+   return GLXGetContext(m_pGLContext);
+ }
+ 
++#ifdef HAS_EGL
+ // X11 creates an EGL context by default, but --gl-interface=glx and the VDPAU
+ // fallback both leave a GLX context here instead, which holds no EGL handles.
+ EGLDisplay CWinSystemX11GLContext::GetEGLDisplay() const
+@@ -118,22 +121,36 @@
+   return context != nullptr ? context->m_eglConfig : nullptr;
+ }
+ 
++#endif
++
+ bool CWinSystemX11GLContext::BindTextureUploadContext()
+ {
++#ifdef HAS_EGL
+   auto* context = dynamic_cast<CGLContextEGL*>(m_pGLContext);
+   return context != nullptr && context->BindTextureUploadContext();
++#else
++  return false;
++#endif
+ }
+ 
+ bool CWinSystemX11GLContext::UnbindTextureUploadContext()
+ {
++#ifdef HAS_EGL
+   auto* context = dynamic_cast<CGLContextEGL*>(m_pGLContext);
+   return context != nullptr && context->UnbindTextureUploadContext();
++#else
++  return false;
++#endif
+ }
+ 
+ bool CWinSystemX11GLContext::HasContext()
+ {
++#ifdef HAS_EGL
+   auto* context = dynamic_cast<CGLContextEGL*>(m_pGLContext);
+   return context != nullptr && context->HasContext();
++#else
++  return false;
++#endif
+ }
+ 
+ bool CWinSystemX11GLContext::SetWindow(int width, int height, bool fullscreen, const std::string &output, int *winstate)
+@@ -289,6 +306,7 @@
+ 
+   CScreenshotSurfaceGL::Register();
+ 
++#ifdef HAS_EGL
+   std::string gpuvendor;
+   const char* vend = (const char*) glGetString(GL_VENDOR);
+   if (vend)
+@@ -330,6 +348,8 @@
+     }
+   }
+ 
++#endif
++
+   delete m_pGLContext;
+ 
+   // fallback for vdpau
+@@ -347,11 +367,13 @@
+ {
+   std::unique_ptr<CVideoSync> pVSync;
+ 
++#ifdef HAS_EGL
+   if (dynamic_cast<CGLContextEGL*>(m_pGLContext))
+   {
+     pVSync = std::make_unique<CVideoSyncOML>(clock, *this);
+   }
+   else
++#endif
+   {
+     pVSync.reset(GLXVideoSyncCreate(clock, *this));
+   }
