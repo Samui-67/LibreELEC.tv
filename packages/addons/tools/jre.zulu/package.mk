@@ -12,6 +12,11 @@ PKG_SHORTDESC="Java Runtime Environment 8 for Blu-ray Disc Java menus from Azul 
 PKG_LONGDESC="${PKG_SHORTDESC}"
 PKG_TOOLCHAIN="manual"
 
+if [ "${DEVICE}" = "ION-legacy" ]; then
+  PKG_REV="2"
+  PKG_DEPENDS_TARGET="${PKG_DEPENDS_TARGET/jre-libbluray/libbluray}"
+fi
+
 PKG_IS_ADDON="yes"
 PKG_ADDON_NAME="JRE for BD-J menus"
 PKG_ADDON_ICON_NAME="JRE ZULU"
@@ -25,10 +30,28 @@ _pkg_copy_lib() {
 }
 
 addon() {
+  local -a bluray_jars
+
+  if [ "${DEVICE}" = "ION-legacy" ]; then
+    local bluray_version="$(get_pkg_version libbluray)"
+    local jar_dir="$(get_install_dir libbluray)/usr/share/java"
+
+    bluray_jars=(
+      "${jar_dir}/libbluray-j2se-${bluray_version}.jar"
+      "${jar_dir}/libbluray-awt-j2se-${bluray_version}.jar"
+    )
+
+    for jar in "${bluray_jars[@]}"; do
+      test -s "${jar}" || return 1
+    done
+  else
+    bluray_jars=($(get_install_dir jre-libbluray)/usr/share/java/*.jar)
+  fi
+
   mkdir -p ${ADDON_BUILD}/${PKG_ADDON_ID}/lib
 
   cp -a $(get_build_dir jdk-${TARGET_ARCH}-zulu)/jre \
-        $(get_install_dir jre-libbluray)/usr/share/java/*.jar \
+        "${bluray_jars[@]}" \
         ${PKG_DIR}/profile.d \
     ${ADDON_BUILD}/${PKG_ADDON_ID}
 
