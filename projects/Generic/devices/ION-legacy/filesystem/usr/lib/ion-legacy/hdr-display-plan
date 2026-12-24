@@ -1,0 +1,111 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-only
+"""Read-only, fail-closed eligibility for the automatic native HDR session."""
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+
+def hdr_edid(edid):
+    if (len(edid) < 128 or edid[:8] != bytes.fromhex("00ffffffffffff00")
+            or len(edid) != 128 * (1 + edid[126])
+            or any(sum(edid[i:i+128]) % 256 for i in range(0, len(edid), 128))):
+        return False
+    hdr = bt2020 = False
+    for i in range(128, len(edid), 128):
+        ext = edid[i:i+128]
+        if ext[0] != 2 or not 4 <= ext[2] <= 127:
+            continue
+        p = 4
+        while p < ext[2]:
+            header = ext[p]
+            size = header & 31
+            if p + 1 + size > ext[2]:
+                return False
+            data = ext[p+1:p+1+size]
+            if header >> 5 == 7 and len(data) >= 3:
+                # CTA extended colorimetry and HDR static metadata blocks.
+                if data[0] == 5:
+                    bt2020 |= bool(data[1] & 0xc0)
+                if data[0] == 6:
+                    hdr |= bool(data[1] & 0x0c and data[2] & 1)
+            p += 1 + size
+    return hdr and bt2020
+
+
+def connector_properties(output, name):
+    blocks = re.split(r"(?m)^(?=\d+\s+\d+\s+(?:connected|disconnected|unknown)\s+)", output)
+    matches = [b for b in blocks if re.match(
+        r"\d+\s+\d+\s+connected\s+" + re.escape(name) + r"\s", b)]
+    if len(matches) != 1:
+        return False
+    b = matches[0]
+    depth = re.search(r"(?m)^\s*\d+ max bpc:\s*\n\s*flags: range\s*\n\s*values: (\d+) (\d+)", b)
+    return bool(re.search(r"(?m)^\s*\d+ HDR_OUTPUT_METADATA:\s*$", b)
+                and re.search(r"(?m)^\s*\d+ Colorspace:\s*\n[^\n]*\n[^\n]*BT2020_(?:RGB|YCC)", b)
+                and depth and int(depth.group(2)) >= 10)
+
+
+def eligible(sysroot, state, probe):
+    if probe([str(Path(__file__).with_name("windowing-plan")), str(sysroot), str(state)]) != "gbm":
+        return False
+    stack, bdf, profile, count = state.read_text().strip().split("\t")
+    pci = (sysroot / "bus/pci/devices" / bdf).resolve(strict=True)
+    cards = [p for p in (sysroot / "class/drm").glob("card*")
+             if re.fullmatch(r"card\d+", p.name)]
+    # Kodi enumerates DRM devices itself: do not guess on ambiguous topologies.
+    if len(cards) != 1 or (cards[0] / "device").resolve(strict=True) != pci:
+        return False
+    card = cards[0]
+    connected = [p for p in (sysroot / "class/drm").glob(card.name + "-*")
+                 if (p / "status").is_file() and (p / "status").read_text().strip() == "connected"]
+    if len(connected) != 1:
+        return False
+    connector = connected[0]
+    name = connector.name.split("-", 1)[1]
+    if not re.fullmatch(r"(HDMI-A|DP)-\d+", name):
+        return False
+    if "3840x2160" not in (connector / "modes").read_text().splitlines():
+        return False
+    if not hdr_edid((connector / "edid").read_bytes()):
+        return False
+    # libdrm's -D takes a bus ID on this LibreELEC build, not a device
+    # pathname. The single DRM card and PCI owner were verified above.
+    driver = {"amdgpu": "amdgpu", "i915": "i915", "modesetting": "xe",
+              "nvidia-open": "nvidia-drm"}.get(stack)
+    if not driver:
+        return False
+    output = probe(["modetest", "-M", driver, "-a", "-c"])
+    return connector_properties(output, name)
+
+
+def automatic_enabled(args, config):
+    # Per-boot detection is now the default. Keep an explicit recovery choice
+    # without requiring changes to the immutable SYSTEM.
+    return "ion.hdr=0" not in args and not (config / "ion-hdr-disable").is_file()
+
+
+def main():
+    try:
+        args = Path("/proc/cmdline").read_text().split()
+        if not automatic_enabled(args, Path("/storage/.config")):
+            return 1
+        if any(Path("/storage/.config").glob("xorg*.conf")) or Path("/etc/X11/xorg.conf").is_file():
+            return 1
+        if any(a.startswith(("drm.edid_firmware=", "drm_kms_helper.edid_firmware=")) or
+               (a.startswith("video=") and a != "video=efifb:auto") for a in args):
+            return 1
+        def probe(argv):
+            return subprocess.check_output(argv, text=True, timeout=8).strip()
+        if not eligible(Path("/sys"), Path("/run/libreelec/ion-gpu-stack"), probe):
+            print("ION HDR: display/DRM eligibility not established; using X11", file=sys.stderr)
+            return 1
+        return 0
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        print(f"ION HDR: using X11 ({error})", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

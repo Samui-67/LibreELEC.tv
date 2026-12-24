@@ -1,0 +1,61 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Only Kodi may own this native DRM session. Flatpaks retain their X11 path.
+set -u
+state=/run/libreelec/ion-windowing
+failed=/run/libreelec/ion-hdr-failed
+suspended=/run/libreelec/ion-hdr-x11-suspended
+[ "$#" -gt 0 ] || exit 2
+# Do not alter services when kodi.bin --help or other tools use the GPU helper.
+[ -n "${INVOCATION_ID:-}" ] &&
+    [ "$INVOCATION_ID" = "$(systemctl show -p InvocationID --value kodi.service)" ] ||
+    exec "$@"
+rm -f "$state"
+restore_x11() {
+    rm -f "$state"
+    if [ -e "$suspended" ]; then
+        systemctl start xorg.service windowmanager.service || return 1
+        rm -f "$suspended"
+    fi
+}
+x11() {
+    restore_x11 || exit 1
+    exec "$@"
+}
+# Explicit user backend and X11 GL-interface arguments take priority.
+for arg in "$@"; do
+    case "$arg" in --windowing=*|--gl-interface=*) x11 "$@" ;; esac
+done
+# Only activate once the installed ExternalHelper understands the handoff.
+addon=/storage/.kodi/addons/tools.externalhelper/resources/lib/externalhelper/utils.py
+if [ -e "$failed" ] || ! "${0%/*}/hdr-display-plan"; then
+    x11 "$@"
+fi
+if ! grep -Fq '/run/libreelec/ion-windowing' "$addon" 2>/dev/null; then
+    echo "ION HDR: updated ExternalHelper not installed; using X11" >&2
+    x11 "$@"
+fi
+# The normal boot started Xorg and Fluxbox. Release both before GBM opens DRM.
+: > "$suspended"
+if ! systemctl stop windowmanager.service xorg.service ||
+   systemctl is-active --quiet xorg.service || pidof Xorg >/dev/null 2>&1; then
+    : > "$failed"
+    x11 "$@"
+fi
+printf '%s\n' gbm > "$state"
+echo 'ION HDR: starting Kodi OpenGL/GBM'
+(
+    unset DISPLAY WAYLAND_DISPLAY
+    exec "$@" --windowing=gbm
+)
+ret=$?
+rm -f "$state"
+# Honour Kodi's normal exit, shutdown and reboot codes. An explicit stop
+# during handoff is not a failed GBM start.
+case "$ret" in 0|64|65|66) exit "$ret" ;; esac
+: > "$failed"
+echo "ION HDR: GBM returned $ret; falling back to X11 for this boot" >&2
+if ! systemctl is-active --quiet kodi.service; then
+    exit "$ret"
+fi
+x11 "$@"

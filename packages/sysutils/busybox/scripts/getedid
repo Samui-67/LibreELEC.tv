@@ -14,6 +14,10 @@
 # Help message and usage explanation
 help() {
   echo "This script generates a custom EDID depending on your GPU"
+  if [ -x /usr/lib/ion-legacy/display-edid ]; then
+    echo "ION: getedid inspect lists DRM connectors without modifying the USB."
+    echo "ION: getedid capture cardN-CONNECTOR saves only a validated EDID."
+  fi
   echo ""
   echo "To check which GPU you are using, use: getedid gpu"
   echo ""
@@ -28,6 +32,23 @@ help() {
 
 # check for GPU and store string
 check_gpu() {
+  # ION uses the serialized live Xorg selection, not the PCI vendor guess.
+  # Nouveau is a DRM/Mesa driver, not NVIDIA's proprietary Xorg stack.
+  if [ -x /usr/lib/ion-legacy/gpu-runtime-profile ]; then
+    /usr/lib/ion-legacy/gpu-runtime-profile >/dev/null || {
+      echo "ION: no validated active GPU profile" >&2
+      exit 1
+    }
+    ion_profile=$(cut -f3 /run/libreelec/ion-gpu-stack)
+    ion_gpu_count=$(cut -f4 /run/libreelec/ion-gpu-stack)
+    case "$ion_profile" in
+      intel-mesa|amd-mesa) gpu="intel/amd" ;;
+      nvidia-nouveau) gpu="nouveau" ;;
+      nvidia-340|nvidia-580) gpu="nvidia" ;;
+      *) echo "ION: driver not supported by legacy getedid" >&2; exit 1 ;;
+    esac
+    return
+  fi
   if lspci | grep -i vga | grep -i -q -E 'intel|amd'; then
     gpu="intel/amd"
   elif lspci | grep -i vga | grep -i -q nvidia; then
@@ -208,10 +229,21 @@ nvidia() {
   systemctl restart xorg.service
 }
 
+# ION portable media: do not run the old proprietary workflow on Nouveau
+# or globally edit boot EDID on multi-GPU systems. Capture is read-only
+# with respect to the display and boot files, and does not apply the EDID.
+ion_check_legacy_operation() {
+  if [ "${gpu:-}" = nouveau ] || [ "${ion_gpu_count:-1}" -gt 1 ]; then
+    echo "ION: use getedid inspect and getedid capture; no global override applied." >&2
+    exit 7
+  fi
+}
+
 # start script from here
 case "$1" in
   'create')
     check_gpu
+    ion_check_legacy_operation
     run
     ;;
   'gpu')
@@ -220,7 +252,16 @@ case "$1" in
     ;;
   'delete')
     check_gpu
+    ion_check_legacy_operation
     del_edid
+    ;;
+  'inspect')
+    [ -x /usr/lib/ion-legacy/display-edid ] || exit 1
+    exec /usr/lib/ion-legacy/display-edid status
+    ;;
+  'capture')
+    [ "$#" -eq 2 ] && [ -x /usr/lib/ion-legacy/display-edid ] || exit 2
+    exec /usr/lib/ion-legacy/display-edid capture "$2"
     ;;
   'help')
     help

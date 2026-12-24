@@ -1,0 +1,150 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-only
+"""ION display diagnostics and explicit, non-persistent DRM recovery."""
+import hashlib
+import os
+from pathlib import Path
+import re
+import sys
+
+CONNECTOR = re.compile(r"card[0-9]+-[A-Za-z0-9-]+$")
+EXTERNAL = re.compile(r"(VGA|DVI-[DIA]|HDMI-[AB]|DP)-[0-9]+(?:-[0-9]+)*$")
+
+def edid_valid(data):
+    return (len(data) >= 128 and data[:8] == bytes.fromhex("00ffffffffffff00")
+            and len(data) == 128 * (1 + data[126])
+            and all(sum(data[i:i+128]) % 256 == 0 for i in range(0, len(data), 128)))
+
+def read(path):
+    try:
+        return path.read_text().strip()
+    except OSError:
+        return "unavailable"
+
+def edid(path):
+    try:
+        return (path / "edid").read_bytes()
+    except OSError:
+        return b""
+
+def connectors(root):
+    return sorted(p for p in (root / "class/drm").glob("card*-*")
+                  if CONNECTOR.fullmatch(p.name) and (p / "status").is_file())
+
+def owner(root, path):
+    card = path.name.split("-", 1)[0]
+    dev = (root / "class/drm" / card / "device").resolve()
+    for parent in (dev, *dev.parents):
+        if re.fullmatch(r"[0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-7]", parent.name):
+            return parent.name
+    return "non-pci"
+
+def status(root):
+    for p in connectors(root):
+        data = edid(p)
+        print(f"{p.name} pci={owner(root, p)} status={read(p/'status')} "
+              f"edid_bytes={len(data)} edid_valid={edid_valid(data)} "
+              f"modes={read(p/'modes').replace(chr(10), ',')}")
+    for cls in ("backlight", "typec", "thunderbolt"):
+        print(f"{cls}: " + " ".join(p.name for p in sorted((root / "class" / cls).glob("*"))))
+
+def auto_reprobe(root, gpu, cmdline):
+    # A single native DRM GPU is selected before Xorg. Never clear explicit
+    # boot overrides or interfere with a working output or internal panel.
+    if any(arg != "video=efifb:auto" and (arg.startswith(("video=", "drm.edid_firmware=",
+                           "drm_kms_helper.edid_firmware=",
+                           "drm.panel_orientation=")) or
+           arg == "ion.display_reprobe=0") for arg in cmdline.split()):
+        print("Automatic display reprobe skipped: explicit boot policy")
+        return
+    if not re.fullmatch(r"[0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-7]", gpu):
+        raise ValueError("invalid PCI GPU identity")
+    device = root / "bus/pci/devices" / gpu
+    driver = (device / "driver").resolve().name
+    if driver not in ("i915", "xe", "radeon", "amdgpu", "nouveau"):
+        print("Automatic display reprobe skipped: non-native driver")
+        return
+    ports = connectors(root)
+    if not ports or any(owner(root, p) != gpu for p in ports):
+        print("Automatic display reprobe skipped: ambiguous DRM ownership")
+        return
+    if any(read(p / "status") not in ("disconnected", "unknown") or
+           read(p / "enabled") == "enabled" for p in ports):
+        print("Automatic display reprobe skipped: active or unknown inventory")
+        return
+    for p in ports:
+        if not EXTERNAL.fullmatch(p.name.split("-", 1)[1]):
+            continue
+        if any(read(q / "status") == "connected" for q in connectors(root)):
+            break
+        if read(p / "status") not in ("disconnected", "unknown"):
+            continue
+        try:
+            # Kernel status_store uses detect to clear forcing and fill modes.
+            # No on/off, EDID override or modeline is applied.
+            (p / "status").write_text("detect\n")
+            print(f"Automatic native reprobe: {p.name}: {read(p / 'status')}", flush=True)
+        except OSError as e:
+            print(f"Automatic native reprobe: {p.name}: {e}", file=sys.stderr)
+
+def action(root, storage, verb, name):
+    hits = [p for p in connectors(root) if p.name == name]
+    if len(hits) != 1:
+        raise ValueError("specify one exact DRM connector from status")
+    p = hits[0]
+    if verb == "capture":
+        data = edid(p)
+        if read(p / "status") != "connected" or not edid_valid(data):
+            raise ValueError("no valid EDID on a connected output; nothing saved")
+        gpu = owner(root, p)
+        if gpu == "non-pci":
+            raise ValueError("PCI GPU identity unavailable; refusing portable EDID capture")
+        dest = storage / ".config/ion-display"
+        dest.mkdir(parents=True, exist_ok=True)
+        digest = hashlib.sha256(data).hexdigest()
+        f = dest / f"{gpu}_{name.split('-', 1)[1]}_{digest}.bin"
+        try:
+            with f.open("xb") as out:
+                out.write(data)
+        except FileExistsError:
+            if f.read_bytes() != data:
+                raise ValueError("existing file differs; refusing overwrite")
+        print(f"EDID saved: {f}; not automatically applied")
+        return
+    if verb == "reprobe":
+        # Linux DRM status_store: detect removes forcing and re-probes modes.
+        (p / "status").write_text("detect\n")
+        print(f"Requested kernel detection for {p.name}")
+        return
+    if verb == "force":
+        port = name.split("-", 1)[1]
+        if not EXTERNAL.fullmatch(port):
+            raise ValueError("force is restricted to explicit external VGA/DVI/HDMI/DP")
+        if any(read(x / "status") == "connected" for x in connectors(root)):
+            raise ValueError("a connected output exists; refusing to force another")
+        if owner(root, p) == "non-pci":
+            raise ValueError("PCI GPU identity unavailable")
+        # No modeline/EDID synthesis or persistent boot changes. Driver may reject.
+        (p / "status").write_text(("on-digital" if port.startswith("DVI-") and not port.startswith("DVI-A") else "on") + "\n")
+        print(f"Requested temporary kernel force for {p.name}; reprobe resets it")
+        return
+    raise ValueError("unknown action")
+
+def main(argv):
+    os.umask(0o077)
+    try:
+        if argv == ["status"]:
+            status(Path("/sys"))
+        elif len(argv) == 2 and argv[0] == "auto-reprobe":
+            auto_reprobe(Path("/sys"), argv[1], Path("/proc/cmdline").read_text())
+        elif len(argv) == 2 and argv[0] in ("capture", "reprobe", "force"):
+            action(Path("/sys"), Path("/storage"), *argv)
+        else:
+            raise ValueError("usage: display-edid status | capture|reprobe|force cardN-CONNECTOR | auto-reprobe PCI-BDF")
+    except (OSError, ValueError) as e:
+        print(f"display-edid: {e}", file=sys.stderr)
+        return 1
+    return 0
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
