@@ -1,0 +1,92 @@
+Subject: [PATCH] Blu-ray: parse MVC playlist and dependent-view metadata
+
+Carry the MVC base-view flag and sub-path metadata through MPLS and stream parsing.
+
+Attribution: Adapted from the Hades Blu-ray/MVC series; related playlist work credited to Dom Cobley (popcornmix) in Hades kodi-9147. Original Kodi authorship retained.
+Integration: Samui-67 (ION Legacy; AI-assisted metadata normalization).
+Origin: https://github.com/Samui-67/LibreELEC.tv/commit/56bbe643dbebea5bf590a80661d53e07f89eff06
+Hades source reference: https://github.com/hadesdevls/LibreELEC-Hades/tree/221ceeda886afcf69747b9f8226c9f792a3f68d2/projects/Generic/patches/kodi/x86
+
+diff --git a/xbmc/filesystem/bluray/MPLSParser.cpp b/xbmc/filesystem/bluray/MPLSParser.cpp
+--- a/xbmc/filesystem/bluray/MPLSParser.cpp
++++ b/xbmc/filesystem/bluray/MPLSParser.cpp
+@@ -700,10 +700,13 @@
+ constexpr unsigned int OFFSET_MPLS_PLAYLIST_MARK_POSITION = 12;
+ constexpr unsigned int OFFSET_MPLS_EXTENSION_DATA_POSITION = 16;
+ constexpr unsigned int OFFSET_MPLS_APP_INFO_PLAYLIST = 40;
++constexpr unsigned int OFFSET_MPLS_APP_INFO_FLAGS = 16;
++constexpr uint8_t MPLS_APP_INFO_MVC_BASE_VIEW_R = 0x10;
+ constexpr unsigned int OFFSET_MPLS_APP_INFO_PLAYBACK_TYPE = 5;
+ constexpr unsigned int OFFSET_MPLS_NUM_PLAYITEMS = 6;
+ constexpr unsigned int OFFSET_MPLS_NUM_SUBPATHS = 8;
+ constexpr unsigned int OFFSET_MPLS_SUBPATH_NUM_SUBPLAYITEMS = 9;
++constexpr unsigned int OFFSET_MPLS_SUBPATH_TYPE = 5; // Hades: read for each sub play item
+ constexpr unsigned int OFFSET_MPLS_NUM_PLAYLISTMARKS = 4;
+ constexpr unsigned int OFFSET_MPLS_PLAYLISTMARK_TYPE = 1;
+ constexpr unsigned int OFFSET_MPLS_PLAYLISTMARK_PLAYITEM = 2;
+@@ -760,6 +763,8 @@
+ 
+   const unsigned int numSubPlayItems{
+       GetByte(buffer, offset + OFFSET_MPLS_SUBPATH_NUM_SUBPLAYITEMS)};
++  // Hades: (a byte before the one that was just read)
++  const unsigned int subPathType{GetByte(buffer, offset + OFFSET_MPLS_SUBPATH_TYPE)};
+   offset += 10;
+ 
+   if (numSubPlayItems == 0)
+@@ -774,6 +779,7 @@
+       subPlayItems.pop_back();
+       return false;
+     }
++    subPlayItem.subPathType = subPathType;
+   }
+ 
+   return true;
+@@ -1009,6 +1015,8 @@
+     playbackCount = GetWord(buffer, offset + 6);
+   playlistInformation.playbackType = playbackType;
+   playlistInformation.playbackCount = playbackCount;
++  playlistInformation.baseViewIsRightEye =
++      (GetByte(buffer, offset + OFFSET_MPLS_APP_INFO_FLAGS) & MPLS_APP_INFO_MVC_BASE_VIEW_R) != 0;
+ 
+   // Parse Playlist
+   offset = playlistPosition;
+diff --git a/xbmc/filesystem/bluray/MPLSParser.h b/xbmc/filesystem/bluray/MPLSParser.h
+--- a/xbmc/filesystem/bluray/MPLSParser.h
++++ b/xbmc/filesystem/bluray/MPLSParser.h
+@@ -170,6 +170,11 @@
+   std::chrono::milliseconds outTime{0ms};
+   unsigned int syncPlayItemId{0};
+   std::vector<ClipInformation> clips;
++
++  //! Hades: the type of the sub-path that the sub play item is of (BLURAY_SUBPATH_TYPE). The sub
++  //! play items of all sub-paths of a list are kept in one list, and only those of the
++  //! stereoscopic video name the second view of a 3D disc.
++  unsigned int subPathType{0};
+ };
+ 
+ struct SubPathInformation
+diff --git a/xbmc/filesystem/bluray/PlaylistStructure.h b/xbmc/filesystem/bluray/PlaylistStructure.h
+--- a/xbmc/filesystem/bluray/PlaylistStructure.h
++++ b/xbmc/filesystem/bluray/PlaylistStructure.h
+@@ -37,6 +37,9 @@
+   std::vector<PlaylistMarkInformation> playlistMarks;
+   std::vector<ChapterInformation> chapters;
+ 
++  //! MVC_Base_view_R_flag from the MPLS application information.
++  bool baseViewIsRightEye{false};
++
+   //! Whether the clips carry the stream information from their .clpi (see CMPLSParser::ReadMPLS)
+   bool clipStreamsRead{false};
+ };
+diff --git a/xbmc/filesystem/bluray/StreamParser.cpp b/xbmc/filesystem/bluray/StreamParser.cpp
+--- a/xbmc/filesystem/bluray/StreamParser.cpp
++++ b/xbmc/filesystem/bluray/StreamParser.cpp
+@@ -7,6 +7,8 @@
+  */
+ 
+ #include "StreamParser.h"
++
++#include "cores/VideoPlayer/MultiviewChoice.h"
+ 
+ #include "M2TSParser.h"
+ #include "PlaylistStructure.h"

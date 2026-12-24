@@ -1,0 +1,171 @@
+Subject: [PATCH] VideoPlayer: expose MVC setting and detect MVC streams
+
+Add the player setting and language strings for decoding both views; recognize eligible MVC streams during FFmpeg demuxing.
+
+Attribution: Adapted from Hades settings and demux work (kodi-9110, 9113, 9124, 9160); original Kodi authorship retained.
+Integration: Samui-67 (ION Legacy; AI-assisted metadata normalization).
+Origin: https://github.com/Samui-67/LibreELEC.tv/commit/e5406bf35c0b078874adce136ddddb5bf746864e
+Hades source reference: https://github.com/hadesdevls/LibreELEC-Hades/tree/221ceeda886afcf69747b9f8226c9f792a3f68d2/projects/Generic/patches/kodi/x86
+
+diff --git a/addons/resource.language.en_gb/resources/strings.po b/addons/resource.language.en_gb/resources/strings.po
+--- a/addons/resource.language.en_gb/resources/strings.po
++++ b/addons/resource.language.en_gb/resources/strings.po
+@@ -25993,3 +25993,11 @@
+ msgctxt "#40804"
+ msgid "{0:.1f} dB"
+ msgstr ""
++
++msgctxt "#39960"
++msgid "Decode both views of 3D Blu-ray video"
++msgstr ""
++
++msgctxt "#39961"
++msgid "Decode both eyes of H.264 MVC video when supported."
++msgstr ""
+diff --git a/system/settings/settings.xml b/system/settings/settings.xml
+--- a/system/settings/settings.xml
++++ b/system/settings/settings.xml
+@@ -310,6 +310,11 @@
+           <control type="spinner" format="integer" delayed="true"/>
+         </setting>
+         <setting id="videoplayer.quitstereomodeonstop" type="boolean" label="36526" help="36538">
++          <level>2</level>
++          <default>true</default>
++          <control type="toggle" />
++        </setting>
++        <setting id="videoplayer.hades3dmvc" type="boolean" label="39960" help="39961">
+           <level>2</level>
+           <default>true</default>
+           <control type="toggle" />
+diff --git a/xbmc/settings/Settings.h b/xbmc/settings/Settings.h
+--- a/xbmc/settings/Settings.h
++++ b/xbmc/settings/Settings.h
+@@ -141,6 +141,9 @@
+   static constexpr auto SETTING_VIDEOPLAYER_USESTAGEFRIGHT = "videoplayer.usestagefright";
+   static constexpr auto SETTING_VIDEOPLAYER_LIMITGUIUPDATE = "videoplayer.limitguiupdate";
+   static constexpr auto SETTING_VIDEOPLAYER_SUPPORTMVC = "videoplayer.supportmvc";
++  //! Hades: both views of a video that codes its two eyes as two views (a 3D Blu-ray, H.264 MVC)
++  //! are decoded, and it is shown as a stereoscopic video (see KODI::MULTIVIEW)
++  static constexpr auto SETTING_VIDEOPLAYER_HADES3DMVC = "videoplayer.hades3dmvc";
+   static constexpr auto SETTING_VIDEOPLAYER_CONVERTDOVI = "videoplayer.convertdovi";
+   static constexpr auto SETTING_VIDEOPLAYER_ALLOWEDHDRFORMATS = "videoplayer.allowedhdrformats";
+   static constexpr auto SETTING_VIDEOPLAYER_DOVIZEROLEVEL5 = "videoplayer.dovizerolevel5";
+diff --git a/xbmc/cores/VideoPlayer/DVDDemuxers/DVDDemuxFFmpeg.cpp b/xbmc/cores/VideoPlayer/DVDDemuxers/DVDDemuxFFmpeg.cpp
+--- a/xbmc/cores/VideoPlayer/DVDDemuxers/DVDDemuxFFmpeg.cpp
++++ b/xbmc/cores/VideoPlayer/DVDDemuxers/DVDDemuxFFmpeg.cpp
+@@ -20,6 +20,7 @@
+ #include "commons/Exception.h"
+ #include "cores/FFmpeg.h"
+ #include "cores/MenuType.h"
++#include "cores/VideoPlayer/MultiviewChoice.h"
+ #include "filesystem/CurlFile.h"
+ #include "filesystem/Directory.h"
+ #include "filesystem/File.h"
+@@ -486,6 +487,24 @@
+   if (iformat && (strcmp(iformat->name, "mjpeg") == 0) && m_ioContext->seekable == 0)
+     av_opt_set_int(m_pFormatContext, "analyzeduration", 500000, 0);
+ 
++  // Some callers hand us an elementary stream the parsers cannot frame. The MVC dependent
++  // view of a 3D Blu-ray codes its slices as NAL 20, which the H.264 parser does not treat
++  // as a picture start, so it would never find a frame boundary. Fall back to the container
++  // framing, which on a Blu-ray is one access unit per PES packet.
++  const bool noParse = pInput->GetProperty("noparse").asBoolean(false);
++  if (noParse)
++  {
++    m_pFormatContext->flags |= AVFMT_FLAG_NOPARSE | AVFMT_FLAG_NOFILLIN;
++
++    // Without a parser the container framing is all there is, and the mpegts demuxer hands a
++    // PES payload over in pieces of at most max_packet_size (200 KiB by default), only the
++    // first of them timestamped. An access unit of the dependent view can be several times
++    // that, so let a packet be as large as an access unit.
++    av_opt_set_int(m_pFormatContext, "max_packet_size", 8 << 20, AV_OPT_SEARCH_CHILDREN);
++
++    CLog::Log(LOGDEBUG, "{} - parsing disabled, relying on container framing", __FUNCTION__);
++  }
++
+   bool skipCreateStreams = false;
+   bool isBluray = pInput->IsStreamType(DVDSTREAM_TYPE_BLURAY);
+ 
+@@ -565,11 +584,22 @@
+   // Live/realtime excluded: the full probe would stall playback start by seconds.
+   bool forceFullAnalysis = skipTsOptimization && !pInput->IsRealtime();
+ 
+-  if (isMpegTsWithStreams && !url.IsProtocol("tcp") && !fileinfo && !isBluray && !forceFullAnalysis)
++  // an unparsed stream is excluded too, so that its timestamps keep the plain start time
++  // convention its caller has to reason about
++  if (isMpegTsWithStreams && !url.IsProtocol("tcp") && !fileinfo && !isBluray && !noParse &&
++      !forceFullAnalysis)
+   {
+     av_opt_set_int(m_pFormatContext, "analyzeduration", 500000, 0);
+     m_checkTransportStream = true;
+     skipCreateStreams = true;
++  }
++  else if (noParse)
++  {
++    // Such a stream cannot be decoded on its own, so analysing it would only spend the whole
++    // analysis window failing to and then report that its parameters are unknown - which the
++    // caller, who asked for it unparsed, already knows. Take the streams straight from the
++    // program map.
++    m_streaminfo = false;
+   }
+   else if (!isMpegTs || forceFullAnalysis)
+   {
+@@ -617,7 +647,7 @@
+       ResetVideoStreams();
+     }
+   }
+-  else
++  else if (!noParse)
+   {
+     m_program = 0;
+     m_checkTransportStream = true;
+@@ -2021,6 +2051,49 @@
+           stereoMode = GetStereoModeFromMetadata(m_pFormatContext->metadata);
+         if (!stereoMode.empty())
+           st->stereo_mode = stereoMode;
++
++        // Hades: a track whose two eyes are coded as two views (H.264 MVC, as a Matroska file
++        // made of a 3D Blu-ray has it) is announced as what its decoder gives, one picture with
++        // both eyes side by side, and marked for that decoder. Only when the private data of the
++        // codec says that there is a second view, the setting allows it, this build has that
++        // decoder and the container names no layout within the picture
++        // (KODI::MULTIVIEW::TwoViews): any other track is the stream it always was.
++        if (pStream->codecpar->codec_id == AV_CODEC_ID_H264 &&
++            pStream->codecpar->extradata_size > 0 &&
++            KODI::MULTIVIEW::HasMvcConfiguration(pStream->codecpar->extradata,
++                                                 pStream->codecpar->extradata_size))
++        {
++          const std::string containerMode = st->stereo_mode;
++          KODI::MULTIVIEW::Track track;
++          track.h264 = true;
++          track.allowed = CServiceBroker::GetSettingsComponent()->GetSettings()->GetBool(
++              CSettings::SETTING_VIDEOPLAYER_HADES3DMVC);
++          track.decoder = avcodec_find_decoder_by_name(KODI::MULTIVIEW::DECODER_NAME) != nullptr;
++          track.extradata = pStream->codecpar->extradata;
++          track.extradataSize = pStream->codecpar->extradata_size;
++          track.stereoMode = containerMode;
++          if (const auto baseEye = KODI::MULTIVIEW::TwoViews(track))
++          {
++            st->multiview = true;
++            st->multiviewBaseRight = *baseEye == KODI::MULTIVIEW::BaseEye::RIGHT;
++            st->stereo_mode = KODI::MULTIVIEW::PACKED_STEREO_MODE;
++            CLog::Log(LOGINFO,
++                      "CDVDDemuxFFmpeg::AddStream - stream {}: H.264 with a second view (MVC); "
++                      "both views are to be decoded, the base view as the {} eye (the container "
++                      "says \"{}\")",
++                      pStream->index, st->multiviewBaseRight ? "right" : "left", containerMode);
++          }
++          else
++          {
++            CLog::Log(LOGINFO,
++                      "CDVDDemuxFFmpeg::AddStream - stream {}: H.264 with a second view (MVC) "
++                      "that is not decoded ({}); its base view plays, as before",
++                      pStream->index,
++                      !track.allowed   ? "the setting is off"
++                      : !track.decoder ? "this build has no decoder for it"
++                                       : "the container names another layout");
++          }
++        }
+ 
+ 
+         if (m_pInput->IsStreamType(DVDSTREAM_TYPE_DVD))
