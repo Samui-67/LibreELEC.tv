@@ -1,0 +1,10 @@
+[Unit]
+Description=ION Legacy compressed RAM swap
+RequiresMountsFor=/storage
+After=systemd-modules-load.service
+ConditionPathIsMountPoint=/storage
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/ion-legacy/zram start
+TimeoutStartSec=15s
