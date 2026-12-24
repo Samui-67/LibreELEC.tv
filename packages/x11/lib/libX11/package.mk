@@ -30,3 +30,11 @@ PKG_CONFIGURE_OPTS_TARGET="--disable-loadable-i18n \
                            --disable-ipv6 \
                            --without-launchd \
                            --without-lint"
+
+post_configure_target() {
+  if [ "${DEVICE}" = "ION-legacy" ]; then
+    # Prevent embedding the build sysroot in target ELF search paths.
+    test -f libtool || return 1
+    libtool_remove_rpath libtool
+  fi
+}
