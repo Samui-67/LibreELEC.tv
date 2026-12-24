@@ -19,6 +19,11 @@ PKG_REUSABLE_URL="https://github.com/LibreELEC/mesa-reusable/releases/download/$
 
 get_graphicdrivers
 
+# ION keeps the Mesa software fallback alongside the hardware backends.
+if [ "${DEVICE}" = "ION-legacy" ] && [ "${MTADDONBUILD}" != "yes" ]; then
+  GALLIUM_DRIVERS+=" llvmpipe"
+fi
+
 if [ "${DEVICE}" = "Dragonboard" ]; then
   PKG_DEPENDS_TARGET+=" libarchive libxml2 lua54"
 fi
@@ -101,7 +106,9 @@ if listcontains "${GRAPHIC_DRIVERS}" "(imagination|iris|panfrost)"; then
   PKG_MESON_OPTS_TARGET+=" -Dmesa-clc=system -Dprecomp-compiler=system"
 fi
 
-if listcontains "${GRAPHIC_DRIVERS}" "(nvidia|nvidia-ng)" ||
+# ION X11 dispatches between Mesa GLVND and the separate NVIDIA 340 GLX stack.
+if [ "${DEVICE}" = "ION-legacy" ] ||
+   listcontains "${GRAPHIC_DRIVERS}" "(nvidia|nvidia-ng)" ||
               [ "${OPENGL_SUPPORT}" = "yes" -a "${DISPLAYSERVER}" != "x11" ]; then
   PKG_DEPENDS_TARGET+=" libglvnd"
   PKG_MESON_OPTS_TARGET+=" -Dglvnd=enabled"
@@ -139,9 +146,48 @@ fi
 if [ "${VULKAN_SUPPORT}" = "yes" ]; then
   PKG_DEPENDS_TARGET+=" ${VULKAN} vulkan-tools ply:host"
   PKG_MESON_OPTS_TARGET+=" -Dvulkan-drivers=${VULKAN_DRIVERS_MESA// /,}"
+  if [ "${DEVICE}" = "ION-legacy" ] && listcontains "${VULKAN_DRIVERS_MESA}" "nouveau"; then
+    # NVK needs native Rust proc macros and target Rust libraries. Reuse LE's
+    # existing toolchain; the pinned source-only crates seed Meson's offline cache.
+    PKG_DEPENDS_TARGET+=" rust:host bindgen-cli:host cbindgen:host glslang:host"
+    PKG_NVK_CRATES="mesa-nvk-crate-paste mesa-nvk-crate-rustc-hash mesa-nvk-crate-syn mesa-nvk-crate-proc-macro2 mesa-nvk-crate-quote mesa-nvk-crate-unicode-ident"
+    PKG_DEPENDS_UNPACK+=" ${PKG_NVK_CRATES}"
+  fi
 else
   PKG_MESON_OPTS_TARGET+=" -Dvulkan-drivers="
 fi
+
+# Mesa-specific cross/native overrides, following Buildroot's Meson Rust wiring.
+# Keep the generic LibreELEC machine files and all non-NVK builds unchanged.
+pre_configure_target() {
+  [ -n "${PKG_NVK_CRATES:-}" ] || return 0
+  local pkg filename expected archive
+  mkdir -p "${PKG_BUILD}/subprojects/packagecache" || return 1
+  for pkg in ${PKG_NVK_CRATES}; do
+    filename="$(get_pkg_variable "$pkg" PKG_SOURCE_NAME)"
+    expected="$(get_pkg_variable "$pkg" PKG_SHA256)"
+    archive="${SOURCES}/$pkg/$filename"
+    [ -n "$filename" ] && [[ "$expected" =~ ^[0-9a-f]{64}$ ]] || return 1
+    printf '%s  %s\n' "$expected" "$archive" | sha256sum -c - || return 1
+    cp -f "$archive" "${PKG_BUILD}/subprojects/packagecache/$filename" || return 1
+  done
+
+  export RUST_TARGET_PATH="${TOOLCHAIN}/lib/rustlib/"
+  export CARGO_HOME="${TOOLCHAIN}/cargo_home"
+  export LIBCLANG_PATH="${TOOLCHAIN}/lib"
+
+  cat > "${PKG_REAL_BUILD}/nvk-rust-cross.ini" <<EOF || return 1
+[binaries]
+rust = ['${TOOLCHAIN}/bin/rustc', '--target=${TARGET_NAME}']
+rust_ld = '${TARGET_CC}'
+EOF
+  cat > "${PKG_REAL_BUILD}/nvk-rust-native.ini" <<EOF || return 1
+[binaries]
+rust = '${TOOLCHAIN}/bin/rustc'
+rust_ld = '${HOST_CC}'
+EOF
+  PKG_MESON_OPTS_TARGET+=" --cross-file=${PKG_REAL_BUILD}/nvk-rust-cross.ini --native-file=${PKG_REAL_BUILD}/nvk-rust-native.ini"
+}
 
 pre_configure_host() {
   local msg="mesa-reusable ${PKG_REUSABLE_VERSION} is not available for ${MACHINE_HARDWARE_NAME}"
