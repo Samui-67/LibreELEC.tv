@@ -9,6 +9,11 @@ PKG_LICENSE="GPL-2.0-or-later"
 PKG_SITE="https://github.com/sailfishos/plymouth-lite"
 PKG_URL="https://github.com/sailfishos/plymouth-lite/archive/${PKG_VERSION}.tar.gz"
 PKG_DEPENDS_INIT="toolchain gcc:init libpng"
+
+if [ "${DEVICE}" = "ION-legacy" ]; then
+  PKG_NEED_UNPACK+=" ${PROJECT_DIR}/${PROJECT}/devices/${DEVICE}/branding"
+  PKG_NEED_UNPACK+=" ${PROJECT_DIR}/${PROJECT}/devices/${DEVICE}/splash"
+fi
 PKG_LONGDESC="Boot splash screen based on Fedora's Plymouth code"
 
 pre_configure_init() {
@@ -24,4 +29,20 @@ makeinstall_init() {
   mkdir -p ${INSTALL}/splash
     find_file_path splash/splash.conf && cp ${FOUND_PATH} ${INSTALL}/splash
     find_file_path "splash/splash-*.png" && cp ${FOUND_PATH} ${INSTALL}/splash
+
+  if [ "${DEVICE}" = "ION-legacy" ]; then
+    local device_dir="${PROJECT_DIR}/${PROJECT}/devices/${DEVICE}"
+
+    (cd "${device_dir}/branding" && sha256sum --strict -c SHA256SUMS) ||
+      die "Invalid ION boot artwork"
+
+    install -Dm644 "${device_dir}/splash/splash-boot.png" "${INSTALL}/splash/splash-boot.png"
+    install -Dm644 "${device_dir}/splash/splash.conf" "${INSTALL}/splash/splash.conf"
+
+    cmp -s "${device_dir}/splash/splash-boot.png" "${INSTALL}/splash/splash-boot.png" ||
+      die "ION initramfs splash mismatch"
+
+    cmp -s "${device_dir}/splash/splash.conf" "${INSTALL}/splash/splash.conf" ||
+      die "ION initramfs splash configuration mismatch"
+  fi
 }

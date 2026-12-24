@@ -1,0 +1,15 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
+
+# Give up the VBE aperture before Xorg loads the NVIDIA driver.
+driver=/sys/bus/platform/drivers/simple-framebuffer
+for node in "$driver"/simple-framebuffer.*; do
+  [ -L "$node" ] || continue
+  # A concurrent modprobe may have released the same device.
+  printf '%s\n' "${node##*/}" > "$driver/unbind" || :
+  if [ -L "$node" ]; then
+    printf 'ION Legacy: could not release firmware framebuffer %s\n' "${node##*/}" >&2
+    exit 1
+  fi
+  printf 'ION Legacy: released firmware framebuffer %s\n' "${node##*/}"
+done
