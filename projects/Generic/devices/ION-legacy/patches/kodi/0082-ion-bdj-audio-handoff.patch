@@ -1,0 +1,211 @@
+Subject: [PATCH] VideoPlayer: drain PCM at natural BD-J playlist boundaries
+
+Distinguish a pending navigation selection from natural playlist continuation, and drain the existing PCM output before a compatible BD-J playlist handoff. This records the ION integration, not original authorship of the underlying BD-J work.
+
+Integration: Samui-67 (ION Legacy)
+Origin: https://github.com/Samui-67/LibreELEC.tv/commit/4a02bdbc28726ce9c44402ab8959e8bf7c86476e
+
+diff --git a/xbmc/cores/VideoPlayer/DVDInputStreams/DVDInputStreamBluray.cpp b/xbmc/cores/VideoPlayer/DVDInputStreams/DVDInputStreamBluray.cpp
+index 6d6e3f0..c153211 100644
+--- a/xbmc/cores/VideoPlayer/DVDInputStreams/DVDInputStreamBluray.cpp
++++ b/xbmc/cores/VideoPlayer/DVDInputStreams/DVDInputStreamBluray.cpp
+@@ -788,6 +788,14 @@ void CDVDInputStreamBluray::ResetBdjPresentation()
+   m_bdjEndSequence = 0;
+ }
+ 
++bool CDVDInputStreamBluray::HasPendingBdjSelection() const
++{
++  // A held play item can be a natural boundary; its probed packets still need to play.
++  return IsBdjTitle() && m_hold == HOLD_HELD &&
++         (m_event.event == BD_EVENT_TITLE || m_event.event == BD_EVENT_PLAYLIST ||
++          m_event.event == BD_EVENT_SEEK);
++}
++
+ bool CDVDInputStreamBluray::TakeBdjPlaylistJump()
+ {
+   const bool jump = m_bdjPlaylistJump;
+diff --git a/xbmc/cores/VideoPlayer/DVDInputStreams/DVDInputStreamBluray.h b/xbmc/cores/VideoPlayer/DVDInputStreams/DVDInputStreamBluray.h
+index 237334b..3089b14 100644
+--- a/xbmc/cores/VideoPlayer/DVDInputStreams/DVDInputStreamBluray.h
++++ b/xbmc/cores/VideoPlayer/DVDInputStreams/DVDInputStreamBluray.h
+@@ -150,6 +150,7 @@ public:
+   uint32_t BdjEndSequence() const { return m_bdjEndSequence; }
+   bool WaitingForBdjPlaylist() const { return m_bdjWaitingForPlaylist; }
+   bool TakeBdjPlaylistJump();
++  bool HasPendingBdjSelection() const;
+ #endif
+ 
+   /*!
+diff --git a/xbmc/cores/VideoPlayer/DVDMessage.h b/xbmc/cores/VideoPlayer/DVDMessage.h
+index d619e15..0aeeac9 100644
+--- a/xbmc/cores/VideoPlayer/DVDMessage.h
++++ b/xbmc/cores/VideoPlayer/DVDMessage.h
+@@ -65,7 +65,10 @@ public:
+ 
+     // subtitle related messages
+     SUBTITLE_CLUTCHANGE,
+-    SUBTITLE_ADDFILE
++    SUBTITLE_ADDFILE,
++
++    // Drain and retain PCM output at a natural BD-J playlist boundary.
++    AUDIO_BDJ_HANDOFF
+   };
+   // clang-format on
+ 
+diff --git a/xbmc/cores/VideoPlayer/VideoPlayer.cpp b/xbmc/cores/VideoPlayer/VideoPlayer.cpp
+index 65c3b68..725c2d9 100644
+--- a/xbmc/cores/VideoPlayer/VideoPlayer.cpp
++++ b/xbmc/cores/VideoPlayer/VideoPlayer.cpp
+@@ -1732,12 +1732,44 @@ void CVideoPlayer::Process()
+       if (m_pInputStream->IsEOF())
+         break;
+ 
++#if defined(HAVE_LIBBLURAY) && defined(BD_BDJ_PRESENTATION_TIMING)
++      auto* bluray = m_pInputStream->IsStreamType(DVDSTREAM_TYPE_BLURAY)
++                         ? static_cast<CDVDInputStreamBluray*>(m_pInputStream.get())
++                         : nullptr;
++      if (bluray)
++        bluray->TakeBdjPlaylistJump();
++#endif
+       if (OpenDemuxStream() == false)
+       {
+         m_bAbortRequest = true;
+         break;
+       }
+ 
++#if defined(HAVE_LIBBLURAY) && defined(BD_BDJ_PRESENTATION_TIMING)
++      if (bluray)
++      {
++        bluray->PollBdjEvents();
++        // Java can replace the playlist while FFmpeg probes it, even with the same ID.
++        if (bluray->TakeBdjPlaylistJump() || bluray->HasPendingBdjSelection())
++        {
++          CLog::Log(LOGDEBUG, "BD-J presentation: discard demuxer superseded during probing");
++          CloseDemuxer();
++          continue;
++        }
++      }
++#endif
++
++      if (m_bdjAudioHandoff)
++      {
++        const auto streams = m_pDemuxer->GetStreams();
++        const bool hasAudio = std::ranges::any_of(streams, [this](const CDemuxStream* stream) {
++          return stream && stream->type == StreamType::AUDIO && !stream->disabled &&
++                 (m_dvd.iSelectedAudioStream < 0 || stream->dvdNavId == m_dvd.iSelectedAudioStream);
++        });
++        if (!hasAudio)
++          CloseStream(m_CurrentAudio, false);
++      }
++
+       if (m_processInfo)
+         m_processInfo->SetStateStreaming(EvaluateIsStreaming());
+ 
+@@ -1889,7 +1921,17 @@ void CVideoPlayer::Process()
+ #endif
+         CLog::Log(LOGINFO, "VideoPlayer: next stream, {}",
+                   drain ? "wait for old streams to be finished" : "discard abandoned BD-J playlist");
+-        CloseStream(m_CurrentAudio, drain);
++        if (drain && m_bdjDraining && m_playSpeed == DVD_PLAYSPEED_NORMAL &&
++            m_CurrentAudio.id >= 0 && m_CurrentAudio.syncState == IDVDStreamPlayer::SYNC_INSYNC &&
++            !m_VideoPlayerAudio->IsPassthrough())
++        {
++          // Finish outgoing PCM on its worker; the next decoder can reuse the sink.
++          m_VideoPlayerAudio->SendMessage(std::make_shared<CDVDMsg>(CDVDMsg::AUDIO_BDJ_HANDOFF));
++          m_bdjAudioHandoff = true;
++          m_HasAudio = false;
++        }
++        else
++          CloseStream(m_CurrentAudio, drain);
+         CloseStream(m_CurrentVideo, drain);
+         if (m_pInputStream->IsStreamType(DVDSTREAM_TYPE_BLURAY))
+           CloseStream(m_CurrentSubtitle, false);
+@@ -4696,7 +4738,12 @@ bool CVideoPlayer::OpenAudioStream(CDVDStreamInfo& hint, bool reset)
+      m_CurrentAudio.hint != hint)
+   {
+     if (!player->OpenStream(hint))
++    {
++      if (m_bdjAudioHandoff)
++        CloseStream(m_CurrentAudio, false);
+       return false;
++    }
++    m_bdjAudioHandoff = false;
+ 
+     player->SendMessage(std::make_shared<CDVDMsgBool>(CDVDMsg::GENERAL_PAUSE, m_displayLost), 1);
+ 
+@@ -4942,9 +4989,13 @@ bool CVideoPlayer::OpenAudioID3Stream(CDVDStreamInfo& hint)
+ 
+ bool CVideoPlayer::CloseStream(CCurrentStream& current, bool bWaitForBuffers)
+ {
+-  if (current.id < 0)
++  const bool retainedAudio = current.type == StreamType::AUDIO && m_bdjAudioHandoff;
++  if (current.id < 0 && !retainedAudio)
+     return false;
+ 
++  if (retainedAudio)
++    m_bdjAudioHandoff = false;
++
+   CLog::Log(LOGINFO, "Closing stream player {}", current.player);
+ 
+   if(bWaitForBuffers)
+@@ -4954,7 +5005,8 @@ bool CVideoPlayer::CloseStream(CCurrentStream& current, bool bWaitForBuffers)
+   //! call below should be moved away from this method to the places where
+   //! stream enable/disable is actually intended, avoiding stale stream
+   //! identification from reaching the demuxer.
+-  SetEnableStream(current, false);
++  if (current.id >= 0)
++    SetEnableStream(current, false);
+ 
+   IDVDStreamPlayer* player = GetStreamPlayer(current.player);
+   if (player)
+@@ -4972,6 +5024,8 @@ bool CVideoPlayer::CloseStream(CCurrentStream& current, bool bWaitForBuffers)
+ 
+ void CVideoPlayer::FlushBuffers(double pts, bool accurate, bool sync)
+ {
++  if (m_bdjAudioHandoff)
++    CloseStream(m_CurrentAudio, false);
+   ResetBdjPresentation();
+   m_syncStartPtsWait.reset();
+   CLog::Log(LOGDEBUG, "CVideoPlayer::FlushBuffers - flushing buffers");
+diff --git a/xbmc/cores/VideoPlayer/VideoPlayer.h b/xbmc/cores/VideoPlayer/VideoPlayer.h
+index fffb583..0387204 100644
+--- a/xbmc/cores/VideoPlayer/VideoPlayer.h
++++ b/xbmc/cores/VideoPlayer/VideoPlayer.h
+@@ -604,6 +604,7 @@ protected:
+   };
+   std::deque<BdjPresentationEvent> m_bdjPresentationEvents;
+   bool m_bdjDraining{false};
++  bool m_bdjAudioHandoff{false};
+   CCurrentStream m_CurrentSubtitle;
+   CCurrentStream m_CurrentTeletext;
+   CCurrentStream m_CurrentRadioRDS;
+diff --git a/xbmc/cores/VideoPlayer/VideoPlayerAudio.cpp b/xbmc/cores/VideoPlayer/VideoPlayerAudio.cpp
+index 95ff339..97ea20d 100644
+--- a/xbmc/cores/VideoPlayer/VideoPlayerAudio.cpp
++++ b/xbmc/cores/VideoPlayer/VideoPlayerAudio.cpp
+@@ -19,6 +19,7 @@
+ #include "utils/MathUtils.h"
+ #include "utils/log.h"
+ 
++#include <chrono>
+ #include <mutex>
+ 
+ #ifdef TARGET_RASPBERRY_PI
+@@ -367,6 +368,17 @@ void CVideoPlayerAudio::Process()
+     {
+       CLog::Log(LOGDEBUG, "CVideoPlayerAudio - CDVDMsg::GENERAL_EOF");
+     }
++    else if (pMsg->IsType(CDVDMsg::AUDIO_BDJ_HANDOFF))
++    {
++      m_audioSink.Drain();
++      // ActiveAE drains its stream before the device finishes playing the submitted samples.
++      const auto tail = std::chrono::ceil<std::chrono::milliseconds>(
++          std::chrono::duration<double>(m_audioSink.GetDelay() / DVD_TIME_BASE));
++      CThread::Sleep(tail);
++      if (!m_bStop)
++        m_audioSink.Pause();
++      CLog::Log(LOGDEBUG, "VideoPlayerAudio: drained PCM for playlist handoff");
++    }
+     else if (pMsg->IsType(CDVDMsg::PLAYER_SETSPEED))
+     {
+       double speed = std::static_pointer_cast<CDVDMsgInt>(pMsg)->m_value;
