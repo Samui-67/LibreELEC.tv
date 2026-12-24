@@ -1,0 +1,140 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-2.0-only
+# Build ABI-specific GL extension bundles; never install on the media PC.
+set -uo pipefail
+root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd) || exit 1
+mkdir -p "$HOME/Downloads" || exit 1
+log=$(mktemp "$HOME/Downloads/U501-R300-Flatpak-$(date +%Y%m%d-%H%M%S)-XXXXXX.log") || exit 1
+install_sdk=0
+branches=()
+for arg in "$@"; do
+  case "$arg" in
+    --install-sdk) install_sdk=1 ;;
+    25.08|26.08) branches+=("$arg") ;;
+    *) echo "Use: $0 [--install-sdk] [25.08] [26.08]" >&2; exit 2 ;;
+  esac
+done
+(( ${#branches[@]} )) || branches=(26.08 25.08)
+main() {
+  set -euo pipefail
+  cd "$root"
+  test "$(git branch --show-current)" = ion-legacy-kernel7
+  test -z "$(git status --porcelain --untracked-files=no)"
+  command -v flatpak
+  echo "HEAD=$(git rev-parse HEAD)"
+  flatpak --version
+  df -h "$root" "$HOME"
+  local ver=25.1.9 checksum=412df33a1bb3c785ed698555a3972118a37c458e7accf6ae53f4bb87b3db454a
+  local id=org.freedesktop.Platform.GL.ion-r300-dri2
+  local gitdir work archive branch src ext prefix stage
+  gitdir="$root/docs/ion-legacy/flatpak-r300"
+  mkdir -p "$root/target"
+  work=$(mktemp -d "$root/target/U501-R300-Flatpak-XXXXXX")
+  echo "WORK=$work"
+  archive=$(find "$root/sources/mesa-r300-legacy" -maxdepth 2 -type f -name "*25.1.9.tar.xz" -print -quit 2>/dev/null || true)
+  if [[ -z "$archive" ]]; then
+    archive="$work/mesa-$ver.tar.xz"
+    curl --fail --location --retry 2 --connect-timeout 20 --output "$archive" \
+      "https://sources.voidlinux.org/mesa-$ver/mesa-$ver.tar.xz"
+  fi
+  printf '%s  %s\n' "$checksum" "$archive" | sha256sum -c
+  # SDKs may omit Python build-only modules. Use the already pinned
+  # LibreELEC source releases, with pure Python modules only; no pip/network
+  # inside the SDK and no host-built Python extension copied into it.
+  local deps="$work/python-build-deps"
+  mkdir -p "$deps"
+  python_source() {
+    local name=$1 version=$2 sha=$3 url=$4 module=$5 file unpack
+    file=$(find "$root/sources/$name" -maxdepth 2 -type f -iname "*$version.tar.gz" -print -quit 2>/dev/null || true)
+    if [[ -z "$file" ]]; then
+      file="$work/$name-$version.tar.gz"
+      curl --fail --location --retry 2 --connect-timeout 20 --output "$file" "$url"
+    fi
+    printf '%s  %s\n' "$sha" "$file" | sha256sum -c
+    unpack="$work/python-$name"
+    mkdir -p "$unpack"
+    tar -xf "$file" --strip-components=1 -C "$unpack"
+    test -s "$unpack/$module/__init__.py"
+    cp -a "$unpack/$module" "$deps/"
+  }
+  python_source pyyaml 6.0.3 d76623373421df22fb4cf8817020cbb7ef15c725b9d5e45f17e189bfc384190f \
+    https://files.pythonhosted.org/packages/source/p/pyyaml/pyyaml-6.0.3.tar.gz lib/yaml
+  python_source Mako 1.4.3 cd6537fe88d5fec315c55c2f8529bc4ce7a9a352ad7db3eeaa6a66e2dd4ec37a \
+    https://files.pythonhosted.org/packages/source/M/Mako/mako-1.4.3.tar.gz mako
+  python_source MarkupSafe 3.0.4 2e9ad7dd851bf45fab9f75cbff4cb493fee9979e8d8c7c9c3ee119022518edd6 \
+    https://files.pythonhosted.org/packages/source/M/MarkupSafe/markupsafe-3.0.4.tar.gz src/markupsafe
+  for branch in "${branches[@]}"; do
+    echo "=== SDK $branch ==="
+    local sdk="org.freedesktop.Sdk/x86_64/$branch" runtime="org.freedesktop.Platform/x86_64/$branch"
+    local missing=()
+    flatpak info "$sdk" >/dev/null 2>&1 || missing+=("$sdk")
+    flatpak info "$runtime" >/dev/null 2>&1 || missing+=("$runtime")
+    if (( ${#missing[@]} )); then
+      if (( ! install_sdk )); then
+        echo "Missing: ${missing[*]}; rerun with --install-sdk to install into the build host's user Flatpak."
+        return 1
+      fi
+      flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
+      flatpak install --user --noninteractive -y flathub "${missing[@]}"
+    fi
+    echo "SDK_COMMIT=$(flatpak info --show-commit "$sdk")"
+    echo "RUNTIME_COMMIT=$(flatpak info --show-commit "$runtime")"
+    src="$work/src-$branch"
+    ext="$work/ext-$branch"
+    mkdir -p "$src"
+    tar -xf "$archive" --strip-components=1 -C "$src"
+    # Same upstream C23 compatibility fix already used for native R300.
+    patch -d "$src" -p1 --dry-run < "$gitdir/mesa-c23.patch"
+    patch -d "$src" -p1 < "$gitdir/mesa-c23.patch"
+    cp "$gitdir/glx-probe.c" "$src/ion-r300-glx-probe.c"
+    cp -a "$deps" "$src/.ion-python"
+    FLATPAK_GL_DRIVERS=ion-r300-dri2 flatpak build-init --arch=x86_64 --type=extension "$ext" "$id" \
+      org.freedesktop.Sdk org.freedesktop.Platform "$branch"
+    cat "$ext/metadata"
+    prefix=/usr/lib/x86_64-linux-gnu/GL/ion-r300-dri2
+    # Compile against the matching SDK, not LibreELEC's libc/toolchain.
+    # No networking or host graphics library injection in the build.
+    FLATPAK_GL_DRIVERS=ion-r300-dri2 flatpak build --bind-mount="/run/build/mesa=$src" --build-dir=/run/build/mesa "$ext" \
+      sh -eu -c '
+        export PYTHONPATH="/run/build/mesa/.ion-python"
+        python3 -c "import mako, markupsafe, yaml; print(\"Python build dependencies: OK\")"
+        meson setup build --prefix=/usr/lib/x86_64-linux-gnu/GL/ion-r300-dri2 --libdir=lib \
+          --buildtype=release -Dstrip=true -Dplatforms=x11 -Dlegacy-x11=dri2 \
+          -Dgallium-drivers=r300,softpipe -Ddraw-use-llvm=false -Dllvm=disabled \
+          -Dvulkan-drivers= -Dglx=dri -Dglvnd=enabled -Dopengl=true \
+          -Degl=enabled -Dgbm=enabled -Dgles1=disabled -Dgles2=enabled \
+          -Dgallium-va=disabled -Dgallium-vdpau=disabled -Dgallium-rusticl=false \
+          -Dvalgrind=disabled -Dlibunwind=disabled -Dlmsensors=disabled -Dbuild-tests=false
+        ninja -C build -j"$(nproc)"
+        DESTDIR=/run/build/mesa/.ion-stage ninja -C build install
+        cc -O2 -Wall -Wextra ion-r300-glx-probe.c -o ion-r300-glx-probe -lGL -lX11
+      '
+    stage="$src/.ion-stage$prefix"
+    mkdir -p "$ext/files/lib" "$ext/files/glvnd/egl_vendor.d" "$ext/files/bin" "$ext/files/share"
+    # All GL objects below are SDK-built. Keep the existing default GL extension untouched.
+    cp -a "$stage/lib/." "$ext/files/lib/"
+    rm -rf "$ext/files/lib/pkgconfig"
+    for file in libGLX_mesa.so.0 libEGL_mesa.so.0 libgallium-$ver.so libgbm.so.1 dri/r300_dri.so dri/swrast_dri.so; do
+      test -s "$ext/files/lib/$file" || { echo "Missing SDK-built $file"; return 1; }
+    done
+    local json
+    json=$(find "$src/.ion-stage" -type f -name 50_mesa.json -print -quit)
+    test -s "$json"
+    sed 's|"libEGL_mesa.so.0"|"/usr/lib/x86_64-linux-gnu/GL/ion-r300-dri2/lib/libEGL_mesa.so.0"|' \
+      "$json" > "$ext/files/glvnd/egl_vendor.d/50_mesa.json"
+    if [[ -d "$stage/share/drirc.d" ]]; then cp -a "$stage/share/drirc.d" "$ext/files/share/"; fi
+    install -m755 "$src/ion-r300-glx-probe" "$ext/files/bin/"
+    # Export an independent runtime ref and a local bundle; no installation.
+    flatpak build-export --runtime "$work/repo" "$ext" "$branch"
+    local bundle="$HOME/Downloads/U501-ion-r300-dri2-$branch.flatpak"
+    test ! -e "$bundle" || bundle="$HOME/Downloads/U501-ion-r300-dri2-$branch-$(date +%Y%m%d-%H%M%S).flatpak"
+    flatpak build-bundle --runtime "$work/repo" "$bundle" "$id" "$branch"
+    sha256sum "$bundle"
+    ls -lh "$bundle"
+    echo "R300_FLATPAK_EXTENSION_BUILD=$branch PASS (not installed)"
+  done
+}
+( main ) 2>&1 | tee "$log"
+rc=( "${PIPESTATUS[@]}" )
+echo "LOG: $log"
+if (( rc[0] || rc[1] )); then echo 'U501 BUILD FAILED; no media PC changes.'; exit 1; fi

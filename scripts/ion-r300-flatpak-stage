@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-2.0-only
+# Copy only the exact U502-validated bundles into SYSTEM.
+set -euo pipefail
+test "$#" = 2
+src=$1
+image=$2
+dest="$image/usr/share/ion-legacy/r300-flatpak"
+test -d "$image/usr/lib/ion-r300-legacy"
+(
+  cd "$src"
+  cat <<'HASHES' | sha256sum -c
+2c2f06f983489575bf11356f425471099429b2ccf3bf3c057dbd9934f6dc33c3  U501-ion-r300-dri2-26.08.flatpak
+95885f4ca18940da8c75a471be34e5bf8e355a4d5ade0f99eecbd5c1bdf4f649  U501-ion-r300-dri2-25.08.flatpak
+HASHES
+  install -d -m755 "$dest"
+  install -m644 U501-ion-r300-dri2-26.08.flatpak U501-ion-r300-dri2-25.08.flatpak "$dest/"
+)
+echo "ION U503: verified R300 Flatpak extensions staged in SYSTEM"
