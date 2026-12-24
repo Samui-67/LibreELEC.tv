@@ -1,0 +1,170 @@
+From: ION Legacy <ion-legacy@localhost>
+Subject: [PATCH] avcodec/crystalhd: return planar 4:2:0 pictures
+
+The card returns packed 4:2:2. Drawing that needs a long fragment shader,
+which kept an RS690M at 15 fps for 720p50. Convert to YUV420P while copying
+the picture, which has to be done anyway. This also reduces the upload.
+
+--- a/libavcodec/crystalhd.c
++++ b/libavcodec/crystalhd.c
+@@ -45,6 +45,10 @@
+  * Includes
+  ****************************************************************************/
+ 
++#ifdef __SSE2__
++#include <emmintrin.h>
++#endif
++
+ #include "config_components.h"
+ 
+ #define _XOPEN_SOURCE 600
+@@ -342,7 +346,7 @@ static av_cold int init(AVCodecContext *
+            "be removed. Please contact the developers if you are interested in "
+            "maintaining it.\n");
+ 
+-    avctx->pix_fmt = AV_PIX_FMT_YUYV422;
++    avctx->pix_fmt = AV_PIX_FMT_YUV420P;
+ 
+     /* Initialize the library */
+     priv               = avctx->priv_data;
+@@ -438,6 +442,57 @@ static av_cold int init(AVCodecContext *
+ }
+ 
+ 
++/*
++ * The card returns 4:2:2 only. Old graphics cards draw planar 4:2:0 several
++ * times faster, and the source was 4:2:0, so convert while copying.
++ */
++static void yuyv_to_yuv420p(uint8_t *const dst[3], const int dst_stride[3],
++                            const uint8_t *src, int src_stride,
++                            int width, int height)
++{
++    for (int y = 0; y + 1 < height; y += 2) {
++        const uint8_t *s0 = src + y * src_stride;
++        const uint8_t *s1 = s0 + src_stride;
++        uint8_t *y0 = dst[0] + y * dst_stride[0];
++        uint8_t *y1 = y0 + dst_stride[0];
++        uint8_t *u  = dst[1] + (y >> 1) * dst_stride[1];
++        uint8_t *v  = dst[2] + (y >> 1) * dst_stride[2];
++        int x = 0;
++
++#ifdef __SSE2__
++        const __m128i mask = _mm_set1_epi16(0x00ff);
++        for (; x + 16 <= width; x += 16) {
++            __m128i a0 = _mm_loadu_si128((const __m128i *)(s0 + 2 * x));
++            __m128i a1 = _mm_loadu_si128((const __m128i *)(s0 + 2 * x + 16));
++            __m128i b0 = _mm_loadu_si128((const __m128i *)(s1 + 2 * x));
++            __m128i b1 = _mm_loadu_si128((const __m128i *)(s1 + 2 * x + 16));
++            __m128i uv;
++
++            _mm_storeu_si128((__m128i *)(y0 + x),
++                             _mm_packus_epi16(_mm_and_si128(a0, mask),
++                                              _mm_and_si128(a1, mask)));
++            _mm_storeu_si128((__m128i *)(y1 + x),
++                             _mm_packus_epi16(_mm_and_si128(b0, mask),
++                                              _mm_and_si128(b1, mask)));
++            uv = _mm_packus_epi16(_mm_srli_epi16(_mm_avg_epu8(a0, b0), 8),
++                                  _mm_srli_epi16(_mm_avg_epu8(a1, b1), 8));
++            _mm_storel_epi64((__m128i *)(u + x / 2),
++                             _mm_packus_epi16(_mm_and_si128(uv, mask), uv));
++            uv = _mm_srli_epi16(uv, 8);
++            _mm_storel_epi64((__m128i *)(v + x / 2), _mm_packus_epi16(uv, uv));
++        }
++#endif
++        for (; x + 1 < width; x += 2) {
++            y0[x]     = s0[2 * x];
++            y0[x + 1] = s0[2 * x + 2];
++            y1[x]     = s1[2 * x];
++            y1[x + 1] = s1[2 * x + 2];
++            u[x / 2]  = (s0[2 * x + 1] + s1[2 * x + 1] + 1) >> 1;
++            v[x / 2]  = (s0[2 * x + 3] + s1[2 * x + 3] + 1) >> 1;
++        }
++    }
++}
++
+ static inline CopyRet copy_frame(AVCodecContext *avctx,
+                                  BC_DTS_PROC_OUT *output,
+                                  AVFrame *frame, int *got_frame)
+@@ -458,8 +513,8 @@ static inline CopyRet copy_frame(AVCodec
+     int bwidth;
+     uint8_t *src = output->Ybuff;
+     int sStride;
+-    uint8_t *dst;
+-    int dStride;
++    uint8_t *dst[3];
++    int dStride[3];
+ 
+     if (output->PicInfo.timeStamp != 0) {
+         OpaqueList *node = opaque_list_pop(priv, output->PicInfo.timeStamp);
+@@ -498,7 +553,7 @@ static inline CopyRet copy_frame(AVCodec
+             return RET_ERROR;
+     }
+ 
+-    bwidth = av_image_get_linesize(avctx->pix_fmt, width, 0);
++    bwidth = av_image_get_linesize(AV_PIX_FMT_YUYV422, width, 0);
+     if (bwidth < 0)
+        return RET_ERROR;
+ 
+@@ -510,15 +565,17 @@ static inline CopyRet copy_frame(AVCodec
+         else if (width <= 1280)
+             pStride = 1280;
+         else pStride = 1920;
+-        sStride = av_image_get_linesize(avctx->pix_fmt, pStride, 0);
++        sStride = av_image_get_linesize(AV_PIX_FMT_YUYV422, pStride, 0);
+         if (sStride < 0)
+             return RET_ERROR;
+     } else {
+         sStride = bwidth;
+     }
+ 
+-    dStride = frame->linesize[0];
+-    dst     = frame->data[0];
++    for (int i = 0; i < 3; i++) {
++        dStride[i] = frame->linesize[i];
++        dst[i]     = frame->data[i];
++    }
+ 
+     av_log(priv->avctx, AV_LOG_VERBOSE, "CrystalHD: Copying out frame\n");
+ 
+@@ -532,25 +589,16 @@ static inline CopyRet copy_frame(AVCodec
+     *((uint32_t *)src) = *((uint32_t *)(src + sStride));
+ 
+     if (interlaced) {
+-        int dY = 0;
+-        int sY = 0;
+-
++        av_log(priv->avctx, AV_LOG_VERBOSE, "Interlaced: %s field\n",
++               bottom_field ? "bottom" : "top");
+         height /= 2;
+-        if (bottom_field) {
+-            av_log(priv->avctx, AV_LOG_VERBOSE, "Interlaced: bottom field\n");
+-            dY = 1;
+-        } else {
+-            av_log(priv->avctx, AV_LOG_VERBOSE, "Interlaced: top field\n");
+-            dY = 0;
+-        }
+-
+-        for (sY = 0; sY < height; dY++, sY++) {
+-            memcpy(&(dst[dY * dStride]), &(src[sY * sStride]), bwidth);
+-            dY++;
++        for (int i = 0; i < 3; i++) {
++            if (bottom_field)
++                dst[i] += dStride[i];
++            dStride[i] *= 2;
+         }
+-    } else {
+-        av_image_copy_plane(dst, dStride, src, sStride, bwidth, height);
+     }
++    yuyv_to_yuv420p(dst, dStride, src, sStride, width, height);
+ 
+     frame->flags |= AV_FRAME_FLAG_INTERLACED * !!interlaced;
+     if (interlaced)
+@@ -818,7 +866,7 @@ static int crystalhd_receive_frame(AVCod
+         .p.capabilities = AV_CODEC_CAP_DELAY | AV_CODEC_CAP_AVOID_PROBING | AV_CODEC_CAP_HARDWARE, \
+         .caps_internal  = FF_CODEC_CAP_NOT_INIT_THREADSAFE | \
+                           FF_CODEC_CAP_SETS_FRAME_PROPS, \
+-        CODEC_PIXFMTS(AV_PIX_FMT_YUYV422), \
++        CODEC_PIXFMTS(AV_PIX_FMT_YUV420P), \
+         .p.wrapper_name = "crystalhd", \
+     };
+ 
