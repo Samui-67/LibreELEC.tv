@@ -1,0 +1,49 @@
+Subject: [PATCH] ALSA: prefer basic stereo PCM on identified MCP79 HDMI
+
+For the HDMI device identified by the ION boot helper, prefer supported 16-bit stereo PCM at standard basic-audio rates. Keep passthrough and other ALSA outputs on their normal negotiation path.
+
+Integration: Samui-67 (ION Legacy)
+Origin: https://github.com/Samui-67/LibreELEC.tv/commit/40f76889813c8ca79f818fbacd86501241fe7efc
+
+diff --git a/xbmc/cores/AudioEngine/Sinks/AESinkALSA.cpp b/xbmc/cores/AudioEngine/Sinks/AESinkALSA.cpp
+--- a/xbmc/cores/AudioEngine/Sinks/AESinkALSA.cpp
++++ b/xbmc/cores/AudioEngine/Sinks/AESinkALSA.cpp
+@@ -21,6 +21,7 @@
+ #include "utils/log.h"
+ 
+ #include <algorithm>
++#include <fstream>
+ #include <limits.h>
+ #include <set>
+ #include <sstream>
+@@ -665,6 +666,30 @@
+ 
+   snd_pcm_format_t fmt = AEFormatToALSAFormat(inconfig.format);
+   outconfig.format = inconfig.format;
++
++  // The ION Legacy boot helper identifies the actual MCP79 HDMI PCM, without ELD.
++  // Some sinks expose only the CTA basic-audio format. Keep passthrough and all
++  // other ALSA outputs on their usual negotiation path.
++  if (!m_passthrough && channelCount == 2 &&
++      (sampleRate == 32000 || sampleRate == 44100 || sampleRate == 48000))
++  {
++    int card{-1};
++    unsigned int device{0};
++    std::ifstream mcp79("/run/ion-legacy-mcp79-hdmi");
++    if (mcp79 >> card >> device)
++    {
++      snd_pcm_info_t* info;
++      snd_pcm_info_alloca(&info);
++      if (snd_pcm_info(m_pcm, info) == 0 && snd_pcm_info_get_card(info) == card &&
++          snd_pcm_info_get_device(info) == device &&
++          snd_pcm_hw_params_test_format(m_pcm, hw_params, SND_PCM_FORMAT_S16) == 0)
++      {
++        fmt = SND_PCM_FORMAT_S16;
++        outconfig.format = AE_FMT_S16NE;
++        CLog::Log(LOGINFO, "MCP79 HDMI: prefer 16-bit stereo LPCM at {} Hz", sampleRate);
++      }
++    }
++  }
+ 
+   if (fmt == SND_PCM_FORMAT_UNKNOWN)
+   {

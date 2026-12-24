@@ -33,6 +33,19 @@ if [ ! -f $KODI_ROOT/userdata/guisettings.xml ]; then
   fi
 fi
 
+# Only seed an automatic audio setting. Retain an explicit output choice.
+settings="$KODI_ROOT/userdata/guisettings.xml"
+if [ -x /usr/lib/ion-legacy/hdmi-audio ] && [ -f "$settings" ]; then
+  output='/settings/setting[@id="audiooutput.audiodevice"]'
+  if [ "$(xmlstarlet sel -t -v "count($output[not(@default='true')])" "$settings")" = 0 ]; then
+    hdmi_device=$(/usr/lib/ion-legacy/hdmi-audio --default-device)
+    if [ -n "$hdmi_device" ]; then
+      xmlstarlet ed --inplace --delete "$output" --subnode /settings --type elem -n setting -v "$hdmi_device" \
+        --insert '/settings/setting[last()]' --type attr -n id -v audiooutput.audiodevice "$settings"
+    fi
+  fi
+fi
+
 KODI_ARGS=""
 
 echo "KODI_ARGS=\"$KODI_ARGS\"" >/run/libreelec/kodi.conf
