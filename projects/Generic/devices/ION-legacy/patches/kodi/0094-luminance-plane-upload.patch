@@ -1,0 +1,85 @@
+From d8f54a60f4b46c5e41d32039e055889b922d816f Mon Sep 17 00:00:00 2001
+From: ION Legacy <ion-legacy@localhost>
+Date: Thu, 24 Dec 2026 18:03:31 +0100
+Subject: [PATCH] [VideoPlayer] Upload luminance textures as luminance
+
+Before GL 3 the planes are stored in luminance textures but uploaded as
+GL_RED. Mesa then cannot copy the data and converts every plane with an
+extra draw. On an RS690M this raises the GPU time per 720p frame from 12
+to 18 ms, more than one refresh. The values are the same in both formats,
+so declare them as luminance.
+---
+ .../VideoRenderers/LinuxRendererGL.cpp        | 22 +++++++++++--------
+ 1 file changed, 13 insertions(+), 9 deletions(-)
+
+diff --git a/xbmc/cores/VideoPlayer/VideoRenderers/LinuxRendererGL.cpp b/xbmc/cores/VideoPlayer/VideoRenderers/LinuxRendererGL.cpp
+index 83da64c..8bdd6b9 100644
+--- a/xbmc/cores/VideoPlayer/VideoRenderers/LinuxRendererGL.cpp
++++ b/xbmc/cores/VideoPlayer/VideoRenderers/LinuxRendererGL.cpp
+@@ -2071,50 +2071,54 @@ bool CLinuxRendererGL::UploadPlanarYUVTexture(int source)
+ 
+   glPixelStorei(GL_UNPACK_ALIGNMENT,1);
+ 
++  // Before GL 3 the planes are luminance textures. Mesa can only copy into
++  // them directly when the data is declared as luminance as well.
++  const int format = GetInternalFormat(GL_RED, 1);
++
+   if (deinterlacing)
+   {
+     // Load Even Y Field
+-    LoadPlane(buf.fields[FIELD_TOP][0] , GL_RED,
++    LoadPlane(buf.fields[FIELD_TOP][0] , format,
+               im->width, im->height >> 1,
+               im->stride[0]*2, im->bpp, im->plane[0] );
+ 
+     //load Odd Y Field
+-    LoadPlane(buf.fields[FIELD_BOT][0], GL_RED,
++    LoadPlane(buf.fields[FIELD_BOT][0], format,
+               im->width, im->height >> 1,
+               im->stride[0]*2, im->bpp, im->plane[0] + im->stride[0]);
+ 
+     // Load Even U & V Fields
+-    LoadPlane(buf.fields[FIELD_TOP][1], GL_RED,
++    LoadPlane(buf.fields[FIELD_TOP][1], format,
+               im->width >> im->cshift_x, im->height >> (im->cshift_y + 1),
+               im->stride[1]*2, im->bpp, im->plane[1]);
+ 
+-    LoadPlane(buf.fields[FIELD_TOP][2], GL_RED,
++    LoadPlane(buf.fields[FIELD_TOP][2], format,
+               im->width >> im->cshift_x, im->height >> (im->cshift_y + 1),
+               im->stride[2]*2, im->bpp, im->plane[2]);
+ 
+     // Load Odd U & V Fields
+-    LoadPlane(buf.fields[FIELD_BOT][1], GL_RED,
++    LoadPlane(buf.fields[FIELD_BOT][1], format,
+               im->width >> im->cshift_x, im->height >> (im->cshift_y + 1),
+               im->stride[1]*2, im->bpp, im->plane[1] + im->stride[1]);
+ 
+-    LoadPlane(buf.fields[FIELD_BOT][2], GL_RED,
++    LoadPlane(buf.fields[FIELD_BOT][2], format,
+               im->width >> im->cshift_x, im->height >> (im->cshift_y + 1),
+               im->stride[2]*2, im->bpp, im->plane[2] + im->stride[2]);
+   }
+   else
+   {
+     //Load Y plane
+-    LoadPlane(buf.fields[FIELD_FULL][0], GL_RED,
++    LoadPlane(buf.fields[FIELD_FULL][0], format,
+               im->width, im->height,
+               im->stride[0], im->bpp, im->plane[0]);
+ 
+     //load U plane
+-    LoadPlane(buf.fields[FIELD_FULL][1], GL_RED,
++    LoadPlane(buf.fields[FIELD_FULL][1], format,
+               im->width >> im->cshift_x, im->height >> im->cshift_y,
+               im->stride[1], im->bpp, im->plane[1]);
+ 
+     //load V plane
+-    LoadPlane(buf.fields[FIELD_FULL][2], GL_RED,
++    LoadPlane(buf.fields[FIELD_FULL][2], format,
+               im->width >> im->cshift_x, im->height >> im->cshift_y,
+               im->stride[2], im->bpp, im->plane[2]);
+   }
+-- 
+2.47.3
+
