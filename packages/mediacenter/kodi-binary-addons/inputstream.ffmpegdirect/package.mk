@@ -15,3 +15,22 @@ PKG_SHORTDESC="inputstream.ffmpegdirect"
 PKG_LONGDESC="InputStream Client for streams that can be opened by FFmpeg's libavformat such as plain TS, HLS and DASH (without DRM) streams."
 
 PKG_IS_ADDON="yes"
+
+if [ "${DEVICE}" = "ION-legacy" ]; then
+  PKG_REV="2"
+fi
+
+post_patch() {
+  if [ "${DEVICE}" = "ION-legacy" ]; then
+    install -m644 "${PKG_DIR}/ion-legacy/runner.py" \
+      "${PKG_BUILD}/inputstream.ffmpegdirect/resources/lib/runner.py"
+    install -m644 "${PKG_DIR}/ion-legacy/IonTimeshiftSession.h" \
+      "${PKG_BUILD}/src/stream/"
+  fi
+}
+
+pre_configure_target() {
+  if [ "${DEVICE}" = "ION-legacy" ]; then
+    PKG_CMAKE_OPTS_TARGET+=" -DFFMPEG_PATH=${SYSROOT_PREFIX}/usr -DENABLE_INTERNAL_FFMPEG=OFF"
+  fi
+}

@@ -1,0 +1,259 @@
+From: ION Legacy contributors
+Subject: [PATCH] Reserve owned Timeshift paths before opening the index
+
+Reserve a distinct owned directory for each Timeshift session before opening its index. Track the session path and release its own files and state rather than sharing a stream-derived buffer path.
+
+Integration: Samui-67 (ION Legacy)
+Origin: https://github.com/Samui-67/LibreELEC.tv/commit/a82b48886ceb80e76a9c7ca0546bc2f924f079ae
+
+diff --git a/src/stream/TimeshiftBuffer.cpp b/src/stream/TimeshiftBuffer.cpp
+--- a/src/stream/TimeshiftBuffer.cpp
++++ b/src/stream/TimeshiftBuffer.cpp
+@@ -25,7 +25,7 @@
+   {
+     m_timeshiftBufferPath = DEFAULT_TIMESHIFT_BUFFER_PATH;
+   }
+-  else
++  else if (m_timeshiftBufferPath.size() > 1)
+   {
+     if (StringUtils::EndsWith(m_timeshiftBufferPath, "/") || StringUtils::EndsWith(m_timeshiftBufferPath, "\\"))
+       m_timeshiftBufferPath.pop_back();
+@@ -51,7 +51,7 @@
+ 
+ TimeshiftBuffer::~TimeshiftBuffer()
+ {
+-  if (!m_streamId.empty())
++  if (m_writeSegment)
+   {
+     //We need to make sure any filehandle is closed as you can't delete an open file on windows
+     m_writeSegment->MarkAsComplete();
+@@ -60,17 +60,55 @@
+       std::string segmentFilename = StringUtils::Format("%s-%08d.seg", m_streamId.c_str(), segmentId);
+       Log(LOGLEVEL_DEBUG, "%s - Deleting on disk segment - Segment ID: %d, Segment Filename: %s", __FUNCTION__, segmentId, segmentFilename.c_str());
+ 
+-      kodi::vfs::DeleteFile(m_timeshiftBufferPath + "/" + segmentFilename);
+-    }
+-  }
+-
++      kodi::vfs::DeleteFile(m_sessionPath + "/" + segmentFilename);
++    }
++  }
++
++  m_readSegment.reset();
++  m_writeSegment.reset();
++  m_firstSegment.reset();
++  m_segmentTimeIndexMap.clear();
++  ReleaseSession();
++}
++
++void TimeshiftBuffer::ReleaseSession()
++{
+   m_segmentIndexFileHandle.Close();
+-  kodi::vfs::DeleteFile(m_segmentIndexFilePath);
++  if (!m_segmentIndexFilePath.empty())
++    kodi::vfs::DeleteFile(m_segmentIndexFilePath);
++  // Leave remote directories in place; a WebDAV DELETE can remove their contents.
++  m_session.Release();
++  m_segmentIndexFilePath.clear();
++  m_sessionPath.clear();
+ }
+ 
+ bool TimeshiftBuffer::Start(const std::string& streamId)
+ {
+-  m_segmentIndexFilePath = m_timeshiftBufferPath + "/" + streamId + ".idx";
++  std::lock_guard<std::mutex> lock(m_mutex);
++  if (!m_session.Path().empty())
++    return false;
++
++  const auto base = kodi::vfs::TranslateSpecialProtocol(m_timeshiftBufferPath);
++  bool reserved = false;
++  if (!base.empty() && base[0] == '/')
++    reserved = m_session.ReserveLocal(base, streamId);
++  else if (!base.empty())
++  {
++    using CreateExclusive = bool (*)(const char*);
++    const auto* create = static_cast<const CreateExclusive*>(
++        kodi::addon::GetInterface("ion.create-exclusive-directory", "1.0.0"));
++    reserved = m_session.ReserveRemote(base, streamId,
++                                      kodi::vfs::TranslateSpecialProtocol("special://temp"),
++                                      create ? *create : nullptr);
++  }
++  if (!reserved)
++  {
++    Log(LOGLEVEL_ERROR, "%s - Could not reserve a Timeshift session", __FUNCTION__);
++    return false;
++  }
++
++  m_sessionPath = m_session.Path();
++  m_segmentIndexFilePath = m_sessionPath + "/" + streamId + ".idx";
+   // We need to pass the overwrite parameter as true as otherwise
+   // opening on SMB for write on android will fail.
+   if (!m_segmentIndexFileHandle.OpenFileForWrite(m_segmentIndexFilePath, true))
+@@ -80,6 +118,7 @@
+       Log(LOGLEVEL_ERROR, "%s - Failed to open segment index file on disk: %s, disk free space (MB): %lld", __FUNCTION__, CURL::GetRedacted(m_segmentIndexFilePath).c_str(), static_cast<long long>(freeSpaceMB));
+     else
+       Log(LOGLEVEL_ERROR, "%s - Failed to open segment index file on disk: %s, not possible to calculate free space", __FUNCTION__, CURL::GetRedacted(m_segmentIndexFilePath).c_str());
++    ReleaseSession();
+     return false;
+   }
+ 
+@@ -88,7 +127,7 @@
+   m_startedTimePoint = std::chrono::high_resolution_clock::now();
+   m_startTime = std::time(nullptr);
+ 
+-  m_firstSegment = std::make_shared<TimeshiftSegment>(m_demuxPacketManager, m_streamId, m_currentSegmentIndex, m_timeshiftBufferPath);
++  m_firstSegment = std::make_shared<TimeshiftSegment>(m_demuxPacketManager, m_streamId, m_currentSegmentIndex, m_sessionPath);
+   m_writeSegment = m_firstSegment;
+   m_segmentTimeIndexMap[0] = m_writeSegment;
+   m_currentSegmentIndex++;
+@@ -147,7 +186,7 @@
+       if (m_segmentTimeIndexMap.size() > MAX_IN_MEMORY_SEGMENT_INDEXES)
+         RemoveOldestInMemoryAndOnDiskSegments();
+ 
+-      m_writeSegment = std::make_shared<TimeshiftSegment>(m_demuxPacketManager, m_streamId, m_currentSegmentIndex, m_timeshiftBufferPath);
++      m_writeSegment = std::make_shared<TimeshiftSegment>(m_demuxPacketManager, m_streamId, m_currentSegmentIndex, m_sessionPath);
+       m_previousWriteSegment->SetNextSegment(m_writeSegment);
+       m_segmentTimeIndexMap[secondsSinceStart] = m_writeSegment;
+       m_currentSegmentIndex++;
+@@ -179,9 +218,9 @@
+     while (m_segmentTotalCount > m_maxOnDiskSegments && m_currentDemuxTimeIndex > m_minOnDiskSeekTimeIndex)
+     {
+       std::string segmentFilename = StringUtils::Format("%s-%08d.seg", m_streamId.c_str(), m_earliestOnDiskSegmentId);
+-      if (kodi::vfs::FileExists(m_timeshiftBufferPath + "/" + segmentFilename))
+-      {
+-        kodi::vfs::DeleteFile(m_timeshiftBufferPath + "/" + segmentFilename);
++      if (kodi::vfs::FileExists(m_sessionPath + "/" + segmentFilename))
++      {
++        kodi::vfs::DeleteFile(m_sessionPath + "/" + segmentFilename);
+         Log(LOGLEVEL_DEBUG, "%s - Removed oldest on disk segment with ID: %d - currentDemuxTimeSeconds: %d, min on disk time: %d", __FUNCTION__, m_earliestOnDiskSegmentId, m_currentDemuxTimeIndex, m_minOnDiskSeekTimeIndex);
+         m_earliestOnDiskSegmentId++;
+         m_segmentTotalCount--;
+@@ -216,7 +255,7 @@
+         m_readSegment = m_writeSegment;
+       if (!m_readSegment) // We need to load the next read segment from disk as it doesn't exist in memory
+       {
+-        m_readSegment = std::make_shared<TimeshiftSegment>(m_demuxPacketManager, m_streamId, m_previousReadSegment->GetSegmentId() + 1, m_timeshiftBufferPath);
++        m_readSegment = std::make_shared<TimeshiftSegment>(m_demuxPacketManager, m_streamId, m_previousReadSegment->GetSegmentId() + 1, m_sessionPath);
+         m_readSegment->ForceLoadSegment();
+       }
+       m_readSegment->ResetReadIndex();
+@@ -271,9 +310,9 @@
+     {
+       std::string segmentFilename = StringUtils::Format("%s-%08d.seg", m_streamId.c_str(), indexEntry.m_segmentId);
+ 
+-      if (kodi::vfs::FileExists(m_timeshiftBufferPath + "/" + segmentFilename))
+-      {
+-        m_readSegment = std::make_shared<TimeshiftSegment>(m_demuxPacketManager, m_streamId, indexEntry.m_segmentId, m_timeshiftBufferPath);
++      if (kodi::vfs::FileExists(m_sessionPath + "/" + segmentFilename))
++      {
++        m_readSegment = std::make_shared<TimeshiftSegment>(m_demuxPacketManager, m_streamId, indexEntry.m_segmentId, m_sessionPath);
+         m_readSegment->ForceLoadSegment();
+         return true;
+       }
+diff --git a/src/stream/TimeshiftBuffer.h b/src/stream/TimeshiftBuffer.h
+--- a/src/stream/TimeshiftBuffer.h
++++ b/src/stream/TimeshiftBuffer.h
+@@ -6,6 +6,8 @@
+  */
+ 
+ #pragma once
++
++#include "IonTimeshiftSession.h"
+ 
+ #include "IManageDemuxPacket.h"
+ #include "TimeshiftSegment.h"
+@@ -96,6 +98,7 @@
+   static constexpr float DEFAULT_TIMESHIFT_SEGMENT_ON_DISK_LENGTH_HOURS = 1.0f;
+ 
+   void RemoveOldestInMemoryAndOnDiskSegments();
++  void ReleaseSession();
+   SegmentIndexOnDiskEntry SearchOnDiskIndex(const SegmentIndexSearchBy& segmentIndexSearchBy, int searchValue);
+ 
+   int m_lastPacketSecondsSinceStart = 0;
+@@ -105,6 +108,7 @@
+   int m_segmentInMemoryIndexOffset = 0;
+   int m_minOnDiskSeekTimeIndex = 0;
+ 
++  IonTimeshiftSession m_session;
+   std::shared_ptr<TimeshiftSegment> m_firstSegment;
+   std::shared_ptr<TimeshiftSegment> m_readSegment;
+   std::shared_ptr<TimeshiftSegment> m_writeSegment;
+@@ -124,6 +128,7 @@
+   kodi::vfs::CFile m_segmentIndexFileHandle;
+ 
+   std::string m_timeshiftBufferPath;
++  std::string m_sessionPath;
+   std::string m_segmentIndexFilePath;
+ 
+   std::mutex m_mutex;
+diff --git a/src/stream/TimeshiftStream.cpp b/src/stream/TimeshiftStream.cpp
+--- a/src/stream/TimeshiftStream.cpp
++++ b/src/stream/TimeshiftStream.cpp
+@@ -8,6 +8,8 @@
+ #include "TimeshiftStream.h"
+ 
+ #include "../utils/Log.h"
++
++#include <kodi/tools/StringUtils.h>
+ 
+ #ifndef __STDC_CONSTANT_MACROS
+ #define __STDC_CONSTANT_MACROS
+@@ -29,7 +31,6 @@
+ {
+   std::random_device randomDevice; //Will be used to obtain a seed for the random number engine
+   m_randomGenerator = std::mt19937(randomDevice()); //Standard mersenne_twister_engine seeded with randomDevice()
+-  m_randomDistribution = std::uniform_int_distribution<>(0, 1000);
+ }
+ 
+ TimeshiftStream::~TimeshiftStream()
+@@ -71,7 +72,7 @@
+   if (m_running)
+     return true;
+ 
+-  if (m_timeshiftBuffer.Start(GenerateStreamId(m_streamUrl)))
++  if (m_timeshiftBuffer.Start(GenerateStreamId()))
+   {
+     Log(LOGLEVEL_DEBUG, "%s - Timeshift: started", __FUNCTION__);
+     m_sourceEnded = false;
+@@ -190,18 +191,11 @@
+   m_demuxSpeed = speed;
+ }
+ 
+-std::string TimeshiftStream::GenerateStreamId(const std::string streamUrl)
+-{
+-  std::string sourceString;
+-  sourceString.append(streamUrl);
+-
+-  sourceString += "-" + std::to_string(m_randomDistribution(m_randomGenerator));
+-
+-  const char* calcString = sourceString.c_str();
+-  int iId = 0;
+-  int c;
+-  while ((c = *calcString++))
+-    iId = ((iId << 5) + iId) + c; /* iId * 33 + c */
+-
+-  return std::to_string(abs(iId));
+-}
++std::string TimeshiftStream::GenerateStreamId()
++{
++  std::string id = "ffmpegdirect-ion-v2-";
++  for (int i = 0; i < 4; ++i)
++    id += kodi::tools::StringUtils::Format(
++        "%08x", static_cast<unsigned int>(m_randomGenerator()));
++  return id;
++}
+diff --git a/src/stream/TimeshiftStream.h b/src/stream/TimeshiftStream.h
+--- a/src/stream/TimeshiftStream.h
++++ b/src/stream/TimeshiftStream.h
+@@ -47,10 +47,9 @@
+ private:
+   void DoReadWrite();
+   bool Start();
+-  std::string GenerateStreamId(const std::string streamUrl);
++  std::string GenerateStreamId();
+ 
+   std::mt19937 m_randomGenerator;
+-  std::uniform_int_distribution<> m_randomDistribution;
+ 
+   std::atomic<bool> m_running = {false};
+   std::atomic<bool> m_sourceEnded = {false}; // Buffered packets stay readable.
