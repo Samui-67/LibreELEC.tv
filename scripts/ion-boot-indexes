@@ -1,0 +1,70 @@
+#!/bin/bash
+
+# SPDX-License-Identifier: GPL-2.0-only
+
+# Create the kernel module indexes and the udev hardware database at build
+# time. Otherwise every boot reads all modules from the USB stick and compiles
+# the database again, with the same result each time.
+# ion-boot-indexes SYSTEM_ROOT KERNEL_RELEASE DEPMOD
+
+set -euo pipefail
+
+[ "$#" -eq 3 ] || exit 2
+root="$(readlink -e "$1")"
+release="$2"
+depmod="$3"
+
+base="${root}/usr/lib/kernel-overlays/base/lib/modules/${release}"
+legacy="${root}/usr/lib/nvidia-legacy/nvidia.ko"
+open="${root}/usr/lib/ion-nvidia/580.196.11"
+index="${root}/usr/lib/ion-legacy/module-index/${release}"
+
+fail() {
+  echo "ION boot indexes: $*" >&2
+  exit 1
+}
+
+tmp="$(mktemp -d)"
+trap 'rm -rf "${tmp}"' EXIT
+
+# hades-stack-activate relies on this check when an index is present
+cmp "${base}/nvidia/nvidia.ko" "${legacy}" || fail "NVIDIA 340 modules differ"
+
+# one index for each module set that hades-stack-activate can select
+create_index() {
+  local set="$1" tree="${tmp}/$1/lib/modules/${release}" file name
+  shift
+  mkdir -p "${tree}"
+  cp -rs "${base}"/* "${tree}"
+  rm -rf "${tree}/nvidia"
+  mkdir "${tree}/nvidia"
+  for file in "$@"; do
+    [ -s "${file}" ] || fail "missing module ${file}"
+    ln -s "${file}" "${tree}/nvidia/${file##*/}"
+  done
+  "${depmod}" -b "${tmp}/${set}" -a "${release}"
+  mkdir -p "${index}/${set}"
+  for file in "${tree}"/modules.*; do
+    name="${file##*/}"
+    # files which depmod only reads stay links to the base overlay
+    [ -L "${file}" ] || install -m 0644 "${file}" "${index}/${set}/${name}"
+  done
+  [ -s "${index}/${set}/modules.dep.bin" ] || fail "empty index ${set}"
+}
+
+rm -rf "${root}/usr/lib/ion-legacy/module-index"
+create_index 340 "${legacy}"
+create_index none
+for set in modules proprietary-test-modules; do
+  if [ -d "${open}/${set}/${release}" ]; then
+    create_index "${set}" "${open}/${set}/${release}"/*.ko
+  fi
+done
+
+# use the program of the image, so that its version matches the database
+"${root}/usr/lib/ld-linux-x86-64.so.2" --library-path "${root}/usr/lib:${root}/usr/lib/systemd" \
+  "${root}/usr/bin/systemd-hwdb" --root="${root}" --usr --strict update
+[ -s "${root}/usr/lib/udev/hwdb.bin" ] || fail "missing hardware database"
+chmod 0644 "${root}/usr/lib/udev/hwdb.bin"
+
+echo "ION_BOOT_INDEXES=PASS sets=$(ls "${index}" | tr '\n' ' ')"

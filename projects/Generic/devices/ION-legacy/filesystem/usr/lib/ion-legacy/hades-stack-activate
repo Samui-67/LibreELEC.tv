@@ -17,6 +17,13 @@ published="$run/ion-nvidia-stack"
 base="$root/usr/lib/kernel-overlays/base/lib/modules/$release/nvidia/nvidia.ko"
 [ -d "$modules" ] && [ ! -L "$modules" ] || exit 1
 [ ! -e "$published" ] && [ ! -L "$published" ] || exit 1
+# The image has module indexes for its own modules, see scripts/ion-boot-indexes.
+# With module overlays of the user they do not apply.
+index="$root/usr/lib/ion-legacy/module-index/$release"
+[ -d "$index" ] || index=
+for path in "$root"/storage/.cache/kernel-overlays/*.conf; do
+    if [ -e "$path" ] || [ -L "$path" ]; then index=; fi
+done
 # The early owner must never replace a stack that was already loaded.
 for module in nvidia nvidia_modeset nvidia_drm nvidia_uvm nvidia_peermem nouveau; do
     [ ! -d "$root/sys/module/$module" ] || {
@@ -61,7 +68,8 @@ if [ -e "$old" ] || [ -L "$old" ]; then
     [ "$(find "$old" -mindepth 1 -maxdepth 1 | wc -l)" -eq 1 ] || exit 1
     [ -L "$old/nvidia.ko" ] && [ "$(readlink "$old/nvidia.ko")" = "$base" ] || exit 1
     [ -s "$base" ] || exit 1
-    cmp -s "$base" "$root/usr/lib/nvidia-legacy/nvidia.ko" || exit 1
+    # Already compared at build time when there is an index.
+    [ -n "$index" ] || cmp -s "$base" "$root/usr/lib/nvidia-legacy/nvidia.ko" || exit 1
 elif [ "$family" = 340 ]; then
     echo 'ION: expected legacy base module missing' >&2
     exit 1
@@ -80,8 +88,17 @@ if [ -d "$old" ]; then
 fi
 mv "$work/modules" "$old"
 installed=yes
-# The normal LibreELEC depmod path must succeed before publishing the links.
-"$root/usr/sbin/depmod" -a
+# The module index must be complete before publishing the links.
+case "$family" in
+    580) set=$(cat "$work/stack/module-variant") ;;
+    nouveau) set=none ;;
+    *) set=$family ;;
+esac
+if [ -n "$index" ] && [ -s "$index/$set/modules.dep.bin" ]; then
+    ln -sf "$index/$set"/modules.* "$modules/"
+else
+    "$root/usr/sbin/depmod" -a
+fi
 mv "$work/stack" "$published"
 committed=yes
 printf 'ION_STACK_ACTIVATE=PASS family=%s\n' "$family"

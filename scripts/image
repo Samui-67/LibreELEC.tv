@@ -337,6 +337,12 @@ for MOD in $(find ${INSTALL}/usr/lib/kernel-overlays/ -type f -name *.ko); do
   ${TARGET_KERNEL_PREFIX}strip --strip-debug ${MOD}
 done
 
+# Create the module indexes and the hardware database now instead of at every boot.
+if [ "${DEVICE}" = "ION-legacy" ]; then
+  bash "${ROOT}/scripts/ion-boot-indexes" "${INSTALL}" "${MODVER}" "${TOOLCHAIN}/bin/depmod" ||
+    die "ION boot indexes failed"
+fi
+
 # Symlink overlayed modules to /usr/lib/modules
 ln -sT /run/kernel-overlays/modules ${INSTALL}/usr/lib/modules
 
