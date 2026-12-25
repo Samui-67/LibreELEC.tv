@@ -1,0 +1,115 @@
+Subject: [PATCH] Storage: merge duplicate ION SATA media sources
+
+Recognize aliases of local SATA media paths and merge duplicate configured and detected sources while retaining the configured share information.
+
+Integration: Samui-67 (ION Legacy)
+Origin: https://github.com/Samui-67/LibreELEC.tv/commit/f2ede51da64b4a195d694562fb99275e40c4165d
+
+diff --git a/xbmc/platform/linux/storage/UDevProvider.cpp b/xbmc/platform/linux/storage/UDevProvider.cpp
+index 7284244e32e8505af6117151208203d6e184d748..94c909f1e4375e4b31527b269bbe2cb0fa077488 100644
+--- a/xbmc/platform/linux/storage/UDevProvider.cpp
++++ b/xbmc/platform/linux/storage/UDevProvider.cpp
+@@ -270,10 +270,9 @@ bool CUDevProvider::PumpDriveChangeEvents(IStorageEventsCallback *callback)
+       if (udev_label)
+         storageDevice.label = udev_label;
+       else if (mountpoint)
+-      {
+         storageDevice.label = URIUtils::GetFileName(mountpoint);
++      if (mountpoint)
+         storageDevice.path = mountpoint;
+-      }
+ 
+       const char *fs_usage = udev_device_get_property_value(dev, "ID_FS_USAGE");
+       if (mountpoint && strcmp(action, "add") == 0 && (fs_usage && strcmp(fs_usage, "filesystem") == 0))
+diff --git a/xbmc/storage/IonSataSources.h b/xbmc/storage/IonSataSources.h
+new file mode 100644
+--- /dev/null
++++ b/xbmc/storage/IonSataSources.h
+@@ -0,0 +1,66 @@
++/*
++ *  SPDX-License-Identifier: GPL-2.0-or-later
++ */
++
++#pragma once
++
++#include "MediaSource.h"
++#include "utils/URIUtils.h"
++
++#include <filesystem>
++#include <vector>
++
++inline std::filesystem::path IonLocalSourcePath(const std::string& path)
++{
++  if (!path.starts_with("/dev/") && !path.starts_with("/run/media/") &&
++      !path.starts_with("/media/") && !path.starts_with("/var/media/"))
++    return {};
++  std::error_code error;
++  const auto canonical = std::filesystem::canonical(path, error);
++  return error ? std::filesystem::path{} : canonical;
++}
++
++inline void MergeIonSataSources(std::vector<CMediaSource>& sources)
++{
++  std::vector<bool> removed(sources.size());
++  for (size_t mount = 0; mount < sources.size(); ++mount)
++  {
++    auto& canonical = sources[mount];
++    if (removed[mount] || !canonical.m_ignore || canonical.strDevicePath.empty() ||
++        !canonical.strPath.starts_with("/run/media/root/ion-sata-volume-"))
++      continue;
++
++    const auto mountedPath = IonLocalSourcePath(canonical.strPath);
++    const auto devicePath = IonLocalSourcePath(canonical.strDevicePath);
++    bool hasConfiguredShare = false;
++    for (size_t i = 0; i < sources.size(); ++i)
++    {
++      auto& source = sources[i];
++      if (i == mount || removed[i] || source.vecPaths.size() > 1)
++        continue;
++      const auto path = IonLocalSourcePath(source.strPath);
++      if (!URIUtils::PathEquals(source.strPath, canonical.strPath, true) &&
++          source.strPath != canonical.strDevicePath &&
++          (!source.m_ignore || source.strDevicePath != canonical.strDevicePath) &&
++          (path.empty() || (path != mountedPath && path != devicePath)))
++        continue;
++
++      if (!source.m_ignore)
++      {
++        // Preserve distinct user shares and carry the first configured share's
++        // access policy into the canonical presentation of this volume.
++        if (hasConfiguredShare)
++          continue;
++        canonical.strName = source.strName;
++        canonical.GetLockInfo() = source.GetLockInfo();
++        canonical.m_strThumbnailImage = source.m_strThumbnailImage;
++        canonical.m_allowSharing = source.m_allowSharing;
++        hasConfiguredShare = true;
++      }
++      removed[i] = true;
++    }
++  }
++
++  size_t index = 0;
++  std::erase_if(sources, [&removed, &index](const CMediaSource&) { return removed[index++]; });
++}
+diff --git a/xbmc/storage/MediaManager.cpp b/xbmc/storage/MediaManager.cpp
+index eadcdbbc935b7599e2ab46e309f6b6c22ffafef4..51fc57a6007f280541ffb8e88729f72455806817 100644
+--- a/xbmc/storage/MediaManager.cpp
++++ b/xbmc/storage/MediaManager.cpp
+@@ -8,6 +8,8 @@
+ 
+ #include "MediaManager.h"
+ 
++#include "IonSataSources.h"
++
+ #include "Autorun.h"
+ #include "AutorunMediaJob.h"
+ #include "FileItem.h"
+@@ -284,6 +286,7 @@ void CMediaManager::GetRemovableDrives(std::vector<CMediaSource>& removableDrive
+   std::unique_lock lock(m_CritSecStorageProvider);
+   if (m_platformStorage)
+     m_platformStorage->GetRemovableDrives(removableDrives);
++  MergeIonSataSources(removableDrives);
+ }
+ 
+ void CMediaManager::GetNetworkLocations(std::vector<CMediaSource>& locations, bool autolocations)
