@@ -1,0 +1,38 @@
+From: ION Legacy and Beyond
+Subject: [PATCH] drm/nouveau: fall back to DDC when non-DP HPD is low
+
+Commit a69eeb37f90d ("drm/nouveau/disp: add output detect method")
+intended an UNKNOWN status for non-DP outputs with low HPD so DRM
+could probe DDC. But nvkm_gpio_get() returned zero in that branch,
+and returning ret advertised NOT_PRESENT instead. The connector
+then skipped the DDC check.
+
+Return -EINVAL, which nvkm_uoutp_mthd_detect maps to UNKNOWN.
+Leave DP low-HPD, GPIO errors, positive HPD and GSP/RM unchanged.
+This restores the documented detection policy, without forcing a
+connector or synthesizing EDID.
+
+Fixes: a69eeb37f90d ("drm/nouveau/disp: add output detect method")
+---
+diff --git a/drivers/gpu/drm/nouveau/nvkm/engine/disp/outp.c b/drivers/gpu/drm/nouveau/nvkm/engine/disp/outp.c
+--- a/drivers/gpu/drm/nouveau/nvkm/engine/disp/outp.c
++++ b/drivers/gpu/drm/nouveau/nvkm/engine/disp/outp.c
+@@ -260,17 +260,17 @@
+ 		 *
+ 		 *      It's uncertain whether this is accurate for all older chipsets,
+ 		 *      so we're returning UNKNOWN, and the DRM will probe DDC instead.
+ 		 */
+ 		if (outp->info.type == DCB_OUTPUT_DP)
+ 			return 0;
+ 	}
+ 
+-	return ret;
++	return -EINVAL;
+ }
+ 
+ void
+ nvkm_outp_release(struct nvkm_outp *outp)
+ {
+ 	nvkm_outp_release_or(outp, NVKM_OUTP_USER);
+ 	nvkm_outp_route(outp->disp);
+ }
