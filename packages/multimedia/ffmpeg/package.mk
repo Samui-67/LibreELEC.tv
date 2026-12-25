@@ -93,6 +93,13 @@ else
   PKG_FFMPEG_VAAPI="--disable-vaapi"
 fi
 
+# Optional CrystalHD userspace support.
+PKG_FFMPEG_CRYSTALHD=""
+if [ "${PROJECT}" = "Generic" ] && [ "${DEVICE}" = "ION-legacy" ]; then
+  PKG_DEPENDS_TARGET+=" libcrystalhd"
+  PKG_FFMPEG_CRYSTALHD="--enable-libcrystalhd"
+fi
+
 PKG_FFMPEG_VDPAU="--disable-vdpau"
 if [ "${VDPAU_SUPPORT}" = "yes" ] && [ "${DISPLAYSERVER}" = "x11" ]; then
   PKG_DEPENDS_TARGET+=" libvdpau"
@@ -192,6 +199,7 @@ configure_target() {
               ${PKG_FFMPEG_V4L2} \
               ${PKG_FFMPEG_VAAPI} \
               ${PKG_FFMPEG_VDPAU} \
+              ${PKG_FFMPEG_CRYSTALHD} \
               ${PKG_FFMPEG_RPI} \
               --enable-runtime-cpudetect \
               --disable-hardcoded-tables \
