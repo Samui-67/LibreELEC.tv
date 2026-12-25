@@ -1,0 +1,28 @@
+Subject: [PATCH] Bound concurrent pausable artwork jobs on ION
+
+The Atom 330's two cores share the USB media source with playback. Bound
+queued texture caching and artwork scans while retaining Kodi's existing
+pause/resume behavior and keeping foreground priorities unchanged.
+
+Integration: Samui-67 (ION Legacy)
+Origin: https://github.com/Samui-67/LibreELEC.tv/commit/bbb5bb376cf6aa3cf7e0c6fe45037c3c85b68e84
+
+diff --git a/xbmc/jobs/JobManager.cpp b/xbmc/jobs/JobManager.cpp
+--- a/xbmc/jobs/JobManager.cpp
++++ b/xbmc/jobs/JobManager.cpp
+@@ -454,13 +454,8 @@
+ 
+ unsigned int CJobManager::GetMaxPausableWorkers()
+ {
+-  // PRIORITY_LOW_PAUSABLE work waits on a source rather than on a core
+-  constexpr unsigned int SOURCE_REQUEST_LIMIT{4};
+-  constexpr unsigned int SMALL_DEVICE_LIMIT{2};
+-
+-  // hardware_concurrency() rather than CCPUInfo, to keep the job manager free of the service
+-  // broker. It reports 0 when it cannot tell, which counts as "not many".
+-  return std::thread::hardware_concurrency() >= 4 ? SOURCE_REQUEST_LIMIT : SMALL_DEVICE_LIMIT;
++  // Keep the shared USB source and Atom cores available to foreground playback.
++  return 1;
+ }
+ 
+ bool CJobManager::CanStart(CJob::PRIORITY priority) const
