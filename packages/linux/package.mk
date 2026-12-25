@@ -11,6 +11,9 @@ PKG_NEED_UNPACK="${LINUX_DEPENDS} $(get_pkg_directory initramfs) $(get_pkg_varia
 PKG_LONGDESC="This package contains a precompiled kernel image and the modules."
 PKG_IS_KERNEL_PKG="yes"
 PKG_STAMP="${KERNEL_TARGET} ${KERNEL_MAKE_EXTRACMD}"
+if [ "${DEVICE}" = "ION-legacy" ]; then
+  PKG_STAMP+=" swap=${SWAP_SUPPORT}"
+fi
 
 PKG_PATCH_DIRS="${LINUX}"
 
@@ -42,6 +45,14 @@ case "${LINUX}" in
     PKG_URL="https://git.kernel.org/torvalds/t/linux-${PKG_VERSION}.tar.gz"
     PKG_PATCH_DIRS="default"
     case ${DEVICE} in
+      ION-legacy)
+        PKG_VERSION="7.4-rc6"
+        PKG_SHA256="4b2e091fcdad03f9dacd75578aa4d9ba848c0d31cff4e8c1e805eca9398408bd"
+        PKG_URL="https://github.com/torvalds/linux/archive/292ac9b693fa0ccb541abb54c60a8507507ce364.tar.gz"
+        PKG_SOURCE_NAME="linux-7.4-rc6-292ac9b693fa0ccb541abb54c60a8507507ce364.tar.gz"
+        PKG_PATCH_DIRS="default"
+        PKG_BUILD_PERF="no"
+        ;;
       RK3288|RK3328|RK3399)
         PKG_PATCH_DIRS+=" rockchip-old"
         ;;
@@ -172,7 +183,36 @@ pre_make_target() {
     ${PKG_BUILD}/scripts/config --enable CONFIG_MMC # SD
   fi
 
-  if [ "${TARGET_ARCH}" = "x86_64" ]; then
+  if [ "${DEVICE}" = "ION-legacy" ]; then
+    # UH-006: retain Intel early microcode; add AMD microcode and the
+    # small firmware families for built-in Ethernet drivers. GPU firmware
+    # remains in SYSTEM pending the modular DRM boot integration.
+    local early_dir="${PKG_BUILD}/external-firmware-ion-early"
+    local fw_source="$(get_build_dir kernel-firmware)/.copied-firmware"
+    local intel_source="$(get_build_dir intel-ucode)/intel-ucode"
+    local family source file rel
+    local -a early_files=()
+    mkdir -p "${early_dir}" || return 1
+    for family in intel-ucode amd-ucode e100 rtl_nic; do
+      source="${fw_source}/${family}"
+      [ "${family}" != "intel-ucode" ] || source="${intel_source}"
+      [ -d "${source}" ] || return 1
+      mkdir -p "${early_dir}/${family}" || return 1
+      while IFS= read -r -d '' file; do
+        rel="${family}/${file#"${source}/"}"
+        case "${rel}" in
+          *[[:space:]]*) echo "Invalid firmware path: ${rel}" >&2; return 1 ;;
+        esac
+        mkdir -p "${early_dir}/$(dirname "${rel}")" || return 1
+        cp -L -- "${file}" "${early_dir}/${rel}" || return 1
+        early_files+=("${rel}")
+      done < <(find -L "${source}" -type f \( -name '*.bin' -o -name '*.fw' -o -path "${intel_source}/*" \) -print0 | sort -z)
+      [ "$(printf '%s\n' "${early_files[@]}" | grep -c "^${family}/")" -gt 0 ] || return 1
+    done
+    FW_LIST="$(printf '%s\n' "${early_files[@]}" | LC_ALL=C sort -u | xargs)"
+    "${PKG_BUILD}/scripts/config" --set-str CONFIG_EXTRA_FIRMWARE "${FW_LIST}" || return 1
+    "${PKG_BUILD}/scripts/config" --set-str CONFIG_EXTRA_FIRMWARE_DIR "external-firmware-ion-early" || return 1
+  elif [ "${TARGET_ARCH}" = "x86_64" ]; then
     # copy some extra firmware to linux tree
     mkdir -p ${PKG_BUILD}/external-firmware
       cp -a $(get_build_dir kernel-firmware)/.copied-firmware/{amdgpu,amd-ucode,i915,radeon,e100,rtl_nic} ${PKG_BUILD}/external-firmware

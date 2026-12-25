@@ -1,0 +1,12 @@
+# UH-005: runtime firmware families for the universal x86-64 image.
+# Retain the upstream default any.dat and x86_64.dat selections.
+amdgpu
+i915
+xe
+radeon
+amd-ucode
+amd/sof
+amd/sof-tplg
+intel/avs
+cirrus
+nvidia
