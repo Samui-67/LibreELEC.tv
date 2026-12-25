@@ -1,0 +1,107 @@
+Subject: [PATCH] crystalhd: treat RX underrun as a completed picture
+
+The output buffers are larger than most pictures, so the hardware ends the
+transfer with an underrun and raises the error interrupt. Upstream accepts
+this as a normal completion. Patch 0005 dropped the distinction and stopped
+the decoder at the first picture. Other RX errors remain fatal.
+
+diff --git a/driver/linux/crystalhd_fleafuncs.c b/driver/linux/crystalhd_fleafuncs.c
+index 6be1970..595491a 100644
+--- a/driver/linux/crystalhd_fleafuncs.c
++++ b/driver/linux/crystalhd_fleafuncs.c
+@@ -2498,6 +2498,7 @@ void crystalhd_flea_rx_isr(struct crystalhd_hw *hw, union FLEA_INTR_BITS_COMMON
+ {
+ 	unsigned long flags;
+ 	unsigned int i;
++	uint32_t y_sts, uv_sts, y_fatal, uv_fatal;
+ 	bool list_avail = false;
+ 	unsigned int done[DMA_ENGINE_CNT] = {
+ 		((intr_sts.L0YRxDMADone) ? rx_waiting_y_intr : 0) |
+@@ -2509,13 +2510,36 @@ void crystalhd_flea_rx_isr(struct crystalhd_hw *hw, union FLEA_INTR_BITS_COMMON
+ 	if (!hw || !(intr_sts.WholeReg) || READ_ONCE(hw->rx_irq_blocked))
+ 		return;
+ 	spin_lock_irqsave(&hw->rx_lock, flags);
+-	if (intr_sts.L0YRxDMAErr || intr_sts.L1YRxDMAErr || intr_sts.L0UVRxDMAErr || intr_sts.L1UVRxDMAErr) {
++	y_sts = hw->pfnReadDevRegister(hw->adp, BCHP_MISC1_Y_RX_ERROR_STATUS) & (GET_Y0_ERR_MSK | GET_Y1_ERR_MSK);
++	uv_sts = hw->pfnReadDevRegister(hw->adp, BCHP_MISC1_HIF_RX_ERROR_STATUS) & (GET_UV0_ERR_MSK | GET_UV1_ERR_MSK);
++	/* An underrun only means that the picture was smaller than its buffer.
++	 * The hardware reports it through the error interrupt, but the plane
++	 * is complete.
++	 */
++	if (y_sts & MISC1_Y_RX_ERROR_STATUS_RX_L0_UNDERRUN_ERROR_MASK)
++		done[0] |= rx_waiting_y_intr;
++	if (uv_sts & MISC1_UV_RX_ERROR_STATUS_RX_L0_UNDERRUN_ERROR_MASK)
++		done[0] |= rx_waiting_uv_intr;
++	if (y_sts & MISC1_Y_RX_ERROR_STATUS_RX_L1_UNDERRUN_ERROR_MASK)
++		done[1] |= rx_waiting_y_intr;
++	if (uv_sts & MISC1_UV_RX_ERROR_STATUS_RX_L1_UNDERRUN_ERROR_MASK)
++		done[1] |= rx_waiting_uv_intr;
++	if (y_sts)
++		hw->pfnWriteDevRegister(hw->adp, BCHP_MISC1_Y_RX_ERROR_STATUS, y_sts);
++	if (uv_sts)
++		hw->pfnWriteDevRegister(hw->adp, BCHP_MISC1_HIF_RX_ERROR_STATUS, uv_sts);
++	y_fatal = y_sts & ~(MISC1_Y_RX_ERROR_STATUS_RX_L0_UNDERRUN_ERROR_MASK |
++			    MISC1_Y_RX_ERROR_STATUS_RX_L1_UNDERRUN_ERROR_MASK);
++	uv_fatal = uv_sts & ~(MISC1_UV_RX_ERROR_STATUS_RX_L0_UNDERRUN_ERROR_MASK |
++			      MISC1_UV_RX_ERROR_STATUS_RX_L1_UNDERRUN_ERROR_MASK);
++	if (y_fatal || uv_fatal) {
+ 		/* A DMA error does not prove that the engine is idle. Preserve
+ 		 * all active mappings and let process-context close quarantine.
+ 		 */
+ 		WRITE_ONCE(hw->dma_faulted, true);
+ 		WRITE_ONCE(hw->rx_posts_blocked, true);
+ 		hw->stats.rx_errors++;
++		dev_err(&hw->adp->pdev->dev, "RX DMA error Y:%x UV:%x\n", y_sts, uv_sts);
+ 		spin_unlock_irqrestore(&hw->rx_lock, flags);
+ 		crystalhd_flea_disable_interrupts(hw);
+ 		return;
+diff --git a/driver/linux/crystalhd_linkfuncs.c b/driver/linux/crystalhd_linkfuncs.c
+index 5161b14..10ecbd3 100644
+--- a/driver/linux/crystalhd_linkfuncs.c
++++ b/driver/linux/crystalhd_linkfuncs.c
+@@ -1633,6 +1633,7 @@ void crystalhd_link_rx_isr(struct crystalhd_hw *hw, uint32_t intr_sts)
+ {
+ 	unsigned long flags;
+ 	unsigned int i;
++	uint32_t y_sts, uv_sts, y_fatal, uv_fatal;
+ 	bool list_avail = false;
+ 	unsigned int done[DMA_ENGINE_CNT] = {
+ 		((intr_sts & INTR_INTR_STATUS_L0_Y_RX_DMA_DONE_INTR_MASK) ? rx_waiting_y_intr : 0) |
+@@ -1644,13 +1645,36 @@ void crystalhd_link_rx_isr(struct crystalhd_hw *hw, uint32_t intr_sts)
+ 	if (!hw || !((intr_sts & GET_RX_INTR_MASK)) || READ_ONCE(hw->rx_irq_blocked))
+ 		return;
+ 	spin_lock_irqsave(&hw->rx_lock, flags);
+-	if (intr_sts & (INTR_INTR_STATUS_L0_Y_RX_DMA_ERR_INTR_MASK | INTR_INTR_STATUS_L0_UV_RX_DMA_ERR_INTR_MASK | INTR_INTR_STATUS_L1_Y_RX_DMA_ERR_INTR_MASK | INTR_INTR_STATUS_L1_UV_RX_DMA_ERR_INTR_MASK)) {
++	y_sts = hw->pfnReadFPGARegister(hw->adp, MISC1_Y_RX_ERROR_STATUS) & (GET_Y0_ERR_MSK | GET_Y1_ERR_MSK);
++	uv_sts = hw->pfnReadFPGARegister(hw->adp, MISC1_UV_RX_ERROR_STATUS) & (GET_UV0_ERR_MSK | GET_UV1_ERR_MSK);
++	/* An underrun only means that the picture was smaller than its buffer.
++	 * The hardware reports it through the error interrupt, but the plane
++	 * is complete.
++	 */
++	if (y_sts & MISC1_Y_RX_ERROR_STATUS_RX_L0_UNDERRUN_ERROR_MASK)
++		done[0] |= rx_waiting_y_intr;
++	if (uv_sts & MISC1_UV_RX_ERROR_STATUS_RX_L0_UNDERRUN_ERROR_MASK)
++		done[0] |= rx_waiting_uv_intr;
++	if (y_sts & MISC1_Y_RX_ERROR_STATUS_RX_L1_UNDERRUN_ERROR_MASK)
++		done[1] |= rx_waiting_y_intr;
++	if (uv_sts & MISC1_UV_RX_ERROR_STATUS_RX_L1_UNDERRUN_ERROR_MASK)
++		done[1] |= rx_waiting_uv_intr;
++	if (y_sts)
++		hw->pfnWriteFPGARegister(hw->adp, MISC1_Y_RX_ERROR_STATUS, y_sts);
++	if (uv_sts)
++		hw->pfnWriteFPGARegister(hw->adp, MISC1_UV_RX_ERROR_STATUS, uv_sts);
++	y_fatal = y_sts & ~(MISC1_Y_RX_ERROR_STATUS_RX_L0_UNDERRUN_ERROR_MASK |
++			    MISC1_Y_RX_ERROR_STATUS_RX_L1_UNDERRUN_ERROR_MASK);
++	uv_fatal = uv_sts & ~(MISC1_UV_RX_ERROR_STATUS_RX_L0_UNDERRUN_ERROR_MASK |
++			      MISC1_UV_RX_ERROR_STATUS_RX_L1_UNDERRUN_ERROR_MASK);
++	if (y_fatal || uv_fatal) {
+ 		/* A DMA error does not prove that the engine is idle. Preserve
+ 		 * all active mappings and let process-context close quarantine.
+ 		 */
+ 		WRITE_ONCE(hw->dma_faulted, true);
+ 		WRITE_ONCE(hw->rx_posts_blocked, true);
+ 		hw->stats.rx_errors++;
++		dev_err(&hw->adp->pdev->dev, "RX DMA error Y:%x UV:%x\n", y_sts, uv_sts);
+ 		spin_unlock_irqrestore(&hw->rx_lock, flags);
+ 		crystalhd_link_disable_interrupts(hw);
+ 		return;

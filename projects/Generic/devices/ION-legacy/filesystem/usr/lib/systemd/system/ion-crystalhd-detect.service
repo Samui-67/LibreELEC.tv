@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: GPL-2.0-only
+[Unit]
+Description=ION CrystalHD read-only PCI inventory
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/ion-legacy/crystalhd-detect
+TimeoutStartSec=5s
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateDevices=yes
+CapabilityBoundingSet=

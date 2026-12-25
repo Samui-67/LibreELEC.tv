@@ -1,0 +1,14 @@
+--- a/driver/linux/crystalhd_misc.c
++++ b/driver/linux/crystalhd_misc.c
+@@ -638,9 +638,8 @@
+ 	}
+ 
+ 	if (nr_pages) {
+-		pinned = pin_user_pages(first, nr_pages,
+-					FOLL_LONGTERM | (dir_tx ? 0 : FOLL_WRITE),
+-					dio->pages);
++		pinned = pin_user_pages_unlocked(first, nr_pages, dio->pages,
++					FOLL_LONGTERM | (dir_tx ? 0 : FOLL_WRITE));
+ 		dio->sig = crystalhd_dio_locked;
+ 		dio->page_cnt = pinned > 0 ? pinned : 0;
+ 		if (pinned != nr_pages)
