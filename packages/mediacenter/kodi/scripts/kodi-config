@@ -33,6 +33,11 @@ if [ ! -f $KODI_ROOT/userdata/guisettings.xml ]; then
   fi
 fi
 
+# Load the audio output settings of this PC before one is chosen below.
+if [ -x /usr/lib/ion-legacy/audio-profile ] && [ "$BOOT_STATE" != "SAFE" ]; then
+  /usr/lib/ion-legacy/audio-profile
+fi
+
 # Only seed an automatic audio setting. Retain an explicit output choice.
 settings="$KODI_ROOT/userdata/guisettings.xml"
 if [ -x /usr/lib/ion-legacy/hdmi-audio ] && [ -f "$settings" ]; then
