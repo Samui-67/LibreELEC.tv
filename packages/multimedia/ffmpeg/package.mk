@@ -93,6 +93,13 @@ else
   PKG_FFMPEG_VAAPI="--disable-vaapi"
 fi
 
+PKG_FFMPEG_VDPAU="--disable-vdpau"
+if [ "${VDPAU_SUPPORT}" = "yes" ] && [ "${DISPLAYSERVER}" = "x11" ]; then
+  PKG_DEPENDS_TARGET+=" libvdpau"
+  PKG_NEED_UNPACK+=" $(get_pkg_directory libvdpau)"
+  PKG_FFMPEG_VDPAU="--enable-vdpau"
+fi
+
 if [ "${DISPLAYSERVER}" != "x11" ]; then
   PKG_DEPENDS_TARGET+=" libdrm"
   PKG_NEED_UNPACK+=" $(get_pkg_directory libdrm)"
@@ -184,7 +191,7 @@ configure_target() {
               --disable-small \
               ${PKG_FFMPEG_V4L2} \
               ${PKG_FFMPEG_VAAPI} \
-              --disable-vdpau \
+              ${PKG_FFMPEG_VDPAU} \
               ${PKG_FFMPEG_RPI} \
               --enable-runtime-cpudetect \
               --disable-hardcoded-tables \
