@@ -15,6 +15,13 @@ PKG_BUILD_FLAGS="-sysroot"
 PKG_MAKE_OPTS_TARGET="enable_shared=no"
 PKG_MAKEINSTALL_OPTS_TARGET="enable_shared=no"
 
+if [ "${DEVICE}" = "ION-legacy" ]; then
+  # Retain static DVB helper archives, but link system libc dynamically.
+  # A fully static glibc embeds ISA-dispatched AVX implementations in azap.
+  PKG_MAKE_OPTS_TARGET+=" ION_DYNAMIC_LIBC=yes"
+  PKG_MAKEINSTALL_OPTS_TARGET+=" ION_DYNAMIC_LIBC=yes"
+fi
+
 pre_make_target() {
   export PERL_USE_UNSAFE_INC=1
 }

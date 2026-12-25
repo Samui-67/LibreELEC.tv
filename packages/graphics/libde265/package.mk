@@ -15,3 +15,9 @@ PKG_CMAKE_OPTS_TARGET="-DBUILD_SHARED_LIBS=OFF \
                        -DENABLE_SDL=OFF \
                        -DENABLE_DECODER=OFF \
                        -DENABLE_ENCODER=OFF"
+
+if [ "${DEVICE}" = "ION-legacy" ]; then
+  # Upstream x86 SIMD objects are compiled with SSE4.1, not supported by
+  # Bonnell. The upstream scalar HEVC path is the path usable on this CPU.
+  PKG_CMAKE_OPTS_TARGET+=" -DENABLE_SIMD=OFF -DENABLE_AVX2=OFF -DENABLE_AVX512=OFF"
+fi

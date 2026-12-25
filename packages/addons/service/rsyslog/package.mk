@@ -11,6 +11,10 @@ PKG_SITE="https://github.com/rsyslog"
 PKG_URL="https://www.rsyslog.com/files/download/rsyslog/${PKG_NAME}-${PKG_VERSION}.tar.gz"
 PKG_DEPENDS_TARGET="toolchain protobuf-c:host curl libestr libfastjson libgcrypt liblogging liblognorm librelp libyaml protobuf-c snappy util-linux zlib"
 PKG_DEPENDS_CONFIG="protobuf-c snappy libyaml"
+if [ "${DEVICE}" = "ION-legacy" ]; then
+  # impstats embeds the static Snappy library: relink after a recipe change.
+  PKG_NEED_UNPACK+=" $(get_pkg_directory snappy)"
+fi
 PKG_SECTION="service"
 PKG_SHORTDESC="Rsyslog: a rocket-fast system for log processing."
 PKG_LONGDESC="Rsyslog (${PKG_VERSION}) offers high-performance, great security features and a modular design."
