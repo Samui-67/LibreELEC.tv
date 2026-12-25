@@ -1,0 +1,44 @@
+Subject: [PATCH] vdpau: select temporal half on ION when supported
+
+The MCP79 can sustain one temporal mixer output per input picture on the target.
+Keep explicit methods selectable and use one default for mixer setup and output.
+
+Integration: Samui-67 (ION Legacy)
+Origin: https://github.com/Samui-67/LibreELEC.tv/commit/bbb5bb376cf6aa3cf7e0c6fe45037c3c85b68e84
+
+diff --git a/xbmc/cores/VideoPlayer/DVDCodecs/Video/VDPAU.cpp b/xbmc/cores/VideoPlayer/DVDCodecs/Video/VDPAU.cpp
+--- a/xbmc/cores/VideoPlayer/DVDCodecs/Video/VDPAU.cpp
++++ b/xbmc/cores/VideoPlayer/DVDCodecs/Video/VDPAU.cpp
+@@ -2222,8 +2222,8 @@
+     // fall back path if called with non supported method
+     if (!m_config.processInfo->Supports(method))
+     {
+-      method = VS_INTERLACEMETHOD_VDPAU_TEMPORAL;
+-      m_Deint = VS_INTERLACEMETHOD_VDPAU_TEMPORAL;
++      method = m_config.processInfo->GetDeinterlacingMethodDefault();
++      m_Deint = method;
+     }
+ 
+     if (method == VS_INTERLACEMETHOD_VDPAU_TEMPORAL
+@@ -2476,7 +2476,11 @@
+   deintMethods.push_back(VS_INTERLACEMETHOD_VDPAU_BOB);
+   deintMethods.push_back(VS_INTERLACEMETHOD_RENDER_BOB);
+   m_config.processInfo->UpdateDeinterlacingMethods(deintMethods);
+-  m_config.processInfo->SetDeinterlacingMethodDefault(EINTERLACEMETHOD::VS_INTERLACEMETHOD_VDPAU_TEMPORAL);
++  const auto defaultMethod =
++      m_config.vdpau->Supports(VDP_VIDEO_MIXER_FEATURE_DEINTERLACE_TEMPORAL)
++          ? VS_INTERLACEMETHOD_VDPAU_TEMPORAL_HALF
++          : VS_INTERLACEMETHOD_VDPAU_BOB;
++  m_config.processInfo->SetDeinterlacingMethodDefault(defaultMethod);
+ }
+ 
+ void CMixer::Uninit()
+@@ -2571,7 +2575,7 @@
+       method != VS_INTERLACEMETHOD_NONE)
+   {
+     if (!m_config.processInfo->Supports(method))
+-      method = VS_INTERLACEMETHOD_VDPAU_TEMPORAL;
++      method = m_config.processInfo->GetDeinterlacingMethodDefault();
+ 
+     if (method == VS_INTERLACEMETHOD_VDPAU_BOB ||
+         method == VS_INTERLACEMETHOD_VDPAU_TEMPORAL ||
