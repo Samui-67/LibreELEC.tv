@@ -1,0 +1,40 @@
+From: ION Legacy and Beyond
+Subject: x86/boot: retain default VBE mode or fall back without prompting
+
+The ION BIOS default 0x318 is unsupported on some firmware (Gateway LT31).
+Try advertised alternatives and retain firmware mode if none works.
+The explicit ASK_VGA menu and valid modes are unchanged. EFI is unaffected.
+
+--- a/arch/x86/boot/video.c
++++ b/arch/x86/boot/video.c
+@@ -317,6 +317,7 @@
+ void set_video(void)
+ {
+ 	u16 mode = boot_params.hdr.vid_mode;
++	int auto_vbe = mode == 0x318;
+ 
+ 	RESET_HEAP();
+ 
+@@ -331,6 +332,22 @@
+ 		if (!set_mode(mode))
+ 			break;
+ 
++		/* ION BIOS default: avoid a keyboard prompt on firmware that
++		 * does not provide 0x318. Only use advertised VBE modes.
++		 * Keep the explicit ASK_VGA menu and all other requests intact.
++		 */
++		if (auto_vbe) {
++			if (mode_defined(0x323) && !set_mode(0x323))
++				mode = 0x323;
++			else if (mode_defined(0x317) && !set_mode(0x317))
++				mode = 0x317;
++			else if (mode_defined(0x322) && !set_mode(0x322))
++				mode = 0x322;
++			else
++				mode = VIDEO_CURRENT_MODE;
++			printf("ION: unsupported VBE 318, automatic fallback %x\n", mode);
++			break;
++		}
+ 		printf("Undefined video mode number: %x\n", mode);
+ 		mode = ASK_VGA;
+ 	}
