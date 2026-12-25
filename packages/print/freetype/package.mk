@@ -19,6 +19,11 @@ PKG_CONFIGURE_OPTS_TARGET="LIBPNG_CFLAGS=-I${SYSROOT_PREFIX}/usr/include \
                            --with-zlib"
 
 pre_configure_target() {
+  if [ "${DEVICE}" = "ION-legacy" ]; then
+    # FreeType 2.15 references floor/pow; its Unix library link puts LDFLAGS
+    # after OBJECTS_LIST. Give the library its own explicit libm dependency.
+    LDFLAGS+=" -lm"
+  fi
   # unset LIBTOOL because freetype uses its own
   (
     cd ..
