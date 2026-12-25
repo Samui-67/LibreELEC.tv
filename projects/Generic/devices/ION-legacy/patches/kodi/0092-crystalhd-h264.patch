@@ -1,0 +1,183 @@
+From: ION Legacy <ion-legacy@localhost>
+Subject: [PATCH] VideoPlayer: decode H.264 with a Crystal HD card
+
+Slow PCs whose graphics card decodes no video need the Broadcom Crystal HD
+card for 50 fps television. Use it for progressive 8 bit H.264 when the card
+is present and no VDPAU or VAAPI is available. The native decoder takes over
+if the card cannot be opened, fails, returns no pictures or the stream turns
+out to be interlaced.
+
+--- a/xbmc/cores/VideoPlayer/DVDCodecs/Video/DVDVideoCodecFFmpeg.cpp
++++ b/xbmc/cores/VideoPlayer/DVDCodecs/Video/DVDVideoCodecFFmpeg.cpp
+@@ -44,6 +44,10 @@ extern "C" {
+ #include <libavutil/video_enc_params.h>
+ }
+ 
++#if defined(TARGET_LINUX)
++#include <unistd.h>
++#endif
++
+ #ifndef TARGET_POSIX
+ #define RINT(x) ((x) >= 0 ? ((int)((x) + 0.5)) : ((int)((x) - 0.5)))
+ #else
+@@ -370,6 +374,15 @@ bool CDVDVideoCodecFFmpeg::Open(CDVDStre
+     }
+   }
+ 
++  m_crystalHD = false;
++  m_crystalHDPending = 0;
++  m_crystalHDErrors = 0;
++  if (!pCodec && WantsCrystalHD(hints))
++  {
++    pCodec = avcodec_find_decoder_by_name("h264_crystalhd");
++    m_crystalHD = pCodec != nullptr;
++  }
++
+   m_iOrientation = hints.orientation;
+ 
+   m_formats.clear();
+@@ -491,6 +504,15 @@ bool CDVDVideoCodecFFmpeg::Open(CDVDStre
+   {
+     if (multiview)
+       return OpenWithoutMultiview(hints, options, stateBefore, "it could not be opened");
++    if (m_crystalHD)
++    {
++      CLog::Log(LOGWARNING, "CDVDVideoCodecFFmpeg::Open() Crystal HD could not be opened, "
++                            "using the native decoder");
++      avcodec_free_context(&m_pCodecContext);
++      m_crystalHDFailed = true;
++      m_decoderState = stateBefore;
++      return Open(hints, options);
++    }
+     CLog::Log(LOGDEBUG,"CDVDVideoCodecFFmpeg::Open() Unable to open codec");
+     avcodec_free_context(&m_pCodecContext);
+     return false;
+@@ -594,6 +616,61 @@ CDVDVideoCodec::VCReturn CDVDVideoCodecF
+   return VC_REOPEN;
+ }
+ 
++bool CDVDVideoCodecFFmpeg::WantsCrystalHD(const CDVDStreamInfo& hints) const
++{
++#if defined(TARGET_LINUX)
++  if (m_crystalHDFailed || m_decoderState != STATE_NONE || hints.codec != AV_CODEC_ID_H264 ||
++      (hints.codecOptions & CODEC_FORCE_SOFTWARE))
++    return false;
++
++  // the card decodes 8 bit 4:2:0 only, and its interlaced pictures cannot be deinterlaced here
++  if (hints.interlaced || hints.bitdepth > 8 || hints.width > 1920 || hints.height > 1088 ||
++      (hints.profile > 0 && (hints.profile & 0xff) > AV_PROFILE_H264_HIGH))
++    return false;
++
++  // a graphics card that decodes video does it better
++  if (!CDVDFactoryCodec::GetHWAccels().empty())
++    return false;
++
++  return access("/dev/crystalhd", R_OK | W_OK) == 0;
++#else
++  return false;
++#endif
++}
++
++bool CDVDVideoCodecFFmpeg::CrystalHDFailed(int result)
++{
++  constexpr int MAX_ERRORS = 3;
++  constexpr int MAX_PENDING = 150;
++
++  const char* reason = nullptr;
++  if (result == 0)
++  {
++    m_crystalHDPending = 0;
++    m_crystalHDErrors = 0;
++    // the card does not flag key frames, and starts at one by itself
++    m_started = true;
++    if (m_pDecodedFrame->flags & AV_FRAME_FLAG_INTERLACED)
++      reason = "the stream is interlaced";
++  }
++  else if (result != AVERROR(EAGAIN) && result != AVERROR_EOF)
++    m_crystalHDErrors++;
++
++  if (m_crystalHDErrors >= MAX_ERRORS)
++    reason = "too many errors";
++  else if (m_crystalHDPending > MAX_PENDING)
++    reason = "it returns no pictures";
++
++  if (!reason)
++    return false;
++
++  CLog::Log(LOGWARNING, "CDVDVideoCodecFFmpeg: Crystal HD is given up for this stream ({}), "
++                        "using the native decoder", reason);
++  av_frame_unref(m_pDecodedFrame);
++  m_crystalHDFailed = true;
++  m_decoderState = STATE_NONE;
++  return true;
++}
+ 
+ void CDVDVideoCodecFFmpeg::Dispose()
+ {
+@@ -677,7 +754,7 @@ void CDVDVideoCodecFFmpeg::UpdateName()
+   if(m_pHardware)
+     m_name += "-" + m_pHardware->Name();
+ 
+-  m_processInfo.SetVideoDecoderName(m_name, m_pHardware ? true : false);
++  m_processInfo.SetVideoDecoderName(m_name, m_pHardware || m_crystalHD);
+ 
+   CLog::Log(LOGDEBUG, "CDVDVideoCodecFFmpeg - Updated codec: {}", m_name);
+ }
+@@ -757,6 +834,13 @@ bool CDVDVideoCodecFFmpeg::AddData(const
+     m_multiview->Sent(ret == AVERROR(EAGAIN) || ret < 0);
+ 
+ 
++  if (m_crystalHD && ret != AVERROR(EAGAIN))
++  {
++    m_crystalHDPending++;
++    if (ret < 0)
++      m_crystalHDErrors++;
++  }
++
+   //! @todo: properly handle avpkt side_data. this works around our improper use of the side_data
+   // as we pass pointers to ffmpeg allocated memory for the side_data. we should really be allocating
+   // and storing our own AVPacket. This will require some extensive changes.
+@@ -873,6 +957,9 @@ CDVDVideoCodec::VCReturn CDVDVideoCodecF
+       return LeaveMultiview();
+   }
+ 
++  if (m_crystalHD && ret != AVERROR_EOF && CrystalHDFailed(ret))
++    return VC_REOPEN;
++
+   if (m_decoderState == STATE_HW_FAILED && !m_pHardware)
+     return VC_REOPEN;
+ 
+@@ -1123,6 +1210,8 @@ void CDVDVideoCodecFFmpeg::Reset()
+   m_skippedDeint = 0;
+   m_droppedFrames = 0;
+   m_eof = false;
++  m_crystalHDPending = 0;
++  m_crystalHDErrors = 0;
+   m_iLastKeyframe = m_pCodecContext->has_b_frames;
+   avcodec_flush_buffers(m_pCodecContext);
+   av_frame_unref(m_pFrame);
+--- a/xbmc/cores/VideoPlayer/DVDCodecs/Video/DVDVideoCodecFFmpeg.h
++++ b/xbmc/cores/VideoPlayer/DVDCodecs/Video/DVDVideoCodecFFmpeg.h
+@@ -57,6 +57,8 @@ protected:
+                             const char* reason);
+   int ReceiveMultiviewFrame(int result);
+   CDVDVideoCodec::VCReturn LeaveMultiview();
++  bool WantsCrystalHD(const CDVDStreamInfo& hints) const;
++  bool CrystalHDFailed(int result);
+ 
+   CDVDVideoCodec::VCReturn HandleHwFatal();
+   static enum AVPixelFormat GetFormat(struct AVCodecContext * avctx, const AVPixelFormat * fmt);
+@@ -121,6 +123,13 @@ protected:
+   //! is decoded as any other stream. It outlives Dispose(), as the state of the decoder does.
+   bool m_multiviewFailed = false;
+ 
++  //! ION: a Broadcom Crystal HD card decodes this stream. Once it failed, the stream stays with
++  //! the native decoder. m_crystalHDFailed outlives Dispose(), as the state of the decoder does.
++  bool m_crystalHD = false;
++  bool m_crystalHDFailed = false;
++  int m_crystalHDPending = 0; // packets since the last picture
++  int m_crystalHDErrors = 0; // errors since the last picture
++
+   struct CDropControl
+   {
+     CDropControl();

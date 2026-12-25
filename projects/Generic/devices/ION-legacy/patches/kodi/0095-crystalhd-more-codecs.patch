@@ -1,0 +1,80 @@
+From cd665f2a803d82d1f22f04573752e225a6a61241 Mon Sep 17 00:00:00 2001
+From: ION Legacy <ion-legacy@localhost>
+Date: Thu, 24 Dec 2026 18:28:20 +0100
+Subject: [PATCH] [VideoPlayer] Use a Crystal HD card for VC-1 and MPEG-2 too
+
+The card decodes all formats of Blu-ray discs. Leave pictures in DVD size
+to the processor: that is fast enough, and the card would hold back the
+still pictures of DVD menus.
+
+Leave MPEG-4 to the processor as well. The card drops pictures of streams
+with B-frames, and an old dual core needs only 4 ms for a 720p picture.
+---
+ .../DVDCodecs/Video/DVDVideoCodecFFmpeg.cpp   | 32 +++++++++++++++++--
+ 1 file changed, 29 insertions(+), 3 deletions(-)
+
+diff --git a/xbmc/cores/VideoPlayer/DVDCodecs/Video/DVDVideoCodecFFmpeg.cpp b/xbmc/cores/VideoPlayer/DVDCodecs/Video/DVDVideoCodecFFmpeg.cpp
+index a91c4b3..49500ed 100644
+--- a/xbmc/cores/VideoPlayer/DVDCodecs/Video/DVDVideoCodecFFmpeg.cpp
++++ b/xbmc/cores/VideoPlayer/DVDCodecs/Video/DVDVideoCodecFFmpeg.cpp
+@@ -334,6 +334,27 @@ CDVDVideoCodecFFmpeg::~CDVDVideoCodecFFmpeg()
+   Dispose();
+ }
+ 
++namespace
++{
++// MPEG-4 is left out: the card drops pictures of streams with B-frames
++const char* CrystalHDDecoder(AVCodecID codec)
++{
++  switch (codec)
++  {
++    case AV_CODEC_ID_H264:
++      return "h264_crystalhd";
++    case AV_CODEC_ID_VC1:
++      return "vc1_crystalhd";
++    case AV_CODEC_ID_WMV3:
++      return "wmv3_crystalhd";
++    case AV_CODEC_ID_MPEG2VIDEO:
++      return "mpeg2_crystalhd";
++    default:
++      return nullptr;
++  }
++}
++} // namespace
++
+ bool CDVDVideoCodecFFmpeg::Open(CDVDStreamInfo &hints, CDVDCodecOptions &options)
+ {
+   if (hints.cryptoSession)
+@@ -379,7 +400,7 @@ bool CDVDVideoCodecFFmpeg::Open(CDVDStreamInfo &hints, CDVDCodecOptions &options
+   m_crystalHDErrors = 0;
+   if (!pCodec && WantsCrystalHD(hints))
+   {
+-    pCodec = avcodec_find_decoder_by_name("h264_crystalhd");
++    pCodec = avcodec_find_decoder_by_name(CrystalHDDecoder(hints.codec));
+     m_crystalHD = pCodec != nullptr;
+   }
+ 
+@@ -619,13 +640,18 @@ CDVDVideoCodec::VCReturn CDVDVideoCodecFFmpeg::LeaveMultiview()
+ bool CDVDVideoCodecFFmpeg::WantsCrystalHD(const CDVDStreamInfo& hints) const
+ {
+ #if defined(TARGET_LINUX)
+-  if (m_crystalHDFailed || m_decoderState != STATE_NONE || hints.codec != AV_CODEC_ID_H264 ||
++  if (m_crystalHDFailed || m_decoderState != STATE_NONE || !CrystalHDDecoder(hints.codec) ||
+       (hints.codecOptions & CODEC_FORCE_SOFTWARE))
+     return false;
+ 
+   // the card decodes 8 bit 4:2:0 only, and its interlaced pictures cannot be deinterlaced here
+   if (hints.interlaced || hints.bitdepth > 8 || hints.width > 1920 || hints.height > 1088 ||
+-      (hints.profile > 0 && (hints.profile & 0xff) > AV_PROFILE_H264_HIGH))
++      (hints.codec == AV_CODEC_ID_H264 && hints.profile > 0 &&
++       (hints.profile & 0xff) > AV_PROFILE_H264_HIGH))
++    return false;
++
++  // any processor decodes these in DVD size, and the card holds back the still pictures of menus
++  if (hints.codec != AV_CODEC_ID_H264 && hints.width <= 720)
+     return false;
+ 
+   // a graphics card that decodes video does it better
+-- 
+2.47.3
+
