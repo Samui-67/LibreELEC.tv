@@ -127,6 +127,36 @@ echo 'PASS conflicting overlay rejected'
 setup ambiguity
 reject mixed
 echo 'PASS ambiguous family rejected'
+# Module indexes of the image replace depmod, except with overlays of the user.
+index="$root/usr/lib/ion-legacy/module-index/$release"
+for f in 340 none modules; do
+    mkdir -p "$index/$f"
+    printf '%s\n' "$f" > "$index/$f/modules.dep.bin"
+done
+: > "$DEPMOD_LOG"
+for f in 340:340 580:modules none:none nouveau:none; do
+    setup "index-${f%:*}"
+    printf 'base\n' > "$run/base"
+    ln -s "$run/base" "$run/modules/$release/modules.dep.bin"
+    activate "${f%:*}"
+    [ "$(cat "$run/modules/$release/modules.dep.bin")" = "${f#*:}" ]
+    [ "$(cat "$run/base")" = base ]
+done
+[ ! -s "$DEPMOD_LOG" ]
+echo 'PASS module index without depmod'
+mkdir -p "$root/storage/.cache/kernel-overlays"
+printf 'user\n' > "$root/storage/.cache/kernel-overlays/50-user.conf"
+setup index-user
+activate 340
+[ "$(wc -l < "$DEPMOD_LOG")" -eq 1 ]
+[ ! -e "$run/modules/$release/modules.dep.bin" ]
+rm -r "$root/storage"
+rm "$index/none/modules.dep.bin"
+setup index-incomplete
+activate none
+[ "$(wc -l < "$DEPMOD_LOG")" -eq 2 ]
+rm -r "$index"
+echo 'PASS depmod with user overlay or incomplete index'
 setup missing
 rm "$root/usr/lib/libGL_nvidia-legacy.so.1"
 reject 340
