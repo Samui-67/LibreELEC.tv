@@ -14,3 +14,13 @@ PKG_BUILD_FLAGS="-sysroot +pic"
 PKG_CMAKE_OPTS_TARGET="-DBUILD_SHARED_LIBS=OFF \
                        -DSNAPPY_BUILD_BENCHMARKS=OFF \
                        -DSNAPPY_BUILD_TESTS=OFF"
+
+if [ "${DEVICE}" = "ION-legacy" ]; then
+  PKG_CMAKE_OPTS_TARGET+=" -DSNAPPY_REQUIRE_AVX=OFF -DSNAPPY_REQUIRE_AVX2=OFF"
+fi
+
+pre_configure_target() {
+  if [ "${DEVICE}" = "ION-legacy" ]; then
+    export CXXFLAGS="${CXXFLAGS} -mtune=bonnell"
+  fi
+}
