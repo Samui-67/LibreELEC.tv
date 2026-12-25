@@ -11,6 +11,9 @@ PKG_LICENSE="GPL-2.0-or-later"
 PKG_SITE="https://github.com/xbmc/audiodecoder.openmpt"
 PKG_URL="https://github.com/xbmc/audiodecoder.openmpt/archive/${PKG_VERSION}.tar.gz"
 PKG_DEPENDS_TARGET="toolchain tinyxml ${MEDIACENTER}:host libopenmpt"
+if [ "${DEVICE}" = "ION-legacy" ]; then
+  PKG_DEPENDS_TARGET+=" libvorbis libogg"
+fi
 PKG_SECTION=""
 PKG_SHORTDESC="audiodecoder.openmpt"
 PKG_LONGDESC="audiodecoder.openmpt"

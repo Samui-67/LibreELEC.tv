@@ -1,0 +1,25 @@
+Subject: [PATCH] openmpt: link the static Vorbis and Ogg dependencies
+
+Locate and explicitly link vorbisfile, vorbis and ogg required by static libopenmpt. Fail configuration if the required libraries are unavailable.
+
+Integration: Samui-67 (ION Legacy)
+Origin: https://github.com/Samui-67/LibreELEC.tv/commit/6db72ec4fd552539b3009c8432af26521f352e89
+
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -17,5 +17,14 @@
+ set(DEPLIBS ${OPENMPT_LIBRARIES} ${ZLIB_LIBRARIES})
+ 
++# Link the dependencies of the static libopenmpt library.
++find_library(ION_VORBISFILE_LIBRARY NAMES vorbisfile)
++find_library(ION_VORBIS_LIBRARY NAMES vorbis)
++find_library(ION_OGG_LIBRARY NAMES ogg)
++if(NOT ION_VORBISFILE_LIBRARY OR NOT ION_VORBIS_LIBRARY OR NOT ION_OGG_LIBRARY)
++  message(FATAL_ERROR "Missing static libopenmpt dependencies")
++endif()
++list(APPEND DEPLIBS ${ION_VORBISFILE_LIBRARY} ${ION_VORBIS_LIBRARY} ${ION_OGG_LIBRARY})
++
+ build_addon(audiodecoder.openmpt OPENMPT DEPLIBS)
+ 
+ include(CPack)
