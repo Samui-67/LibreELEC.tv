@@ -1,0 +1,27 @@
+From 09a7caab9280f972058cf00df2d5da163f69e36b Mon Sep 17 00:00:00 2001
+From: CB1 <cb1@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 00:15:47 +0100
+Subject: [PATCH] [VideoPlayer] Correct libass pixel aspect for stereo output
+
+Give libass the inverse of the output pixel ratio so subtitles keep their shape and line wrapping in side-by-side and top-and-bottom output.
+
+Based on the libass pixel-aspect correction in Hades 9499.
+---
+ xbmc/cores/VideoPlayer/DVDSubtitles/DVDSubtitlesLibass.cpp | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/xbmc/cores/VideoPlayer/DVDSubtitles/DVDSubtitlesLibass.cpp b/xbmc/cores/VideoPlayer/DVDSubtitles/DVDSubtitlesLibass.cpp
+index acc172214a066..e4b470028b6bd 100644
+--- a/xbmc/cores/VideoPlayer/DVDSubtitles/DVDSubtitlesLibass.cpp
++++ b/xbmc/cores/VideoPlayer/DVDSubtitles/DVDSubtitlesLibass.cpp
+@@ -351,8 +351,8 @@ ASS_Image* CDVDSubtitlesLibass::RenderImage(double pts,
+   // Reversed par value
+   // from: >1 tighter pixels, <1 wider pixels
+   // to: <1 tighter pixels, >1 wider pixels
+-  float par = (opts.m_par - 2.0f) * -1;
+-  ass_set_pixel_aspect(m_renderer, static_cast<double>(par));
++  // libass stretches glyphs horizontally by the inverse of Kodi's output pixel ratio.
++  ass_set_pixel_aspect(m_renderer, opts.m_par > 0.0f ? 1.0 / opts.m_par : 1.0);
+ 
+   ass_set_frame_size(m_renderer, static_cast<int>(opts.frameWidth),
+                      static_cast<int>(opts.frameHeight));
