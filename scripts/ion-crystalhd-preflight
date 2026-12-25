@@ -1,0 +1,118 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-2.0-only
+# Compile-only candidate. Never install, load or bind this module.
+set -uo pipefail
+
+root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd) || exit 1
+mkdir -p "$HOME/Downloads" || exit 1
+log=$(mktemp "$HOME/Downloads/U506-CrystalHD-$(date +%Y%m%d-%H%M%S)-XXXXXX.log") || exit 1
+
+main() {
+  set -euo pipefail
+  cd -- "$root"
+  test "$(git branch --show-current)" = ion-legacy-kernel7
+  test -z "$(git status --porcelain --untracked-files=no)" || {
+    echo "Tracked source changes present; stop before building."; return 1;
+  }
+  echo "DATE=$(date -Is)"
+  echo "HEAD=$(git rev-parse HEAD)"
+  local build="$root/build.LibreELEC-ION-legacy.x86_64-13.0-devel"
+  local kernel="$build/build/linux-7.4-rc6"
+  local prefix="$build/toolchain/bin/x86_64-libreelec-linux-gnu-"
+  local pin=af931d9ae5a63adfefe398defb99f225ae181c24
+  local patch="$root/docs/ion-legacy/patches/U497-crystalhd-kernel7-preflight.patch"
+  local hardening="$root/docs/ion-legacy/patches/U499-crystalhd-dma-and-probe.patch"
+  local lifetime="$root/docs/ion-legacy/patches/U504-crystalhd-file-lifetime.patch"
+  local completion="$root/docs/ion-legacy/patches/U505-crystalhd-completion-and-tx-quarantine.patch"
+  local teardown="$root/docs/ion-legacy/patches/U506-crystalhd-rx-and-teardown.patch"
+  local work src release
+  for f in .config Module.symvers include/config/kernel.release include/config/auto.conf include/generated/autoconf.h; do
+    test -s "$kernel/$f" || { echo "Prepared kernel missing: $kernel/$f"; return 1; }
+  done
+  grep -qx 'CONFIG_X86_64=y' "$kernel/.config"
+  grep -qx 'CONFIG_MODULES=y' "$kernel/.config"
+  release=$(cat "$kernel/include/config/kernel.release")
+  case "$release" in 7.4.0-rc6*) ;; *) echo "Unexpected kernel release: $release"; return 1;; esac
+  test -x "${prefix}gcc"
+  test -x "${prefix}readelf"
+  echo "KERNEL_RELEASE=$release"
+  sha256sum "$kernel/.config" "$kernel/Module.symvers" "$patch" "$hardening" "$lifetime" "$completion" "$teardown"
+  bash tests/test-ion-crystalhd-detect.sh
+  # Do not run while another LibreELEC build is using this kernel.
+  if pgrep -f '(^|/| )scripts/(image|build|install)( |$)' >/dev/null; then
+    echo "Another LibreELEC build is active. Stop here."; return 1
+  fi
+  work=$(mktemp -d "$HOME/Downloads/U506-CrystalHD-src-XXXXXX")
+  echo "WORK=$work"
+  src="$work/source"
+  git init -q "$src"
+  git -C "$src" fetch --depth 1 https://github.com/dbason/crystalhd.git "$pin"
+  git -C "$src" checkout --detach FETCH_HEAD
+  test "$(git -C "$src" rev-parse HEAD)" = "$pin"
+  git -C "$src" apply --check "$patch"
+  git -C "$src" apply "$patch"
+  git -C "$src" apply --check "$hardening"
+  git -C "$src" apply "$hardening"
+  git -C "$src" apply --check "$lifetime"
+  git -C "$src" apply "$lifetime"
+  git -C "$src" apply --check "$completion"
+  git -C "$src" apply "$completion"
+  git -C "$src" apply --check "$teardown"
+  git -C "$src" apply "$teardown"
+  git -C "$src" diff --check
+  git -C "$src" diff --stat
+  # The upstream Makefile.in has only KERN_DIR as a configure substitution.
+  # Invoke Kbuild directly; no legacy install or SUBDIRS target.
+  sed "s|@KERN_DIR@|$kernel|g" "$src/driver/linux/Makefile.in" > "$src/driver/linux/Makefile"
+  export PATH="$build/toolchain/bin:$PATH"
+  unset KBUILD_MODPOST_WARN KBUILD_MODPOST_NOFINAL KBUILD_EXTRA_SYMBOLS
+  make -C "$kernel" M="$src/driver/linux" ARCH=x86 CROSS_COMPILE="$prefix" \
+    -j"$(nproc)" V=1 modules 2>&1 | tee "$work/module-build.log"
+  if grep -Ei 'warning:.*(objtool|modpost)|(objtool|modpost):.*warning:|section mismatch' "$work/module-build.log"; then
+    echo "Module validation warnings require review."; return 1
+  fi
+  local mod="$src/driver/linux/crystalhd.ko"
+  test -s "$mod"
+  "${prefix}readelf" -p .modinfo "$mod" | tee "$work/modinfo.txt"
+  grep -i 'alias=pci:v000014e4d00001615' "$work/modinfo.txt"
+  grep -F "vermagic=$release " "$work/modinfo.txt"
+  sha256sum "$mod"
+  echo "CRYSTALHD_KERNEL_COMPILE=PASS"
+  # Use the same pinned upstream source for the historical userspace ABI.
+  # Override the old Makefile's /usr/include (host headers) and use only
+  # the LibreELEC target C++ compiler/sysroot. Never install anything.
+  test -x "${prefix}g++"
+  local libdir="$src/linux_lib/libcrystalhd"
+  make -C "$libdir" -j"$(nproc)" \
+    CXX="${prefix}g++" BCGCC="${prefix}g++" \
+    CPPFLAGS="-D__LINUX_USER__ -I. -I../../include -I../../include/link -O2 -Wall -fPIC -shared -fno-strict-aliasing -msse2 -std=gnu++11" \
+    LDFLAGS="-Wl,-soname,libcrystalhd.so.3 -Wl,-z,defs -pthread"
+  local lib="$libdir/libcrystalhd.so.3.6"
+  test -s "$lib"
+  "${prefix}readelf" -h "$lib"
+  "${prefix}readelf" -d "$lib"
+  "${prefix}readelf" --dyn-syms --wide "$lib" > "$work/libcrystalhd-symbols.txt"
+  for symbol in DtsDeviceOpen DtsDeviceClose DtsProcInput DtsProcOutput; do
+    grep -E "GLOBAL +DEFAULT +[0-9]+ +${symbol}$" "$work/libcrystalhd-symbols.txt"
+  done
+  sha256sum "$lib"
+  echo "CRYSTALHD_USERSPACE_COMPILE=PASS"
+  # Pinned Git objects authenticate these source-tree files. Record SHA256
+  # for the exact unchanged firmware payload before considering packaging.
+  for firmware in firmware/fwbin/70015/bcm70015fw.bin firmware/fwbin/70012/bcm70012fw.bin; do
+    test -s "$src/$firmware"
+    test "$(git -C "$src" hash-object "$firmware")" = "$(git -C "$src" rev-parse "$pin:$firmware")"
+    sha256sum "$src/$firmware"
+  done
+  echo "CRYSTALHD_FIRMWARE_SOURCE=PASS (not installed)"
+  echo "CRYSTALHD_COMPILE_ONLY=PASS"
+  echo "DO_NOT_LOAD: DMA / IRQ / lifetime review and hardware tests are still required."
+}
+
+( main ) 2>&1 | tee "$log"
+rc=( "${PIPESTATUS[@]}" )
+printf 'LOG: %s\n' "$log"
+if (( rc[0] || rc[1] )); then
+  echo "CRYSTALHD_COMPILE_ONLY=FAIL; no module installed." >&2
+  exit 1
+fi

@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Only exact Broadcom Crystal HD PCI devices trigger the read-only inventory.
+# The driver itself is loaded by the PCI alias of the crystalhd module.
+ACTION=="add", SUBSYSTEM=="pci", ATTR{vendor}=="0x14e4", ATTR{device}=="0x1615", TAG+="systemd", ENV{SYSTEMD_WANTS}+="ion-crystalhd-detect.service"
+ACTION=="add", SUBSYSTEM=="pci", ATTR{vendor}=="0x14e4", ATTR{device}=="0x1612", TAG+="systemd", ENV{SYSTEMD_WANTS}+="ion-crystalhd-detect.service"

@@ -1,0 +1,33 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Read-only detector. A PCI match is not permission to load the experimental driver.
+set -eu
+[ "$#" -le 1 ] || exit 2
+# Optional sysfs fixture path for developer tests; production service passes no args.
+pci=${1:-/sys/bus/pci/devices}
+[ -d "$pci" ] || exit 1
+count=0
+for dev in "$pci"/*; do
+    [ -r "$dev/vendor" ] && [ -r "$dev/device" ] || continue
+    vendor=$(cat "$dev/vendor") || continue
+    device=$(cat "$dev/device") || continue
+    case "$vendor:$device" in
+      0x14e4:0x1615) model=BCM70015 ;;
+      0x14e4:0x1612) model=BCM70012 ;;
+      *) continue ;;
+    esac
+    driver=unbound
+    if target=$(readlink "$dev/driver" 2>/dev/null); then
+        driver=${target##*/}
+    fi
+    printf 'CRYSTALHD_DEVICE=%s MODEL=%s PCI=%s:%s DRIVER=%s\n' "${dev##*/}" "$model" "${vendor#0x}" "${device#0x}" "$driver"
+    count=$((count + 1))
+done
+printf 'CRYSTALHD_COUNT=%s\n' "$count"
+if [ "$count" = 0 ]; then
+    echo 'CRYSTALHD_STATE=absent'
+else
+    echo 'CRYSTALHD_STATE=detected-unvalidated'
+fi
+# Deliberately never report a usable decoder or invoke modprobe in U504.
+echo 'CRYSTALHD_DECODER_ENABLED=0'

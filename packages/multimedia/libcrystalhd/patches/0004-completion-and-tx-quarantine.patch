@@ -1,0 +1,502 @@
+diff --git a/driver/linux/crystalhd_cmds.c b/driver/linux/crystalhd_cmds.c
+index 443b3c5..44f5dae 100644
+--- a/driver/linux/crystalhd_cmds.c
++++ b/driver/linux/crystalhd_cmds.c
+@@ -349,7 +349,7 @@ static BC_STATUS bc_cproc_download_fw(struct crystalhd_cmd *ctx,
+  *	Abort pending input transfers and issue decoder flush command.
+  *
+  */
+-static BC_STATUS bc_cproc_do_fw_cmd(struct crystalhd_cmd *ctx, crystalhd_ioctl_data *idata)
++static BC_STATUS bc_cproc_do_fw_cmd_locked(struct crystalhd_cmd *ctx, crystalhd_ioctl_data *idata)
+ {
+ 	struct device *dev = chddev();
+ 	BC_STATUS sts;
+@@ -392,6 +392,21 @@ static BC_STATUS bc_cproc_do_fw_cmd(struct crystalhd_cmd *ctx, crystalhd_ioctl_d
+ 	return sts;
+ }
+ 
++static BC_STATUS bc_cproc_do_fw_cmd(struct crystalhd_cmd *ctx, crystalhd_ioctl_data *idata)
++{
++	BC_STATUS sts;
++	struct crystalhd_hw *hw = ctx->hw_ctx;
++
++	if (mutex_lock_interruptible(&hw->fw_mutex))
++		return BC_STS_IO_USER_ABORT;
++	if (READ_ONCE(hw->fw_failed) || READ_ONCE(hw->tx_faulted))
++		sts = BC_STS_IO_ERROR;
++	else
++		sts = bc_cproc_do_fw_cmd_locked(ctx, idata);
++	mutex_unlock(&hw->fw_mutex);
++	return sts;
++}
++
+ static void bc_proc_in_completion(struct crystalhd_dio_req *dio_hnd,
+ 				  wait_queue_head_t *event, BC_STATUS sts)
+ {
+@@ -403,7 +418,7 @@ static void bc_proc_in_completion(struct crystalhd_dio_req *dio_hnd,
+ 		 return;
+ 
+ 	dio_hnd->uinfo.comp_sts = sts;
+-	dio_hnd->uinfo.ev_sts = 1;
++	WRITE_ONCE(dio_hnd->uinfo.ev_sts, 1);
+ 	crystalhd_set_event(event);
+ }
+ 
+@@ -472,9 +487,10 @@ static BC_STATUS bc_cproc_hw_txdma(struct crystalhd_cmd *ctx,
+ 	dev_dbg(dev, "Sending TX\n");
+ 
+ 	/* _post() succeeded.. wait for the completion. */
+-	crystalhd_wait_on_event(&event, (dio->uinfo.ev_sts), 3000, rc, false);
++	crystalhd_wait_on_event(&event, READ_ONCE(dio->uinfo.ev_sts), 3000, rc, false);
+ 	ctx->tx_list_id = 0;
+ 	if (!rc) {
++		synchronize_irq(ctx->adp->pdev->irq);
+ 		return dio->uinfo.comp_sts;
+ 	} else if (rc == -EBUSY) {
+ 		dev_dbg(dev, "_tx_post() T/O \n");
+@@ -490,7 +506,8 @@ static BC_STATUS bc_cproc_hw_txdma(struct crystalhd_cmd *ctx,
+ 	 * so no need to wait on the event again.. the return itself
+ 	 * ensures the release of our resources.
+ 	 */
+-	crystalhd_hw_cancel_tx(ctx->hw_ctx, tx_listid);
++	if (crystalhd_hw_cancel_tx(ctx->hw_ctx, tx_listid) != BC_STS_SUCCESS)
++		return BC_STS_IO_ERROR;
+ 
+ 	return sts;
+ }
+@@ -528,7 +545,7 @@ static BC_STATUS bc_cproc_check_inbuffs(bool pin, void *ubuff, uint32_t ub_sz,
+ 	return BC_STS_SUCCESS;
+ }
+ 
+-static BC_STATUS bc_cproc_proc_input(struct crystalhd_cmd *ctx, crystalhd_ioctl_data *idata)
++static BC_STATUS bc_cproc_proc_input_locked(struct crystalhd_cmd *ctx, crystalhd_ioctl_data *idata)
+ {
+ 	struct device *dev = chddev();
+ 	void *ubuff;
+@@ -564,11 +581,33 @@ static BC_STATUS bc_cproc_proc_input(struct crystalhd_cmd *ctx, crystalhd_ioctl_
+ 
+ 	sts = bc_cproc_hw_txdma(ctx, idata, dio_hnd);
+ 
++	if (READ_ONCE(ctx->hw_ctx->tx_faulted)) {
++		/* Quarantine: no proven DMA stop, so no unmap or page unpin.
++		 * A later, validated reset/remove path must reclaim this.
++		 */
++		ctx->hw_ctx->failed_tx_dio = dio_hnd;
++		return BC_STS_IO_ERROR;
++	}
+ 	crystalhd_unmap_dio(ctx->adp, dio_hnd);
+ 
+ 	return sts;
+ }
+ 
++static BC_STATUS bc_cproc_proc_input(struct crystalhd_cmd *ctx, crystalhd_ioctl_data *idata)
++{
++	BC_STATUS sts;
++	struct crystalhd_hw *hw = ctx->hw_ctx;
++
++	if (mutex_lock_interruptible(&hw->tx_mutex))
++		return BC_STS_IO_USER_ABORT;
++	if (READ_ONCE(hw->tx_faulted))
++		sts = BC_STS_IO_ERROR;
++	else
++		sts = bc_cproc_proc_input_locked(ctx, idata);
++	mutex_unlock(&hw->tx_mutex);
++	return sts;
++}
++
+ static BC_STATUS bc_cproc_add_cap_buff(struct crystalhd_cmd *ctx,
+ 				       crystalhd_ioctl_data *idata)
+ {
+@@ -882,6 +921,14 @@ BC_STATUS bc_cproc_release_user(struct crystalhd_cmd *ctx, crystalhd_ioctl_data
+ 	if (ctx->hw_ctx && (((mode & 0xFF) == DTS_DIAG_MODE) ||
+ 		((mode & 0xFF) == DTS_PLAYBACK_MODE) ||
+ 		(bc_get_userhandle_count(ctx) == 0))) {
++		if (READ_ONCE(ctx->hw_ctx->tx_faulted)) {
++			/* Preserve DMA quarantine through release. Reprobe recovery
++			 * is not provided by this compile-only patch.
++			 */
++			if (ctx->adp->cfg_users > 0)
++				ctx->adp->cfg_users--;
++			return BC_STS_IO_ERROR;
++		}
+ 		ctx->cin_wait_exit = 1;
+ 		/* Stop the HW Capture just in case flush did not get called before stop */
+ 		ctx->pwr_state_change = BC_HW_RUNNING;
+diff --git a/driver/linux/crystalhd_fleafuncs.c b/driver/linux/crystalhd_fleafuncs.c
+index 87b25be..e19b5fb 100644
+--- a/driver/linux/crystalhd_fleafuncs.c
++++ b/driver/linux/crystalhd_fleafuncs.c
+@@ -1818,13 +1818,9 @@ BC_STATUS crystalhd_flea_do_fw_cmd(struct crystalhd_hw *hw, BC_FW_CMD *fw_cmd)
+ 	struct device *dev;
+ 	uint32_t cnt = 0, cmd_res_addr;
+ 	uint32_t *cmd_buff, *res_buff;
+-	wait_queue_head_t fw_cmd_event;
+-	int rc = 0;
+ 	BC_STATUS sts;
+ 	unsigned long flags;
+ 
+-	crystalhd_create_event(&fw_cmd_event);
+-
+ 	if (!hw || !fw_cmd) {
+ 		printk(KERN_ERR "%s: Invalid Arguments\n", __func__);
+ 		return BC_STS_INV_ARG;
+@@ -1842,8 +1838,10 @@ BC_STATUS crystalhd_flea_do_fw_cmd(struct crystalhd_hw *hw, BC_FW_CMD *fw_cmd)
+ 		return BC_STS_INV_ARG;
+ 	}
+ 
+-	hw->fwcmd_evt_sts = 0;
+-	hw->pfw_cmd_event = &fw_cmd_event;
++	if (READ_ONCE(hw->fw_failed))
++		return BC_STS_IO_ERROR;
++	reinit_completion(&hw->fw_done);
++	atomic_set(&hw->fw_pending, 1);
+ 	hw->FwCmdCnt++;
+ 
+ 	if(hw->FleaPowerState != FLEA_PS_ACTIVE)
+@@ -1866,27 +1864,20 @@ BC_STATUS crystalhd_flea_do_fw_cmd(struct crystalhd_hw *hw, BC_FW_CMD *fw_cmd)
+ 
+ 	msleep_interruptible(50);
+ 
+-	/* FW commands should complete even if we got a signal from the upper layer */
+-	crystalhd_wait_on_event(&fw_cmd_event, hw->fwcmd_evt_sts,
+-							20000, rc, true);
+-
+-	if (!rc) {
+-		sts = BC_STS_SUCCESS;
+-	} else if (rc == -EBUSY) {
+-		dev_err(dev, "Firmware command T/O\n");
+-		sts = BC_STS_TIMEOUT;
+-	} else if (rc == -EINTR) {
+-		dev_info(dev, "FwCmd Wait Signal - Can Never Happen\n");
+-		sts = BC_STS_IO_USER_ABORT;
+-	} else {
+-		dev_err(dev, "FwCmd IO Error.\n");
+-		sts = BC_STS_IO_ERROR;
+-	}
+-
+-	if (sts != BC_STS_SUCCESS) {
+-		dev_err(dev, "FwCmd Failed.\n");
+-		return sts;
++	/* The mailbox IRQ may arrive after the caller times out. The
++	 * completion is owned by hw, not a local stack waitqueue.
++	 * Once timed out, do not accept another command on this context:
++	 * a late response cannot be matched to a new command.
++	 */
++	if (!wait_for_completion_timeout(&hw->fw_done, msecs_to_jiffies(20000))) {
++		WRITE_ONCE(hw->fw_failed, true);
++		atomic_set(&hw->fw_pending, 0);
++		synchronize_irq(hw->adp->pdev->irq);
++		dev_err(dev, "Firmware command timeout; reopen required\n");
++		return BC_STS_TIMEOUT;
+ 	}
++	/* Wait for the handler to finish acknowledging the mailbox. */
++	synchronize_irq(hw->adp->pdev->irq);
+ 
+ 	spin_lock_irqsave(&hw->lock, flags);
+ 
+@@ -2208,24 +2199,16 @@ BC_STATUS crystalhd_flea_stop_tx_dma_engine(struct crystalhd_hw *hw)
+ 	uint32_t dma_cntrl, cnt = 30;
+ 	uint32_t l1 = 1, l2 = 1;
+ 
+-	dma_cntrl = hw->pfnReadFPGARegister(hw->adp, BCHP_MISC1_TX_SW_DESC_LIST_CTRL_STS);
+-
+ 	dev = &hw->adp->pdev->dev;
+ 
+ 	dev_dbg(dev, "Stopping TX DMA Engine..\n");
+ 
+-	if (!(dma_cntrl & BCHP_MISC1_TX_SW_DESC_LIST_CTRL_STS_TX_DMA_RUN_STOP_MASK)) {
+-		hw->TxList0Sts = ListStsFree;
+-		hw->TxList1Sts = ListStsFree;
+-		hw->tx_list_post_index = 0;
+-
+-		dev_dbg(dev, "Already Stopped\n");
+-		return BC_STS_SUCCESS;
+-	}
+-
++	/* A cleared RUN bit alone does not prove descriptors are idle. */
+ 	crystalhd_flea_disable_interrupts(hw);
++	synchronize_irq(hw->adp->pdev->irq);
+ 
+ 	/* Issue stop to HW */
++	dma_cntrl = hw->pfnReadFPGARegister(hw->adp, BCHP_MISC1_TX_SW_DESC_LIST_CTRL_STS);
+ 	dma_cntrl &= ~BCHP_MISC1_TX_SW_DESC_LIST_CTRL_STS_TX_DMA_RUN_STOP_MASK;
+ 	hw->pfnWriteFPGARegister(hw->adp, BCHP_MISC1_TX_SW_DESC_LIST_CTRL_STS, dma_cntrl);
+ 
+@@ -2246,12 +2229,13 @@ BC_STATUS crystalhd_flea_stop_tx_dma_engine(struct crystalhd_hw *hw)
+ 			l2 &= BCHP_MISC1_TX_SW_DESC_LIST_CTRL_STS_TX_DMA_RUN_STOP_MASK;
+ 		}
+ 
+-		msleep_interruptible(100);
++		if (l1 || l2)
++			msleep(100);
+ 
+ 		cnt--;
+ 	}
+ 
+-	if (!cnt) {
++	if (l1 || l2) {
+ 		dev_err(dev, "Failed to stop TX DMA.. l1 %d, l2 %d\n", l1, l2);
+ 		crystalhd_flea_enable_interrupts(hw);
+ 		return BC_STS_ERROR;
+@@ -2671,13 +2655,12 @@ bool crystalhd_flea_hw_interrupt_handle(struct crystalhd_adp *adp, struct crysta
+ 	{
+ 		/*HWFWCmdComplete(pHWExt,IntrBmp); */
+ 		/*Set the Event and the status flag*/
+-		if (hw->pfw_cmd_event) {
+-			hw->fwcmd_evt_sts = 1;
+-			crystalhd_set_event(hw->pfw_cmd_event);
++		if (atomic_xchg(&hw->fw_pending, 0)) {
++			hw->FwCmdCnt--;
++			complete(&hw->fw_done);
+ 		}
+ 		bIntFound = true;
+ 		bSomeCmdDone = true;
+-		hw->FwCmdCnt--;
+ 	}
+ 
+ 	/* Rx interrupts */
+diff --git a/driver/linux/crystalhd_hw.c b/driver/linux/crystalhd_hw.c
+index 1b61a9d..e747f07 100644
+--- a/driver/linux/crystalhd_hw.c
++++ b/driver/linux/crystalhd_hw.c
+@@ -104,6 +104,10 @@ BC_STATUS crystalhd_hw_open(struct crystalhd_hw *hw, struct crystalhd_adp *adp)
+ 	spin_lock_init(&hw->lock);
+ 	spin_lock_init(&hw->rx_lock);
+ 	sema_init(&hw->fetch_sem, 1);
++	mutex_init(&hw->fw_mutex);
++	init_completion(&hw->fw_done);
++	atomic_set(&hw->fw_pending, 0);
++	mutex_init(&hw->tx_mutex);
+ 
+ 	/* Seed for error checking and debugging. Random numbers */
+ 	hw->tx_ioq_tag_seed = 0x70023070;
+@@ -845,18 +849,29 @@ BC_STATUS crystalhd_hw_post_tx(struct crystalhd_hw *hw, struct crystalhd_dio_req
+  */
+ BC_STATUS crystalhd_hw_cancel_tx(struct crystalhd_hw *hw, uint32_t list_id)
+ {
+-	unsigned long flags;
++	BC_STATUS sts;
+ 	if (!hw || !list_id) {
+ 		printk(KERN_ERR "%s: Invalid Arguments\n", __func__);
+ 		return BC_STS_INV_ARG;
+ 	}
+ 
+-	spin_lock_irqsave(&hw->lock, flags);
+-	hw->pfnStopTxDMA(hw);
+-	spin_unlock_irqrestore(&hw->lock, flags);
++	/* The input mutex serializes submissions. Stop polls with sleeps:
++	 * never hold the IRQ spinlock here.
++	 */
++	sts = hw->pfnStopTxDMA(hw);
++	if (sts != BC_STS_SUCCESS) {
++		/* No proof of DMA quiescence. Stop new submissions and retain the
++		 * mapping/rings. Clearing bus master is not a completion proof.
++		 */
++		WRITE_ONCE(hw->tx_faulted, true);
++		pci_clear_master(hw->adp->pdev);
++	}
+ 	crystalhd_hw_tx_req_complete(hw, list_id, BC_STS_IO_USER_ABORT);
+-
+-	return BC_STS_SUCCESS;
++	/* ISR might have fetched the request first and still hold its
++	 * callback and the caller's stack waitqueue.
++	 */
++	synchronize_irq(hw->adp->pdev->irq);
++	return sts;
+ }
+ 
+ BC_STATUS crystalhd_hw_add_cap_buffer(struct crystalhd_hw *hw,
+diff --git a/driver/linux/crystalhd_hw.h b/driver/linux/crystalhd_hw.h
+index 48748e2..4239291 100644
+--- a/driver/linux/crystalhd_hw.h
++++ b/driver/linux/crystalhd_hw.h
+@@ -29,6 +29,8 @@
+ #define DEBUG 1
+ 
+ #include <linux/device.h>
++#include <linux/completion.h>
++#include <linux/mutex.h>
+ #include <linux/version.h>
+ #if LINUX_VERSION_CODE > KERNEL_VERSION(2, 6, 24)
+ #include <linux/semaphore.h>
+@@ -346,8 +348,14 @@ struct crystalhd_hw {
+ 	bool			dev_started;
+ 	struct crystalhd_adp	*adp;
+ 
+-	wait_queue_head_t	*pfw_cmd_event;
+-	int			fwcmd_evt_sts;
++	/* Process-side serialization; IRQ completion storage lives with hw. */
++	struct mutex		fw_mutex;
++	struct completion	fw_done;
++	atomic_t		fw_pending;
++	bool			fw_failed;
++	struct mutex		tx_mutex;
++	bool			tx_faulted;
++	struct crystalhd_dio_req	*failed_tx_dio;
+ 
+ 	uint32_t		pib_del_Q_addr;
+ 	uint32_t		pib_rel_Q_addr;
+diff --git a/driver/linux/crystalhd_linkfuncs.c b/driver/linux/crystalhd_linkfuncs.c
+index 35d4793..3ccee14 100644
+--- a/driver/linux/crystalhd_linkfuncs.c
++++ b/driver/linux/crystalhd_linkfuncs.c
+@@ -1026,21 +1026,16 @@ BC_STATUS crystalhd_link_stop_tx_dma_engine(struct crystalhd_hw *hw)
+ 	uint32_t dma_cntrl, cnt = 30;
+ 	uint32_t l1 = 1, l2 = 1;
+ 
+-	dma_cntrl = hw->pfnReadFPGARegister(hw->adp, MISC1_TX_SW_DESC_LIST_CTRL_STS);
+-
+ 	dev = &hw->adp->pdev->dev;
+ 
+ 	dev_dbg(dev, "Stopping TX DMA Engine..\n");
+ 
+-	if (!(dma_cntrl & DMA_START_BIT)) {
+-		hw->tx_list_post_index = 0;
+-		dev_dbg(dev, "Already Stopped\n");
+-		return BC_STS_SUCCESS;
+-	}
+-
++	/* A cleared RUN bit alone does not prove descriptors are idle. */
+ 	crystalhd_link_disable_interrupts(hw);
++	synchronize_irq(hw->adp->pdev->irq);
+ 
+ 	/* Issue stop to HW */
++	dma_cntrl = hw->pfnReadFPGARegister(hw->adp, MISC1_TX_SW_DESC_LIST_CTRL_STS);
+ 	dma_cntrl &= ~DMA_START_BIT;
+ 	hw->pfnWriteFPGARegister(hw->adp, MISC1_TX_SW_DESC_LIST_CTRL_STS, dma_cntrl);
+ 
+@@ -1061,12 +1056,13 @@ BC_STATUS crystalhd_link_stop_tx_dma_engine(struct crystalhd_hw *hw)
+ 			l2 &= DMA_START_BIT;
+ 		}
+ 
+-		msleep_interruptible(100);
++		if (l1 || l2)
++			msleep(100);
+ 
+ 		cnt--;
+ 	}
+ 
+-	if (!cnt) {
++	if (l1 || l2) {
+ 		dev_err(dev, "Failed to stop TX DMA.. l1 %d, l2 %d\n", l1, l2);
+ 		crystalhd_link_enable_interrupts(hw);
+ 		return BC_STS_ERROR;
+@@ -1909,13 +1905,9 @@ BC_STATUS crystalhd_link_do_fw_cmd(struct crystalhd_hw *hw, BC_FW_CMD *fw_cmd)
+ 	struct device *dev;
+ 	uint32_t cnt = 0, cmd_res_addr;
+ 	uint32_t *cmd_buff, *res_buff;
+-	wait_queue_head_t fw_cmd_event;
+-	int rc = 0;
+ 	BC_STATUS sts;
+ 	unsigned long flags;
+ 
+-	crystalhd_create_event(&fw_cmd_event);
+-
+ 	if (!hw || !fw_cmd) {
+ 		printk(KERN_ERR "%s: Invalid Arguments\n", __func__);
+ 		return BC_STS_INV_ARG;
+@@ -1933,8 +1925,10 @@ BC_STATUS crystalhd_link_do_fw_cmd(struct crystalhd_hw *hw, BC_FW_CMD *fw_cmd)
+ 		return BC_STS_INV_ARG;
+ 	}
+ 
+-	hw->fwcmd_evt_sts = 0;
+-	hw->pfw_cmd_event = &fw_cmd_event;
++	if (READ_ONCE(hw->fw_failed))
++		return BC_STS_IO_ERROR;
++	reinit_completion(&hw->fw_done);
++	atomic_set(&hw->fw_pending, 1);
+ 
+ 	spin_lock_irqsave(&hw->lock, flags);
+ 
+@@ -1951,27 +1945,20 @@ BC_STATUS crystalhd_link_do_fw_cmd(struct crystalhd_hw *hw, BC_FW_CMD *fw_cmd)
+ 
+ 	msleep_interruptible(50);
+ 
+-	/* FW commands should complete even if we got a signal from the upper layer */
+-	crystalhd_wait_on_event(&fw_cmd_event, hw->fwcmd_evt_sts,
+-				20000, rc, true);
+-
+-	if (!rc) {
+-		sts = BC_STS_SUCCESS;
+-	} else if (rc == -EBUSY) {
+-		dev_err(dev, "Firmware command T/O\n");
+-		sts = BC_STS_TIMEOUT;
+-	} else if (rc == -EINTR) {
+-		dev_err(dev, "FwCmd Wait Signal int - Should never happen\n");
+-		sts = BC_STS_IO_USER_ABORT;
+-	} else {
+-		dev_err(dev, "FwCmd IO Error.\n");
+-		sts = BC_STS_IO_ERROR;
+-	}
+-
+-	if (sts != BC_STS_SUCCESS) {
+-		dev_err(dev, "FwCmd Failed.\n");
+-		return sts;
++	/* The mailbox IRQ may arrive after the caller times out. The
++	 * completion is owned by hw, not a local stack waitqueue.
++	 * Once timed out, do not accept another command on this context:
++	 * a late response cannot be matched to a new command.
++	 */
++	if (!wait_for_completion_timeout(&hw->fw_done, msecs_to_jiffies(20000))) {
++		WRITE_ONCE(hw->fw_failed, true);
++		atomic_set(&hw->fw_pending, 0);
++		synchronize_irq(hw->adp->pdev->irq);
++		dev_err(dev, "Firmware command timeout; reopen required\n");
++		return BC_STS_TIMEOUT;
+ 	}
++	/* Wait for the handler to finish acknowledging the mailbox. */
++	synchronize_irq(hw->adp->pdev->irq);
+ 
+ 	spin_lock_irqsave(&hw->lock, flags);
+ 
+@@ -2019,10 +2006,8 @@ bool crystalhd_link_hw_interrupt_handle(struct crystalhd_adp *adp, struct crysta
+ 
+ 		if (deco_intr & 0x80000000) {
+ 			/*Set the Event and the status flag*/
+-			if (hw->pfw_cmd_event) {
+-				hw->fwcmd_evt_sts = 1;
+-				crystalhd_set_event(hw->pfw_cmd_event);
+-			}
++			if (atomic_xchg(&hw->fw_pending, 0))
++				complete(&hw->fw_done);
+ 		}
+ 
+ 		if (deco_intr & BC_BIT(1))
+diff --git a/driver/linux/crystalhd_lnx.c b/driver/linux/crystalhd_lnx.c
+index 54d602d..b7381ea 100644
+--- a/driver/linux/crystalhd_lnx.c
++++ b/driver/linux/crystalhd_lnx.c
+@@ -337,6 +337,10 @@ static long chd_dec_ioctl(struct file *fd, unsigned int cmd, unsigned long ua)
+ 	uc = file->user;
+ 	if (!uc->in_use)
+ 		goto out;
++	if (READ_ONCE(adp->cmds.hw_ctx->tx_faulted) && cmd != BCM_IOC_RELEASE) {
++		rc = -EIO;
++		goto out;
++	}
+ 
+ 	cproc = crystalhd_get_cmd_proc(&adp->cmds, cmd, uc);
+ 	if (!cproc && !(adp->cmds.state & BC_LINK_SUSPEND)) {
+@@ -373,6 +377,10 @@ static int chd_dec_open(struct inode *in, struct file *fd)
+ 	adp = chd_get_adp();
+ 	if (!adp || !READ_ONCE(adp->present) || adp->suspended)
+ 		goto out;
++	if (adp->cmds.hw_ctx && READ_ONCE(adp->cmds.hw_ctx->tx_faulted)) {
++		rc = -EIO;
++		goto out;
++	}
+ 	if (adp->cfg_users >= BC_LINK_MAX_OPENS) {
+ 		rc = -EBUSY;
+ 		goto out;
+@@ -424,6 +432,11 @@ static int chd_dec_close(struct inode *in, struct file *fd)
+ 		    (((mode & 0xFF) == DTS_DIAG_MODE) ||
+ 		     ((mode & 0xFF) == DTS_PLAYBACK_MODE) ||
+ 		     bc_get_userhandle_count(ctx) == 0)) {
++			if (READ_ONCE(ctx->hw_ctx->tx_faulted)) {
++				if (adp->cfg_users > 0)
++					adp->cfg_users--;
++				goto out; /* retain all quarantined DMA resources */
++			}
+ 			ctx->cin_wait_exit = 1;
+ 			ctx->pwr_state_change = BC_HW_RUNNING;
+ 			if (ctx->hw_ctx->rx_freeq != NULL) {
