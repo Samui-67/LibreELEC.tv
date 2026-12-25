@@ -1,0 +1,180 @@
+#!/usr/bin/python3
+# SPDX-License-Identifier: GPL-2.0-only
+"""Keep Kodi's audio output settings separately for each PC.
+
+Runs before Kodi starts. The values of the running PC stay in guisettings.xml
+and move to its own file only when the stick starts in another PC, so nothing
+depends on a clean shutdown.
+"""
+
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import runpy
+import subprocess
+import sys
+import tempfile
+import xml.etree.ElementTree as ET
+
+# Everything else below audiooutput, such as GUI sounds, is shared.
+KEYS = tuple("audiooutput." + name for name in (
+    "audiodevice", "passthroughdevice", "channels", "config", "samplerate",
+    "mixsublevel", "streamsilence", "streamnoise", "passthrough",
+    "ac3passthrough", "ac3transcode", "eac3passthrough", "dtspassthrough",
+    "truehdpassthrough", "dtshdpassthrough", "dtshdcorefallback"))
+DEVICE = KEYS[0]
+DMI = ("sys_vendor", "product_name", "product_version", "product_serial",
+       "product_uuid", "board_vendor", "board_name", "board_serial")
+
+
+def read(path):
+    try:
+        return path.read_text(errors="replace").strip()
+    except OSError:
+        return ""
+
+
+def machine_id(sysfs):
+    values = [read(sysfs / "class/dmi/id" / name) for name in DMI]
+    if not any(values):
+        values = sorted(read(d / "vendor") + read(d / "device") + d.name
+                        for d in (sysfs / "bus/pci/devices").glob("*"))
+    return hashlib.sha256("\n".join(values).encode()).hexdigest()[:16]
+
+
+def write(path, data):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, name = tempfile.mkstemp(dir=path.parent, prefix=".ion-audio-")
+    try:
+        with os.fdopen(fd, "wb") as out:
+            os.fchmod(out.fileno(), path.stat().st_mode & 0o777 if path.exists() else 0o644)
+            out.write(data)
+            out.flush()
+            os.fsync(out.fileno())
+        os.replace(name, path)
+    except BaseException:
+        Path(name).unlink(missing_ok=True)
+        raise
+    directory = os.open(path.parent, os.O_RDONLY)
+    try:
+        os.fsync(directory)
+    finally:
+        os.close(directory)
+
+
+def load(path):
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def save(path, data):
+    write(path, json.dumps(data, indent=2, sort_keys=True).encode())
+
+
+def explicit(root):
+    """Values that differ from Kodi's defaults."""
+    return {e.get("id"): e.text or "" for e in root.findall("setting")
+            if e.get("id") in KEYS and e.get("default") != "true"}
+
+
+def apply(root, values):
+    for element in root.findall("setting"):
+        if element.get("id") in KEYS:
+            root.remove(element)
+    for key in KEYS:
+        if isinstance(values.get(key), str):
+            ET.SubElement(root, "setting", id=key).text = values[key]
+
+
+def connected_hdmi(proc):
+    """The HDMI output with a connected display, if there is exactly one."""
+    try:
+        listing = subprocess.run(["aplay", "-L"], capture_output=True, text=True,
+                                 timeout=5, check=True).stdout
+        session = runpy.run_path(str(Path(__file__).with_name("external-session")))
+        device = session["detected_default_alsa"](listing, proc / "asound")
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+    return device if device and device.startswith("hdmi:") else None
+
+
+def belongs_here(values, proc, hdmi):
+    """Whether settings from before this script fit the sound cards of this PC."""
+    device = values.get(DEVICE) or values.get(KEYS[1]) or ""
+    match = re.search(r"\bCARD=([A-Za-z0-9_-]+)", device)
+    if not match:
+        return False
+    cards = re.findall(r"(?m)^\s*\d+\s+\[([^\]]+)\]:", read(proc / "asound/cards"))
+    if match[1] not in (name.strip() for name in cards):
+        return False
+    return not (hdmi and ":hdmi:" in device and hdmi not in device)
+
+
+def main(storage=Path("/storage"), sysfs=Path("/sys"), proc=Path("/proc"), detect=connected_hdmi):
+    settings = storage / ".kodi/userdata/guisettings.xml"
+    state = storage / ".config/ion-audio"
+    current, unassigned = state / "current.json", state / "unassigned.json"
+    if not settings.is_file():
+        return
+    root = ET.fromstring(settings.read_bytes())
+    if root.tag != "settings":
+        return
+    before = ET.tostring(root)
+    me = machine_id(sysfs)
+    last = load(current)
+    if last and not re.fullmatch(r"[0-9a-f]{16}", str(last.get("pc"))):
+        last = None
+    hdmi = False  # not looked up yet
+
+    if not last or last.get("pc") != me or last.get("pending"):
+        mine = load(state / f"{me}.json")
+        if not last:
+            # First run: keep what is there, for this PC or until its PC returns.
+            values = explicit(root)
+            hdmi = detect(proc)
+            if values and mine is None:
+                if belongs_here(values, proc, hdmi):
+                    mine = values
+                elif DEVICE in values or KEYS[1] in values:
+                    save(unassigned, values)
+                else:
+                    mine = values
+        elif not last.get("pending"):
+            save(state / f"{last['pc']}.json", explicit(root))
+        if mine is None:
+            old = load(unassigned)
+            if old:
+                hdmi = detect(proc) if hdmi is False else hdmi
+                if belongs_here(old, proc, hdmi):
+                    mine = old
+        # A power cut from here on must not store these values for another PC.
+        save(current, {"pc": me, "pending": True})
+        apply(root, mine or {})
+        if mine is not None:
+            save(state / f"{me}.json", mine)
+            if mine == load(unassigned):
+                unassigned.unlink()
+        if ET.tostring(root) != before:
+            write(settings, ET.tostring(root, encoding="utf-8"))
+            before = ET.tostring(root)
+        save(current, {"pc": me})
+
+    if DEVICE not in explicit(root):
+        hdmi = detect(proc) if hdmi is False else hdmi
+        if hdmi:
+            apply(root, {**explicit(root), DEVICE: "ALSA:" + hdmi})
+            write(settings, ET.tostring(root, encoding="utf-8"))
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, ValueError, KeyError, ET.ParseError) as error:
+        # Kodi has to start in any case; it then chooses an output itself.
+        print(f"ION audio profile: {error}", file=sys.stderr)
+        sys.exit(1)
