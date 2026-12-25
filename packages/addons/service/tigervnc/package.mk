@@ -21,6 +21,10 @@ PKG_ADDON_TYPE="xbmc.service"
 
 PKG_CMAKE_OPTS_TARGET="-DBUILD_VIEWER=off -Wno-dev"
 
+if [ "${DEVICE}" = "ION-legacy" ]; then
+  PKG_REV="1"
+fi
+
 makeinstall_target() {
   : # nothing to do
 }
@@ -41,4 +45,9 @@ addon() {
 
   # copy required libraries for tigervnc
   _pkg_copy_lib libXtst $(get_install_dir libXtst)
+  if [ "${DEVICE}" = "ION-legacy" ]; then
+    # XTest lives in this add-on rather than the ION SYSTEM.
+    patchelf --set-rpath '${ORIGIN}/../lib.private' \
+      "${ADDON_BUILD}/${PKG_ADDON_ID}/bin/x0vncserver"
+  fi
 }
