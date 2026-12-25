@@ -1,0 +1,54 @@
+From 7051422474e4c4e302ede3d07ffd8ef2682e07a2 Mon Sep 17 00:00:00 2001
+From: Stefan Saraev <stefan@saraev.ca>
+Date: Tue, 22 Apr 2014 16:05:14 +0300
+Subject: [PATCH] [RFC] hid/sony: add autorepeat for PS3 remotes
+
+adapted to 4.6
+
+Betreff: [RFC] hid/sony: add autorepeat for PS3 remotes
+Von: David Dillow <dave@thedillows.org>
+Datum: 28.06.2013 04:28
+An: linux-input@vger.kernel.org
+Kopie (CC): Stephan Raue <stephan@openelec.tv>
+
+Some applications using the PS3 remote would like to have autorepeat
+from the device. Use the input subsystem's software emulation to provide
+this capability, and enable those that don't need it to turn it off.
+---
+I'm not sure this is the correct approach, or if it is even appropriate
+for a remote to do autorepeat. However, the media/rc subsystem does do
+it by default, and it's been requested by users, so there is at least
+some demand.
+
+This compiled against the hid-sony driver with the PS3 remote changes
+merged, but I have done no testing of it. If the approach seems
+reasonable, I'll try to test it when the MythTV is idle.
+
+Signed-off-by: Matt DeVillier <matt.devillier@gmail.com>
+---
+
+Linux 7.4: use the input software autorepeat API.
+
+Configure autorepeat before input registration.
+
+Preserve the original 500 ms and 125 ms timings.
+
+Integration: Samui-67 (ION Legacy)
+
+diff --git a/drivers/hid/hid-sony.c b/drivers/hid/hid-sony.c
+index ac3040267b4b0a3db2e0825841ad22e6b823a9d0..02c7e28f598cbab62dccaf616ca7ac8fb730eb57 100644
+--- a/drivers/hid/hid-sony.c
++++ b/drivers/hid/hid-sony.c
+@@ -2142,6 +2142,12 @@ static int sony_input_configured(struct hid_device *hdev,
+ 
+ 	sc->input_dev = hidinput->input;
+ 
++	/* Enable software autorepeat for PS3 remote controls. */
++	if (sc->quirks & PS3REMOTE) {
++		__set_bit(EV_REP, hidinput->input->evbit);
++		input_enable_softrepeat(hidinput->input, 500, 125);
++	}
++
+ 	ret = sony_set_device_id(sc);
+ 	if (ret < 0) {
+ 		hid_err(hdev, "failed to allocate the device id\n");
