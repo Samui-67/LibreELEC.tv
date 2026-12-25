@@ -1,0 +1,23 @@
+From: ION Legacy contributors
+Subject: [PATCH] Declare the Kodi Python API used by the cleanup service
+
+The InputStream binary's generated dependencies describe its native
+APIs. resources/lib/runner.py also needs the Kodi Python API.
+
+Integration: Samui-67 (ION Legacy)
+Origin: https://github.com/Samui-67/LibreELEC.tv/commit/a82b48886ceb80e76a9c7ca0546bc2f924f079ae
+
+diff --git a/inputstream.ffmpegdirect/addon.xml.in b/inputstream.ffmpegdirect/addon.xml.in
+--- a/inputstream.ffmpegdirect/addon.xml.in
++++ b/inputstream.ffmpegdirect/addon.xml.in
+@@ -4,7 +4,9 @@
+   version="22.2.12"
+   name="Inputstream FFmpeg Direct"
+   provider-name="Ross Nicholson">
+-  <requires>@ADDON_DEPENDS@</requires>
++  <requires>@ADDON_DEPENDS@
++    <import addon="xbmc.python" version="3.0.0"/>
++  </requires>
+   <extension
+     point="kodi.inputstream"
+     name="ffmpegdirect"

@@ -1,0 +1,295 @@
+From: ION Legacy contributors
+Subject: [PATCH] Offer exclusive VFS directory creation to FFmpeg Direct
+
+Provide an exclusive directory-creation interface for inputstream.ffmpegdirect so a Timeshift session can reserve its own buffer path without accepting an existing directory. Retain the normal create behavior for other callers.
+
+Integration: Samui-67 (ION Legacy)
+Origin: https://github.com/Samui-67/LibreELEC.tv/commit/a82b48886ceb80e76a9c7ca0546bc2f924f079ae
+
+diff --git a/xbmc/addons/interfaces/AddonBase.cpp b/xbmc/addons/interfaces/AddonBase.cpp
+--- a/xbmc/addons/interfaces/AddonBase.cpp
++++ b/xbmc/addons/interfaces/AddonBase.cpp
+@@ -10,6 +10,7 @@
+ 
+ #include "GUIUserMessages.h"
+ #include "ServiceBroker.h"
++#include "URL.h"
+ #include "addons/AddonManager.h"
+ #include "addons/addoninfo/AddonInfo.h"
+ #include "addons/addoninfo/AddonType.h"
+@@ -34,6 +35,8 @@
+ #include "General.h"
+ #include "Network.h"
+ #include "gui/General.h"
++
++#include <string_view>
+ 
+ namespace ADDON
+ {
+@@ -624,12 +627,23 @@
+   }
+ }
+ 
+-void* Interface_Base::get_interface(const KODI_ADDON_BACKEND_HDL /*hdl*/,
++void* Interface_Base::get_interface(const KODI_ADDON_BACKEND_HDL hdl,
+                                     const char* name,
+                                     const char* version)
+ {
+   if (!name || !version)
+     return nullptr;
++
++  const auto* addon = static_cast<const CAddonDll*>(hdl);
++  if (addon && addon->ID() == "inputstream.ffmpegdirect" &&
++      std::string_view{name} == "ion.create-exclusive-directory" && std::string_view{version} == "1.0.0")
++  {
++    static auto create = +[](const char* path)
++    {
++      return path && XFILE::CDirectory::CreateExclusive(CURL(path));
++    };
++    return &create;
++  }
+ 
+   void* retval(nullptr);
+ 
+diff --git a/xbmc/filesystem/DAVDirectory.cpp b/xbmc/filesystem/DAVDirectory.cpp
+--- a/xbmc/filesystem/DAVDirectory.cpp
++++ b/xbmc/filesystem/DAVDirectory.cpp
+@@ -179,12 +179,22 @@
+ 
+ bool CDAVDirectory::Create(const CURL& url)
+ {
++  return Create(url, true);
++}
++
++bool CDAVDirectory::CreateExclusive(const CURL& url)
++{
++  return Create(url, false);
++}
++
++bool CDAVDirectory::Create(const CURL& url, bool acceptExisting)
++{
+   CDAVFile dav;
+   std::string strRequest = "MKCOL";
+ 
+   dav.SetCustomRequest(strRequest);
+ 
+-  if (!dav.Execute(url))
++  if (!dav.Execute(url) || (!acceptExisting && dav.GetLastResponseCode() != 201))
+   {
+     CLog::Log(LOGERROR, "{} - Unable to create dav directory ({}) - {}", __FUNCTION__,
+               url.GetRedacted(), dav.GetLastResponseCode());
+diff --git a/xbmc/filesystem/DAVDirectory.h b/xbmc/filesystem/DAVDirectory.h
+--- a/xbmc/filesystem/DAVDirectory.h
++++ b/xbmc/filesystem/DAVDirectory.h
+@@ -27,11 +27,14 @@
+       ~CDAVDirectory(void) override;
+       bool GetDirectory(const CURL& url, CFileItemList &items) override;
+       bool Create(const CURL& url) override;
++      bool CreateExclusive(const CURL& url) override;
+       bool Exists(const CURL& url) override;
+       bool Remove(const CURL& url) override;
+       CacheType GetCacheType(const CURL& url) const override { return CacheType::ONCE; }
+ 
+     private:
++      bool Create(const CURL& url, bool acceptExisting);
++
+       void ParseResponse(const tinyxml2::XMLElement* element, CFileItem& item);
+   };
+ }
+diff --git a/xbmc/filesystem/Directory.cpp b/xbmc/filesystem/Directory.cpp
+--- a/xbmc/filesystem/Directory.cpp
++++ b/xbmc/filesystem/Directory.cpp
+@@ -367,6 +367,20 @@
+   return false;
+ }
+ 
++bool CDirectory::CreateExclusive(const CURL& url)
++{
++  try
++  {
++    const CURL authURL = URIUtils::AddCredentials(URIUtils::SubstitutePath(url));
++    std::unique_ptr<IDirectory> directory(CDirectoryFactory::Create(authURL));
++    return directory && directory->CreateExclusive(authURL);
++  }
++  catch (...)
++  {
++    return false;
++  }
++}
++
+ bool CDirectory::Exists(const std::string& strPath, bool bUseCache /* = true */)
+ {
+   const CURL pathToUrl(strPath);
+diff --git a/xbmc/filesystem/Directory.h b/xbmc/filesystem/Directory.h
+--- a/xbmc/filesystem/Directory.h
++++ b/xbmc/filesystem/Directory.h
+@@ -50,6 +50,7 @@
+                            , const CHints &hints);
+ 
+   static bool Create(const CURL& url);
++  static bool CreateExclusive(const CURL& url);
+   static bool Exists(const CURL& url, bool bUseCache = true);
+   static bool Remove(const CURL& url);
+   static bool RemoveRecursive(const CURL& url);
+diff --git a/xbmc/filesystem/IDirectory.h b/xbmc/filesystem/IDirectory.h
+--- a/xbmc/filesystem/IDirectory.h
++++ b/xbmc/filesystem/IDirectory.h
+@@ -96,6 +96,9 @@
+   \sa CDirectoryFactory
+   */
+   virtual bool Create(const CURL& url) { return false; }
++
++  // Returns true only if this call created the directory.
++  virtual bool CreateExclusive(const CURL& url) { return false; }
+   /*!
+   \brief Check for directory existence
+   \param url Directory to check.
+diff --git a/xbmc/filesystem/NFSDirectory.cpp b/xbmc/filesystem/NFSDirectory.cpp
+--- a/xbmc/filesystem/NFSDirectory.cpp
++++ b/xbmc/filesystem/NFSDirectory.cpp
+@@ -291,7 +291,17 @@
+   return true;
+ }
+ 
+-bool CNFSDirectory::Create(const CURL& url2)
++bool CNFSDirectory::Create(const CURL& url)
++{
++  return Create(url, true);
++}
++
++bool CNFSDirectory::CreateExclusive(const CURL& url)
++{
++  return Create(url, false);
++}
++
++bool CNFSDirectory::Create(const CURL& url2, bool acceptExisting)
+ {
+   int ret = 0;
+   bool success=true;
+@@ -307,7 +317,7 @@
+ 
+   ret = nfs_mkdir(gNfsConnection.GetNfsContext(), folderName.c_str());
+ 
+-  success = (ret == 0 || -EEXIST == ret);
++  success = (ret == 0 || (acceptExisting && -EEXIST == ret));
+   if (!success)
+     CLog::LogF(LOGERROR, "Failed to create '{}' ({})", folderName,
+                nfs_get_error(gNfsConnection.GetNfsContext()));
+diff --git a/xbmc/filesystem/NFSDirectory.h b/xbmc/filesystem/NFSDirectory.h
+--- a/xbmc/filesystem/NFSDirectory.h
++++ b/xbmc/filesystem/NFSDirectory.h
+@@ -27,9 +27,12 @@
+       bool GetDirectory(const CURL& url, CFileItemList &items) override;
+       CacheType GetCacheType(const CURL& url) const override { return CacheType::ONCE; }
+       bool Create(const CURL& url) override;
++      bool CreateExclusive(const CURL& url) override;
+       bool Exists(const CURL& url) override;
+       bool Remove(const CURL& url) override;
+     private:
++      bool Create(const CURL& url, bool acceptExisting);
++
+       std::vector<std::shared_ptr<CFileItem>> GetServerList() const;
+       std::vector<std::shared_ptr<CFileItem>> GetDirectoryFromExportList(
+           const CURL& inputURL) const;
+diff --git a/xbmc/filesystem/OverrideDirectory.cpp b/xbmc/filesystem/OverrideDirectory.cpp
+--- a/xbmc/filesystem/OverrideDirectory.cpp
++++ b/xbmc/filesystem/OverrideDirectory.cpp
+@@ -26,6 +26,11 @@
+   return CDirectory::Create(translatedPath.c_str());
+ }
+ 
++bool COverrideDirectory::CreateExclusive(const CURL& url)
++{
++  return CDirectory::CreateExclusive(CURL(TranslatePath(url)));
++}
++
+ bool COverrideDirectory::Exists(const CURL& url)
+ {
+   std::string translatedPath = TranslatePath(url);
+diff --git a/xbmc/filesystem/OverrideDirectory.h b/xbmc/filesystem/OverrideDirectory.h
+--- a/xbmc/filesystem/OverrideDirectory.h
++++ b/xbmc/filesystem/OverrideDirectory.h
+@@ -19,6 +19,7 @@
+   ~COverrideDirectory() override;
+ 
+   bool Create(const CURL& url) override;
++  bool CreateExclusive(const CURL& url) override;
+   bool Exists(const CURL& url) override;
+   bool Remove(const CURL& url) override;
+   bool RemoveRecursive(const CURL& url) override;
+diff --git a/xbmc/platform/posix/filesystem/PosixDirectory.cpp b/xbmc/platform/posix/filesystem/PosixDirectory.cpp
+--- a/xbmc/platform/posix/filesystem/PosixDirectory.cpp
++++ b/xbmc/platform/posix/filesystem/PosixDirectory.cpp
+@@ -112,6 +112,11 @@
+   return true;
+ }
+ 
++bool CPosixDirectory::CreateExclusive(const CURL& url)
++{
++  return mkdir(url.Get().c_str(), 0700) == 0;
++}
++
+ bool CPosixDirectory::Create(const std::string& path)
+ {
+   if (mkdir(path.c_str(), 0755) != 0)
+diff --git a/xbmc/platform/posix/filesystem/PosixDirectory.h b/xbmc/platform/posix/filesystem/PosixDirectory.h
+--- a/xbmc/platform/posix/filesystem/PosixDirectory.h
++++ b/xbmc/platform/posix/filesystem/PosixDirectory.h
+@@ -20,6 +20,7 @@
+   ~CPosixDirectory(void) override;
+   bool GetDirectory(const CURL& url, CFileItemList &items) override;
+   bool Create(const CURL& url) override;
++  bool CreateExclusive(const CURL& url) override;
+   bool Exists(const CURL& url) override;
+   bool Remove(const CURL& url) override;
+   bool RemoveRecursive(const CURL& url) override;
+diff --git a/xbmc/platform/posix/filesystem/SMBDirectory.cpp b/xbmc/platform/posix/filesystem/SMBDirectory.cpp
+--- a/xbmc/platform/posix/filesystem/SMBDirectory.cpp
++++ b/xbmc/platform/posix/filesystem/SMBDirectory.cpp
+@@ -314,7 +314,17 @@
+   return fd;
+ }
+ 
+-bool CSMBDirectory::Create(const CURL& url2)
++bool CSMBDirectory::Create(const CURL& url)
++{
++  return Create(url, true);
++}
++
++bool CSMBDirectory::CreateExclusive(const CURL& url)
++{
++  return Create(url, false);
++}
++
++bool CSMBDirectory::Create(const CURL& url2, bool acceptExisting)
+ {
+   std::unique_lock lock(smb);
+   smb.Init();
+@@ -324,7 +334,7 @@
+   std::string strFileName = smb.URLEncode(url);
+ 
+   int result = smbc_mkdir(strFileName.c_str(), 0);
+-  bool success = (result == 0 || EEXIST == errno);
++  bool success = (result == 0 || (acceptExisting && EEXIST == errno));
+   if (!success)
+     CLog::LogF(LOGERROR, "Error( {} )", strerror(errno));
+ 
+diff --git a/xbmc/platform/posix/filesystem/SMBDirectory.h b/xbmc/platform/posix/filesystem/SMBDirectory.h
+--- a/xbmc/platform/posix/filesystem/SMBDirectory.h
++++ b/xbmc/platform/posix/filesystem/SMBDirectory.h
+@@ -22,12 +22,15 @@
+   bool GetDirectory(const CURL& url, CFileItemList &items) override;
+   CacheType GetCacheType(const CURL& url) const override { return CacheType::ONCE; }
+   bool Create(const CURL& url) override;
++  bool CreateExclusive(const CURL& url) override;
+   bool Exists(const CURL& url) override;
+   bool Remove(const CURL& url) override;
+ 
+   int Open(const CURL &url);
+ 
+ private:
++  bool Create(const CURL& url, bool acceptExisting);
++
+   int OpenDir(const CURL &url, std::string& strAuth);
+ };
+ }
