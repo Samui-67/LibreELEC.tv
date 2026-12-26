@@ -579,6 +579,36 @@ update_bootmenu() {
   fi
 }
 
+quiet_bootmenu() {
+  # Once a stick runs from its own storage, start it without the menu text.
+  # The entries stay available: hold Shift for the prompt, F1 lists them.
+  # In GRUB press Esc.
+  local cfg
+
+  cfg=/flash/syslinux.cfg
+  if [ "$SYSLINUX_DEFAULT" = "run" ] && grep -q '^LABEL run-safe$' "$cfg" 2>/dev/null &&
+     grep -q '^SAY' "$cfg"; then
+    mount -o remount,rw /flash
+    sed -n -e '/^SAY Wait for /d' -e 's/^SAY \{0,1\}//p' "$cfg" > /flash/options.txt &&
+      { echo "F1 options.txt"; sed -e '/^SAY/d' -e 's/^PROMPT 1$/PROMPT 0/' "$cfg"; } > "$cfg.new" &&
+      grep -q '^DEFAULT run$' "$cfg.new" && sync && mv -f "$cfg.new" "$cfg"
+    rm -f "$cfg.new"
+    sync
+    mount -o remount,ro /flash
+  fi
+
+  cfg=/flash/EFI/BOOT/grub.cfg
+  if [ "$GRUB_DEFAULT" = "Run" ] && grep -q '^menuentry "Run-safe"' "$cfg" 2>/dev/null &&
+     grep -q '^set timeout="25"$' "$cfg"; then
+    mount -o remount,rw /flash
+    sed -e 's/^set timeout="25"$/set timeout_style="hidden"\nset timeout="2"/' "$cfg" > "$cfg.new" &&
+      grep -q '^set default="Run"$' "$cfg.new" && sync && mv -f "$cfg.new" "$cfg"
+    rm -f "$cfg.new"
+    sync
+    mount -o remount,ro /flash
+  fi
+}
+
 check_out_of_space() {
   if [ "$(df /storage | awk '/[0-9]%/{print $4}')" -eq "0" ]; then
     echo ""
@@ -1017,6 +1047,7 @@ for BOOT_STEP in \
     mount_flash \
     cleanup_flash \
     update_bootmenu \
+    quiet_bootmenu \
     load_splash \
     mount_sysroot \
     mount_storage \
