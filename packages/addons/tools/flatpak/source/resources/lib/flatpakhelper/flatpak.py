@@ -1,7 +1,9 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Copyright (C) 2026-present Team LibreELEC (https://libreelec.tv)
 
+import configparser
 import os
+import re
 import subprocess
 
 import externalhelper.utils as eh
@@ -68,9 +70,15 @@ class Flatpak:
         # graphics extensions during install/update. Supply our selected
         # native vendor even when a particular application uses software GL.
         # This is scoped to the transaction, not the host or app session.
+        # One stick is used on many PCs: always include Mesa, and name the
+        # vendor runtimes that are present so that none of them is pruned.
         try:
             _, driver = self._graphics_driver(ION_RETROARCH, True)
-            return driver if driver in ION_NVIDIA_DRIVERS else None
+            drivers = [driver] + [other for other in sorted(ION_NVIDIA_DRIVERS)
+                                  if other != driver and self.graphics_runtime_present('--user', other)]
+            if 'default' not in drivers:
+                drivers.append('default')
+            return ':'.join(drivers)
         except (OSError, ValueError, subprocess.SubprocessError) as error:
             xbmc.log(f'ION Flatpak transaction graphics detection failed: {error}', xbmc.LOGWARNING)
             return None
@@ -79,9 +87,45 @@ class Flatpak:
         if appid not in ION_MANAGED or not getattr(eh, 'is_ion_legacy', lambda: False)():
             return None
         _, driver = self._graphics_driver(appid, eh.settings.getBool('ion_gpu'))
-        if driver == 'default':
-            return None
         return self.app_scope(appid), driver
+
+    def default_graphics_refs(self, scope: str, appid: str) -> list:
+        # The runtime of the application names the Mesa branches it can use.
+        runtime = self._run(['info', scope, '--show-runtime', appid])
+        metadata = self._run(['info', '--show-metadata', f'runtime/{runtime.stdout.strip()}'])
+        if runtime.returncode or metadata.returncode:
+            return []
+        parser = configparser.ConfigParser(interpolation=None, strict=False)
+        parser.read_string(metadata.stdout)
+        versions = parser.get('Extension org.freedesktop.Platform.GL', 'versions', fallback='')
+        return [f'runtime/org.freedesktop.Platform.GL.default/x86_64/{version}'
+                for version in versions.split(';') if re.fullmatch(r'\d\d\.\d\d(-extra)?', version)]
+
+    def default_graphics_present(self, scope: str, appid: str) -> bool:
+        refs = [ref for ref in self.default_graphics_refs(scope, appid) if not ref.endswith('-extra')]
+        return all(self._run(['info', '--show-ref', ref]).returncode == 0 for ref in refs)
+
+    def install_default_graphics(self, scope: str, appid: str) -> bool:
+        if not self.official_flathub(scope):
+            return False
+        # The codec variant is optional, it must not block the base runtime.
+        for ref in self.default_graphics_refs(scope, appid):
+            result = self._run_dbus(['install', scope, '--noninteractive', '-y', 'flathub', ref],
+                                    driver=self._transaction_driver())
+            if result.returncode:
+                xbmc.log(f'ION graphics runtime installation failed: {result.stderr.strip()}', xbmc.LOGERROR)
+        return self.default_graphics_present(scope, appid)
+
+    def official_flathub(self, scope: str) -> bool:
+        # Do not introduce a new or arbitrary repository to repair a runtime.
+        result = self._run(['remotes', scope, '--columns=name,url'])
+        urls = [parts[1] for line in result.stdout.splitlines()
+                if len(parts := line.split()) == 2 and parts[0] == 'flathub']
+        if result.returncode or len(urls) != 1 or urls[0] not in OFFICIAL_FLATHUB:
+            xbmc.log('ION graphics runtime: official Flathub remote not available in selected scope',
+                     xbmc.LOGERROR)
+            return False
+        return True
 
     def graphics_runtime_present(self, scope: str, driver: str) -> bool:
         if scope not in ('--system', '--user') or driver not in ION_NVIDIA_DRIVERS:
@@ -95,13 +139,7 @@ class Flatpak:
             return False
         if self.graphics_runtime_present(scope, driver):
             return True
-        # Do not introduce a new or arbitrary repository to repair a runtime.
-        result = self._run(['remotes', scope, '--columns=name,url'])
-        urls = [parts[1] for line in result.stdout.splitlines()
-                if len(parts := line.split()) == 2 and parts[0] == 'flathub']
-        if result.returncode or len(urls) != 1 or urls[0] not in OFFICIAL_FLATHUB:
-            xbmc.log('ION graphics runtime: official Flathub remote not available in selected scope',
-                     xbmc.LOGERROR)
+        if not self.official_flathub(scope):
             return False
         ref = f'runtime/org.freedesktop.Platform.GL.{driver}/x86_64/1.4'
         result = self._run_dbus(['install', scope, '--noninteractive', '-y', 'flathub', ref],
@@ -173,7 +211,7 @@ class Flatpak:
             args.append('--delete-data')
         args.append(appid)
 
-        result = self._run_dbus(args)
+        result = self._run_dbus(args, driver=self._transaction_driver())
         if result.returncode != 0:
             xbmc.log(f'failed to uninstall {appid}: {result.stderr.strip()}', xbmc.LOGERROR)
             return False

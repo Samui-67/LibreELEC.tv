@@ -42,12 +42,47 @@ with patch.object(fp, "_graphics_driver", return_value=("nvidia-340","nvidia-340
     for app in f.ION_MANAGED:
         assert fp.required_graphics_runtime(app) == ("--system","nvidia-340-108")
     assert fp.required_graphics_runtime("unrelated.app") is None
-    assert fp._transaction_driver() == "nvidia-340-108"
-with patch.object(fp, "_graphics_driver", return_value=("mesa","default")):
-    assert fp.required_graphics_runtime(f.ION_RETROARCH) is None
-    assert fp._transaction_driver() is None
-with patch.object(fp, "_graphics_driver", return_value=("nvidia-340","default")):
-    assert fp.required_graphics_runtime(f.ION_RETROARCH) is None
+    with patch.object(fp, "graphics_runtime_present", return_value=False):
+        assert fp._transaction_driver() == "nvidia-340-108:default"
+    with patch.object(fp, "graphics_runtime_present", return_value=True):
+        assert fp._transaction_driver() == "nvidia-340-108:nvidia-580-196-11:default"
+with patch.object(fp, "_graphics_driver", return_value=("mesa","default")), patch.object(fp, "app_scope", return_value="--system"):
+    assert fp.required_graphics_runtime(f.ION_RETROARCH) == ("--system","default")
+    with patch.object(fp, "graphics_runtime_present", return_value=False):
+        assert fp._transaction_driver() == "default"
+    with patch.object(fp, "graphics_runtime_present", side_effect=lambda scope, driver: driver == "nvidia-340-108"):
+        assert fp._transaction_driver() == "default:nvidia-340-108"
+with patch.object(fp, "_graphics_driver", return_value=("nvidia-340","default")), patch.object(fp, "app_scope", return_value="--system"):
+    assert fp.required_graphics_runtime(f.ION_RETROARCH) == ("--system","default")
+
+# Mesa branches come from the runtime of the application.
+GL = "runtime/org.freedesktop.Platform.GL.default/x86_64/"
+def installed(*refs, remote="https://dl.flathub.org/repo/"):
+    def run(args):
+        if "--show-runtime" in args:
+            return ok("org.kde.Platform/x86_64/6.11\n")
+        if "--show-metadata" in args:
+            assert args[-1] == "runtime/org.kde.Platform/x86_64/6.11"
+            return ok("[Runtime]\nname=org.kde.Platform\n[Extension org.freedesktop.Platform.GL]\n"
+                      "versions = 26.08;26.08-extra;1.4\nversion = 1.4\n")
+        if args[0] == "remotes":
+            return ok(f"flathub {remote}\n")
+        return ok() if args[-1] in refs else bad()
+    return run
+with patch.object(fp, "_run", side_effect=installed()):
+    assert fp.default_graphics_refs("--system", f.ION_RETROARCH) == [GL + "26.08", GL + "26.08-extra"]
+    assert not fp.default_graphics_present("--system", f.ION_RETROARCH)
+with patch.object(fp, "_run", side_effect=installed(GL + "26.08")), \
+     patch.object(fp, "_transaction_driver", return_value="default:nvidia-340-108"), \
+     patch.object(fp, "_run_dbus", side_effect=[ok(), bad()]) as dbus:
+    assert fp.default_graphics_present("--system", f.ION_RETROARCH)
+    assert fp.install_default_graphics("--system", f.ION_RETROARCH), "missing codec variant must not block"
+    assert [c.args[0][-1] for c in dbus.call_args_list] == [GL + "26.08", GL + "26.08-extra"]
+    assert all(c.kwargs["driver"] == "default:nvidia-340-108" for c in dbus.call_args_list)
+with patch.object(fp, "_run", side_effect=installed(remote="https://untrusted.invalid/repo")), \
+     patch.object(fp, "_run_dbus") as dbus:
+    assert not fp.install_default_graphics("--system", f.ION_RETROARCH)
+    dbus.assert_not_called()
 with patch.object(fp, "_graphics_driver", return_value=("nvidia-580","nvidia-580-196-11")),      patch.object(fp, "app_scope", return_value="--user"):
     assert fp.required_graphics_runtime(f.ION_FIREFOX) == ("--user","nvidia-580-196-11")
 eh.is_ion_legacy.return_value = False
@@ -116,6 +151,19 @@ gui.flatpak.graphics_runtime_present.return_value = True
 assert gui.start(f.ION_RETROARCH)
 dialog.yesno.assert_not_called()
 gui.flatpak.required_graphics_runtime.return_value = None
+assert gui.start(f.ION_RETROARCH)
+dialog.yesno.assert_not_called()
+# Mesa missing: offer the repair, but never keep a browser from starting.
+gui.flatpak.required_graphics_runtime.return_value = ("--system","default")
+gui.flatpak.default_graphics_present.return_value = False
+for answer, installed_ok in ((True, True), (True, False), (False, None)):
+    dialog.yesno.return_value = answer
+    gui.flatpak.install_default_graphics.reset_mock()
+    gui.flatpak.install_default_graphics.return_value = installed_ok
+    assert gui.start(f.ION_FIREFOX)
+    assert gui.flatpak.install_default_graphics.called == answer
+gui.flatpak.default_graphics_present.return_value = True
+dialog.yesno.reset_mock()
 assert gui.start(f.ION_RETROARCH)
 dialog.yesno.assert_not_called()
 # Run the actual start method, including the final session submission, for
