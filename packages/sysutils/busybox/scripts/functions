@@ -15,6 +15,13 @@ showcursor() {
   fi
 }
 
+# Bring the console in front of the boot splash
+showconsole() {
+  if [ -x /usr/bin/ion-console-front ]; then
+    /usr/bin/ion-console-front >/dev/null 2>&1 || :
+  fi
+}
+
 # Hide frame-buffer cursor
 hidecursor() {
   echo -en "\033[?25l"
@@ -42,6 +49,8 @@ hidecursor() {
 #   $4: optional completion message, default is nothing
 StartProgress() {
   local cmdresult=0
+
+  showconsole
 
   # Use files for inter-process communication.
   # This file is used to indicate a metter is running/active

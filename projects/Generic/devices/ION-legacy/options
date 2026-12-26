@@ -45,7 +45,7 @@
 
 TARGET_CPU="x86-64"
 GRAPHIC_DRIVERS="crocus i915 iris r300 r600 radeonsi nvidia-legacy nouveau vmware virtio"
-ADDITIONAL_PACKAGES+=" ion-legacy-diagnostics mesa-demos vdpauinfo bdj-runtime alsa-ucm-conf ion-intel-sof-firmware"
+ADDITIONAL_PACKAGES+=" ion-console-front ion-legacy-diagnostics mesa-demos vdpauinfo bdj-runtime alsa-ucm-conf ion-intel-sof-firmware"
 # UH-035: select both isolated modern NVIDIA packages; keep legacy and Mesa drivers.
 ADDITIONAL_PACKAGES+=" ion-nvidia-580-userspace ion-nvidia-580-open"
 # Compile and stage the proprietary 580 test only on an explicit build request.
