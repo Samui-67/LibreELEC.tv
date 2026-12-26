@@ -115,4 +115,7 @@ makeinstall_target() {
     cp libvdpau_nvidia.so* ${INSTALL}/usr/lib/vdpau/libvdpau_nvidia-legacy.so.1
     ln -sf /var/lib/libvdpau_nvidia.so ${INSTALL}/usr/lib/vdpau/libvdpau_nvidia.so
     ln -sf /var/lib/libvdpau_nvidia.so.1 ${INSTALL}/usr/lib/vdpau/libvdpau_nvidia.so.1
+
+  # Pass the licence on together with the driver.
+  install -Dm644 "${PKG_BUILD}/LICENSE" "${INSTALL}/usr/share/licenses/${PKG_NAME}/LICENSE" || return 1
 }

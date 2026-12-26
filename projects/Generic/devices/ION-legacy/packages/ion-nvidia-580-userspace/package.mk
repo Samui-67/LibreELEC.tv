@@ -33,6 +33,9 @@ makeinstall_target() {
     "${INSTALL}/usr/lib/ion-nvidia/${PKG_VERSION}/metadata/pci-family.tsv" || return 1
   chmod 644 "${INSTALL}/usr/lib/ion-nvidia/${PKG_VERSION}/metadata/pci-family.tsv" || return 1
   ion_install_gsp_links || return 1
+
+  # NVIDIA allows redistribution only together with its licence.
+  install -Dm644 "${PKG_BUILD}/LICENSE" "${INSTALL}/usr/share/licenses/${PKG_NAME}/LICENSE" || return 1
 }
 
 # Kernel firmware search path is the base overlay; keep one private copy.
