@@ -141,4 +141,6 @@ You have an old PC in a drawer? Try it and send us your result as a [pull reques
 
 Thanks to LibreELEC, Kodi, FFmpeg, libbluray, Mesa, Linux and everyone who contributes to them. Technical references came from [LibreELEC-Hades](https://github.com/hadesdevls/LibreELEC-Hades/tree/221ceeda886afcf69747b9f8226c9f792a3f68d2) and [CB1](https://github.com/CroqueMr/libreelec-CB1/tree/41cccaef4df850e7f2c61a0c3597da3b2103ad87). The links name sources and do not imply endorsement.
 
+The boot images were made with ChatGPT. The LibreELEC logo on the first one belongs to the LibreELEC project and shows what this system is based on. This is not an official LibreELEC release.
+
 LibreELEC original code: [GPLv2](https://www.gnu.org/licenses/gpl-2.0.html). Other components keep their own licences and copyrights. No binary release is offered. Anyone who passes on a built image must comply with all licences, including the terms for NVIDIA drivers and Broadcom firmware. See the [original LibreELEC copyright and project information](docs/ion-legacy/UPSTREAM-LIBREELEC-NOTICES.md).
