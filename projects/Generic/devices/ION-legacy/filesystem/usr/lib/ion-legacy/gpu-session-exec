@@ -24,6 +24,9 @@ case "$profile" in
         export __GL_YIELD=USLEEP
     fi ;;
  nvidia-340)
+    # glibc 2.34 moved the pthread symbols into libc, but the driver still
+    # looks them up in libpthread.so.0 and crashes if it is not loaded.
+    export LD_PRELOAD="libpthread.so.0${LD_PRELOAD:+:$LD_PRELOAD}"
     # The original ION must not attempt EGL initialization in Kodi.
     if [ "$1" = /usr/lib/kodi/kodi.bin ]; then
       set -- "$@" --gl-interface=glx
