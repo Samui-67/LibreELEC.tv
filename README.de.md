@@ -29,6 +29,14 @@
 - Einen USB-Stick, für die Flatpak-Apps am besten ab 16 GB
 - Der kleinste PC in unseren Tests hat 2 GB Arbeitsspeicher
 
+## Der erste Start
+
+**Einfach nichts drücken.** Es erscheint kurz eine Auswahl. Nach fünf Sekunden startet `run` von selbst, und der Stick bereitet sich ohne weiteres Zutun vor. Danach startet der PC einmal neu, bitte so lange nicht ausschalten. Die Festplatte des PCs wird dabei nicht verändert.
+
+**Auf Festplatte installieren:** Nur wer das möchte, tippt in den fünf Sekunden `installer` ein. **Dabei wird die ausgewählte Festplatte gelöscht.**
+
+**Danach** startet der Stick immer direkt, ohne Auswahl. Wer sie braucht, etwa bei Bildproblemen, hält beim Start die Umschalttaste gedrückt; F1 zeigt dann die Einträge, zum Beispiel `run-safe`.
+
 ## Getestete Hardware
 
 | Gerät | Ergebnis |
@@ -111,13 +119,7 @@ cd LibreELEC.tv
 ION_K7_NVIDIA580_TEST=1 ION_R300_DRI2_TEST=1 ION_K7_EXPERIMENTAL_OBJTOOL=1 PROJECT=Generic DEVICE=ION-legacy ARCH=x86_64 make image
 ```
 
-Danach `target/*.img.gz` mit einem Image-Schreibprogramm auf einen USB-Stick schreiben. **Dabei wird der ganze Stick gelöscht.** Den PC vom Stick starten, der Rest geschieht von selbst.
-
-**Der erste Start:** Es erscheint kurz eine Auswahl. Einfach nichts drücken, nach fünf Sekunden startet `run` von selbst. Das System richtet sich dann auf dem USB-Stick ein und startet einmal neu, bitte so lange nicht ausschalten. Die Festplatte des PCs wird dabei nicht verändert.
-
-**Auf Festplatte installieren:** Nur wer das möchte, tippt in den fünf Sekunden `installer` ein. **Dabei wird die ausgewählte Festplatte gelöscht.**
-
-**Danach** startet der Stick immer direkt, ohne Auswahl. Wer sie braucht, etwa bei Bildproblemen, hält beim Start die Umschalttaste gedrückt; F1 zeigt dann die Einträge, zum Beispiel `run-safe`.
+Danach `target/*.img.gz` mit einem Image-Schreibprogramm auf einen USB-Stick schreiben. **Dabei wird der ganze Stick gelöscht.** Den PC vom Stick starten, der Rest geschieht von selbst, siehe [Der erste Start](#der-erste-start).
 
 Die drei Schalter `ION_…` aktivieren experimentelle Treiber und eine Ausnahme für NVIDIA 340.108. Ein vollständiger Bau auf einem fremden PC ist noch nicht bestätigt, Rückmeldungen sind willkommen.
 
