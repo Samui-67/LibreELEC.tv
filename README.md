@@ -113,7 +113,7 @@ ION_K7_NVIDIA580_TEST=1 ION_R300_DRI2_TEST=1 ION_K7_EXPERIMENTAL_OBJTOOL=1 PROJE
 
 Write `target/*.img.gz` to a USB stick with an image writer. **This erases the whole stick.** Start the PC from the stick, the rest happens on its own.
 
-On the first start the stick sets itself up and restarts, please do not turn the PC off until then. After that it starts without a menu. If you need it, for example when there is no picture, hold Shift while starting; F1 then lists the entries, such as `run-safe`.
+On the first start the stick sets itself up and restarts, please do not turn the PC off until then. To install the system on a hard disk instead, type `installer` within five seconds of the first start. After that the stick starts without a menu. If you need it, for example when there is no picture, hold Shift while starting; F1 then lists the entries, such as `run-safe`.
 
 The three `ION_…` switches enable experimental drivers and an objtool exception for NVIDIA 340.108. A clean build on another PC has not been confirmed yet, reports are welcome.
 

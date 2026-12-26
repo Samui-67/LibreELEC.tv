@@ -113,7 +113,7 @@ ION_K7_NVIDIA580_TEST=1 ION_R300_DRI2_TEST=1 ION_K7_EXPERIMENTAL_OBJTOOL=1 PROJE
 
 Danach `target/*.img.gz` mit einem Image-Schreibprogramm auf einen USB-Stick schreiben. **Dabei wird der ganze Stick gelöscht.** Den PC vom Stick starten, der Rest geschieht von selbst.
 
-Beim ersten Start richtet sich der Stick ein und startet neu, bitte so lange nicht ausschalten. Danach startet er ohne Auswahl. Wer sie braucht, etwa bei Bildproblemen, hält beim Start die Umschalttaste gedrückt; F1 zeigt dann die Einträge, zum Beispiel `run-safe`.
+Beim ersten Start richtet sich der Stick ein und startet neu, bitte so lange nicht ausschalten. Wer das System stattdessen fest auf eine Festplatte installieren will, tippt beim ersten Start innerhalb von fünf Sekunden `installer` ein. Danach startet der Stick ohne Auswahl. Wer sie braucht, etwa bei Bildproblemen, hält beim Start die Umschalttaste gedrückt; F1 zeigt dann die Einträge, zum Beispiel `run-safe`.
 
 Die drei Schalter `ION_…` aktivieren experimentelle Treiber und eine Ausnahme für NVIDIA 340.108. Ein vollständiger Bau auf einem fremden PC ist noch nicht bestätigt, Rückmeldungen sind willkommen.
 
