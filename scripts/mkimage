@@ -231,6 +231,13 @@ menuentry "Run-safe" {
 EOF
   fi
 
+  # Run from the stick by default; writing to a disk has to be chosen.
+  if [ "${DEVICE}" = "ION-legacy" ]; then
+    sed -e 's/^SAY Wait for installer mode/SAY Wait for run mode/' \
+        -e 's/^DEFAULT installer$/DEFAULT run/' -i "${IMG_TMP}/syslinux.cfg"
+    sed -e 's/^set default="Installer"$/set default="Run"/' -i "${IMG_TMP}/grub.cfg"
+  fi
+
   mcopy "${IMG_TMP}/syslinux.cfg" :: >"${SAVE_ERROR}" 2>&1 || show_error
 
   # install syslinux

@@ -40,6 +40,8 @@ with tempfile.TemporaryDirectory() as tmp:
     end=mkimage.index('  mcopy "${IMG_TMP}/syslinux.cfg"',start)
     subprocess.run(['bash','-eu','-c',mkimage[start:end]],env=env,check=True)
     test_config((root/'syslinux.cfg').read_text(),(root/'grub.cfg').read_text(),False)
+    assert re.search(r'^DEFAULT run$',(root/'syslinux.cfg').read_text(),re.M)
+    assert 'set default="Run"' in (root/'grub.cfg').read_text()
     print('PASS actual image boot configuration')
 
     # A stick that runs from its own storage drops the menu text, once.
@@ -59,10 +61,12 @@ with tempfile.TemporaryDirectory() as tmp:
     (flash/'EFI/BOOT/grub.cfg').write_text(grub)
     assert boot('installer','')=='' and boot('live','Live')==''
     assert (flash/'syslinux.cfg').read_text()==before
+    # Older sticks still start the installer until their default is changed.
+    old=before.replace('DEFAULT run','DEFAULT installer')
+    (flash/'syslinux.cfg').write_text(old)
     boot('run','')
-    assert (flash/'syslinux.cfg').read_text()==before, 'default is not run yet'
-    (flash/'syslinux.cfg').write_text(before.replace('DEFAULT installer','DEFAULT run'))
-    (flash/'EFI/BOOT/grub.cfg').write_text(grub.replace('default="Installer"','default="Run"'))
+    assert (flash/'syslinux.cfg').read_text()==old, 'default is not run yet'
+    (flash/'syslinux.cfg').write_text(before)
     boot('run','Run')
     after=(flash/'syslinux.cfg').read_text()
     test_config(after,(flash/'EFI/BOOT/grub.cfg').read_text(),False)
@@ -79,6 +83,7 @@ with tempfile.TemporaryDirectory() as tmp:
     env['DEVICE']='Generic'
     subprocess.run(['bash','-eu','-c',mkimage[start:end]],env=env,check=True)
     assert 'run-safe' not in (root/'syslinux.cfg').read_text()
+    assert 'DEFAULT installer' in (root/'syslinux.cfg').read_text()
     assert 'gfxpayload' not in (root/'grub.cfg').read_text()
     print('PASS non-ION image configuration unchanged in behavior')
 
