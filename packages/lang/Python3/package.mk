@@ -134,6 +134,11 @@ post_makeinstall_target() {
 
   find ${INSTALL} -name '*.o' -delete
 
+  if [ "${DEVICE}" = "ION-legacy" ]; then
+    # Python sets userbase at runtime; do not ship the builder's home path.
+    sed -i 's#"userbase": "[^"]*"#"userbase": "/storage/.local"#' ${PKG_INSTALL_PATH_LIB}/_sysconfig_vars_*.json || return 1
+  fi
+
   python_compile ${PKG_INSTALL_PATH_LIB}
 
   # strip

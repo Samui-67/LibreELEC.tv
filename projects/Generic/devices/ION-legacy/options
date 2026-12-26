@@ -64,6 +64,10 @@ fi
 ADDITIONAL_PACKAGES+=" xf86-video-ati"
 ADDON_PROJECT="ION-legacy"
 
+# Keep the login and host name of the build PC out of kernel and modules.
+export KBUILD_BUILD_USER="libreelec" KBUILD_BUILD_HOST="ion-legacy"
+export NV_BUILD_USER="${KBUILD_BUILD_USER}" NV_BUILD_HOST="${KBUILD_BUILD_HOST}"
+
 ROOT_PASSWORD="x"
 # Use the official LibreELEC Generic addon repository.
 ADDON_URL="${ADDON_SERVER_URL}/${ADDON_VERSION}/Generic/${TARGET_ARCH}"

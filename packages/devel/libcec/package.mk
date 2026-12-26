@@ -30,6 +30,11 @@ else
   PKG_CMAKE_OPTS_TARGET+=" -DHAVE_LINUX_API=0"
 fi
 
+if [ "${DEVICE}" = "ION-legacy" ]; then
+  # Build info contains the login and host name of the build PC.
+  PKG_CMAKE_OPTS_TARGET+=" -DDISABLE_BUILDINFO=1"
+fi
+
 post_makeinstall_target() {
   # Remove the Python3 demo - useless for us
   rm -f ${INSTALL}/usr/bin/pyCecClient
