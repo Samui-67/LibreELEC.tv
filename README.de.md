@@ -147,6 +147,8 @@ Liegt noch ein alter PC im Schrank? Einfach ausprobieren und das Ergebnis als [P
 
 Dank an LibreELEC, Kodi, FFmpeg, libbluray, Mesa, Linux und alle, die daran mitarbeiten. Technische Vorlagen kamen von [LibreELEC-Hades](https://github.com/hadesdevls/LibreELEC-Hades/tree/221ceeda886afcf69747b9f8226c9f792a3f68d2) und [CB1](https://github.com/CroqueMr/libreelec-CB1/tree/41cccaef4df850e7f2c61a0c3597da3b2103ad87). Die Verweise nennen nur die Quelle und bedeuten keine Empfehlung.
 
-Die Startbilder wurden mit ChatGPT erstellt. Das LibreELEC-Logo auf dem ersten stammt vom LibreELEC-Projekt und zeigt, worauf dieses System aufbaut. Dies ist keine offizielle LibreELEC-Ausgabe.
+**KI-Hinweis:** Die Code-Änderungen, Skripte, README und Startbilder dieses Forks entstanden mit Hilfe von ChatGPT und Claude. Der Betreuer des Projekts gibt die Ziele vor und testet auf eigener Hardware.
+
+Das LibreELEC-Logo auf dem ersten Startbild stammt vom LibreELEC-Projekt und zeigt, worauf dieses System aufbaut. Dies ist keine offizielle LibreELEC-Ausgabe.
 
 Originalcode von LibreELEC: [GPLv2](https://www.gnu.org/licenses/gpl-2.0.html). Andere Bestandteile behalten ihre eigenen Lizenzen und Urheberrechte. Fertige Images werden nicht angeboten. Wer ein selbst gebautes Image weitergibt, muss alle Lizenzen einhalten, auch die Bedingungen für NVIDIA-Treiber und Broadcom-Firmware. Siehe die [ursprünglichen Urheber- und Projekthinweise von LibreELEC](docs/ion-legacy/UPSTREAM-LIBREELEC-NOTICES.md).
