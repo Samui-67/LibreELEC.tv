@@ -20,6 +20,7 @@
 - **4K HDR10, switched on automatically** on capable hardware, see [below](#4k-and-hdr10)
 - **Blu-ray menus and Blu-ray 3D built in**, see [below](#blu-ray-menus-and-3d)
 - Chrome, Firefox, VacuumTube and RetroArch as optional Flatpak apps, with return to Kodi
+- Games for RetroArch simply go into one folder per console, see [below](#retroarch)
 - Official Kodi and LibreELEC add-on repositories
 - Compressed memory (ZRAM) for PCs with little RAM
 
@@ -100,6 +101,17 @@ The output is HDR10. Dolby Vision and HDR10+ output is not supported. On newer I
 | Blu-ray 3D | FFmpeg and Kodi decode both views of an MVC disc or file, based on the work of LibreELEC-Hades and CB1. | Built in, test on a 3D display still pending |
 
 3D needs a 3D display, and Blu-ray 3D also needs a fast processor. If the second view cannot be shown, the film is meant to play in 2D. This describes discs and files without copy protection.
+
+## RetroArch
+
+Put your own games below `emulators`, into the folder of the console. When RetroArch starts, a helper reads them, downloads the matching emulator (core) from the Libretro server and assigns it.
+
+- Folders: `nes`, `snes`, `gb`, `gbc`, `gba`, `n64`, `mastersystem`, `megadrive`, `gamegear`, `megacd`, `psx`, `pcengine`, `atari2600`, `psp`, `dreamcast`
+- The first start with new games needs an internet connection
+- N64, PSP and Dreamcast need a faster PC
+- Games, BIOS files and cores are not included. BIOS files from your own console belong into `emulators/bios`, the helper names a required one that is missing
+
+The helper is new. So far it is tested with one test game for NES, reports about the other consoles are welcome.
 
 ## In development
 
