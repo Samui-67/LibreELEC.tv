@@ -138,22 +138,26 @@ class FlatpakGui:
 
     def prepare_graphics_runtime(self, appid: str) -> bool:
         # The managed launcher previously returned before the normal start
-        # confirmation if the exact NVIDIA extension was absent.
+        # confirmation if the exact graphics extension was absent.
         try:
             requirement = self.flatpak.required_graphics_runtime(appid)
             if requirement is None:
                 return True
             scope, driver = requirement
-            if self.flatpak.graphics_runtime_present(scope, driver):
+            mesa = driver == 'default'
+            if (self.flatpak.default_graphics_present(scope, appid) if mesa
+                    else self.flatpak.graphics_runtime_present(scope, driver)):
                 return True
             name = f"Flatpak GL ({driver})"
             if not xbmcgui.Dialog().yesno(self.addon_name, self.ls(30000).format(name=name)):
-                return False
+                return mesa
             with self.progress_dialog(self.ls(30018).format(name=name)):
-                ok = self.flatpak.install_graphics_runtime(scope, driver)
+                ok = (self.flatpak.install_default_graphics(scope, appid) if mesa
+                      else self.flatpak.install_graphics_runtime(scope, driver))
             if not ok:
                 self.toast_error(self.ls(30001).format(name=name))
-            return ok
+            # Browsers still work without Mesa, only slower.
+            return ok or mesa
         except (OSError, ValueError, subprocess.SubprocessError) as error:
             xbmc.log(f'ION Flatpak graphics runtime preparation failed: {error}', xbmc.LOGERROR)
             self.toast_error(str(error))
