@@ -41,20 +41,55 @@ with tempfile.TemporaryDirectory() as tmp:
     subprocess.run(['bash','-eu','-c',mkimage[start:end]],env=env,check=True)
     test_config((root/'syslinux.cfg').read_text(),(root/'grub.cfg').read_text(),False)
     print('PASS actual image boot configuration')
+
+    # A stick that runs from its own storage drops the menu text, once.
+    init=(repo/'packages/sysutils/busybox/scripts/init').read_text()
+    quiet=init[init.index('quiet_bootmenu() {'):init.index('\ncheck_out_of_space() {')]
+    flash=root/'flash'
+    (flash/'EFI/BOOT').mkdir(parents=True)
+    quiet=quiet.replace('/flash',str(flash))
+    def boot(default,grub):
+        run=subprocess.run(['busybox','sh','-c','mount() { echo mount; }; '+quiet+'\nquiet_bootmenu'],
+                           env=dict(env,SYSLINUX_DEFAULT=default,GRUB_DEFAULT=grub),capture_output=True,text=True)
+        assert not run.stderr,run.stderr
+        return run.stdout
+    before=(root/'syslinux.cfg').read_text()
+    grub=(root/'grub.cfg').read_text()
+    (flash/'syslinux.cfg').write_text(before)
+    (flash/'EFI/BOOT/grub.cfg').write_text(grub)
+    assert boot('installer','')=='' and boot('live','Live')==''
+    assert (flash/'syslinux.cfg').read_text()==before
+    boot('run','')
+    assert (flash/'syslinux.cfg').read_text()==before, 'default is not run yet'
+    (flash/'syslinux.cfg').write_text(before.replace('DEFAULT installer','DEFAULT run'))
+    (flash/'EFI/BOOT/grub.cfg').write_text(grub.replace('default="Installer"','default="Run"'))
+    boot('run','Run')
+    after=(flash/'syslinux.cfg').read_text()
+    test_config(after,(flash/'EFI/BOOT/grub.cfg').read_text(),False)
+    assert 'SAY' not in after and 'PROMPT 0' in after and 'DEFAULT run' in after
+    assert re.findall(r'^LABEL .*',after,re.M)==re.findall(r'^LABEL .*',before,re.M)
+    assert re.findall(r'^  APPEND .*',after,re.M)==re.findall(r'^  APPEND .*',before,re.M)
+    options=(flash/'options.txt').read_text()
+    assert 'run-safe:' in options and 'installer:' in options and 'Wait for' not in options
+    quiet_grub=(flash/'EFI/BOOT/grub.cfg').read_text()
+    assert 'timeout_style="hidden"' in quiet_grub and 'timeout="25"' not in quiet_grub
+    assert boot('run','Run')=='', 'second boot must not write'
+    assert not list(flash.rglob('*.new'))
+    print('PASS menu text removed once, all entries kept')
     env['DEVICE']='Generic'
     subprocess.run(['bash','-eu','-c',mkimage[start:end]],env=env,check=True)
     assert 'run-safe' not in (root/'syslinux.cfg').read_text()
     assert 'gfxpayload' not in (root/'grub.cfg').read_text()
     print('PASS non-ION image configuration unchanged in behavior')
 
-    start=installer.index('    ION_BOOT_PROMPT=0')
+    start=installer.index('    ION_GRUB_TIMEOUT=0')
     end=installer.index('    # uefi boot / hybrid mode',start)
     osrel=root/'os-release'
     osrel.write_text('DISTRO_DEVICE="ION-legacy"\n')
     snippet=installer[start:end].replace('/etc/os-release',str(osrel))
     subprocess.run(['sh','-eu','-c',snippet],env=env,check=True)
     test_config((root/'part1/syslinux.cfg').read_text(),(root/'part1/EFI/BOOT/grub.cfg').read_text(),True)
-    assert 'TIMEOUT 30' in (root/'part1/syslinux.cfg').read_text()
+    assert 'PROMPT 0' in (root/'part1/syslinux.cfg').read_text()
     print('PASS actual installed boot configuration')
     osrel.write_text('DISTRO_DEVICE="Generic"\n')
     subprocess.run(['sh','-eu','-c',snippet],env=env,check=True)

@@ -270,20 +270,17 @@ do_install_quick() {
     # configuring bootloader
     msg_progress_install "80" "Setup bootloader with boot label = $DISKLABEL_SYSTEM and disk label = $DISKLABEL_STORAGE"
     mkdir -p $TMPDIR/part1/EFI/BOOT
-    ION_BOOT_PROMPT=0
-    ION_BOOT_TIMEOUT=""
     ION_GRUB_TIMEOUT=0
+    ION_GRUB_STYLE=""
     ION_GRUB_PAYLOAD=""
     if grep -qx 'DISTRO_DEVICE="ION-legacy"' /etc/os-release; then
-      ION_BOOT_PROMPT=1
-      ION_BOOT_TIMEOUT="TIMEOUT 30"
-      ION_GRUB_TIMEOUT=3
+      ION_GRUB_TIMEOUT=2
+      ION_GRUB_STYLE='set timeout_style="hidden"'
       ION_GRUB_PAYLOAD="set gfxpayload=1920x1080,1280x720,auto"
     fi
     cat << EOF > $TMPDIR/part1/syslinux.cfg
 DEFAULT linux
-PROMPT $ION_BOOT_PROMPT
-$ION_BOOT_TIMEOUT
+PROMPT 0
 
 LABEL linux
  KERNEL /KERNEL
@@ -312,6 +309,7 @@ EOF
     fi
 
     cat << EOF > $TMPDIR/part1/EFI/BOOT/grub.cfg
+$ION_GRUB_STYLE
 set timeout="$ION_GRUB_TIMEOUT"
 set default="@DISTRONAME@"
 
