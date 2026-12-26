@@ -34,7 +34,7 @@
 | System | Result |
 | --- | --- |
 | ASRock ION 330 (NVIDIA ION) | [OpenGL, VDPAU, TV and Flatpak switching](docs/ion-legacy/U471-PORTABLE-USB-ACCEPTANCE.md), films and 3D files, see below |
-| ASUS GTX 750 Ti | [DVI, OpenGL, VAAPI and VDPAU initialisation](docs/ion-legacy/U439-NVIDIA-VAAPI-RUNTIME.md) |
+| ASUS GTX 750 Ti | Works (maintainer report), [DVI, OpenGL, VAAPI and VDPAU initialisation](docs/ion-legacy/U439-NVIDIA-VAAPI-RUNTIME.md) |
 | AMD Ryzen 5 2400G (Vega 11) | [4K HDR10, HEVC Main10 and Flatpak switching](docs/ion-legacy/U459-HDR-FLATPAK-ACCEPTANCE.md), 4K Blu-ray with menu, see below |
 | Firebat Ryzen 7 | Works (maintainer report) |
 | HP EliteBook 2530p | Live TV, Flatpak apps and sound (maintainer report) |
