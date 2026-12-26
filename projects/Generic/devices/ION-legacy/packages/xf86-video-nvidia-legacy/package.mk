@@ -9,7 +9,7 @@ PKG_ARCH="x86_64"
 PKG_LICENSE="LicenseRef-nonfree"
 PKG_SITE="https://www.nvidia.com/en-us/drivers/unix/"
 PKG_URL="https://download.nvidia.com/XFree86/Linux-x86_64/${PKG_VERSION}/NVIDIA-Linux-x86_64-${PKG_VERSION}-no-compat32.run"
-PKG_DEPENDS_TARGET="util-macros xorg-server libvdpau patchelf:host"
+PKG_DEPENDS_TARGET="util-macros xorg-server libvdpau"
 PKG_NEED_UNPACK="${LINUX_DEPENDS}"
 PKG_LONGDESC="The Xorg driver for NVIDIA GPUs supporting the GeForce 500 Series & older devices."
 
@@ -72,17 +72,9 @@ makeinstall_target() {
     cp -P libnvidia-glcore.so.${PKG_VERSION} ${INSTALL}/usr/lib
     cp -P libnvidia-ml.so.${PKG_VERSION} ${INSTALL}/usr/lib
       ln -sf /var/lib/libnvidia-ml.so.1 ${INSTALL}/usr/lib/libnvidia-ml.so.1
-    local tls_library="${INSTALL}/usr/lib/libnvidia-tls.so.${PKG_VERSION}"
-    cp "tls/libnvidia-tls.so.${PKG_VERSION}" "${tls_library}"
-    # glibc 2.34 moved pthread symbols into libc; the legacy driver still
-    # looks up the libpthread SONAME to initialize its thread callbacks.
-    local needed
-    needed=$("${TOOLCHAIN}/bin/patchelf" --print-needed "${tls_library}") || return 1
-    if ! grep -Fxq libpthread.so.0 <<<"${needed}"; then
-      "${TOOLCHAIN}/bin/patchelf" --add-needed libpthread.so.0 "${tls_library}" || return 1
-    fi
-    needed=$("${TOOLCHAIN}/bin/patchelf" --print-needed "${tls_library}") || return 1
-    [ "$(grep -Fxc libpthread.so.0 <<<"${needed}")" = 1 ] || return 1
+    # Ship the vendor binary unmodified; gpu-session-exec preloads libpthread.
+    cp "tls/libnvidia-tls.so.${PKG_VERSION}" "${INSTALL}/usr/lib/"
+    cmp -s "tls/libnvidia-tls.so.${PKG_VERSION}" "${INSTALL}/usr/lib/libnvidia-tls.so.${PKG_VERSION}" || return 1
   # rename to not conflicting with Mesa libGL.so
     cp -P libGL.so* ${INSTALL}/usr/lib/libGL_nvidia-legacy.so.1
 

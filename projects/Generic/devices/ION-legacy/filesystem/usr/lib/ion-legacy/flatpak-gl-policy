@@ -38,6 +38,11 @@ case "${1:-}" in
     if [ "${__EGL_VENDOR_LIBRARY_FILENAMES-}" = "$prefix/metadata/egl_vendor.d/10_nvidia.json" ] || [ "${VDPAU_DRIVER_PATH-}" = "$prefix/lib/vdpau" ]; then
       unset __GLX_VENDOR_LIBRARY_NAME __EGL_VENDOR_LIBRARY_FILENAMES __EGL_EXTERNAL_PLATFORM_CONFIG_DIRS VDPAU_DRIVER VDPAU_DRIVER_PATH
     fi
+    # Preloaded for the native 340 driver only, see gpu-session-exec.
+    case "${LD_PRELOAD-}" in
+      libpthread.so.0) unset LD_PRELOAD ;;
+      libpthread.so.0:*) LD_PRELOAD=${LD_PRELOAD#libpthread.so.0:}; export LD_PRELOAD ;;
+    esac
     # Strip native R300 paths only. Flatpak uses its own SDK-built R300 GL
     # extension; the LE native Mesa ABI must not be injected into it.
     r300=/usr/lib/ion-r300-legacy
