@@ -29,6 +29,14 @@
 - A USB stick, 16 GB or larger if you want to use the Flatpak apps
 - The smallest PC in our tests has 2 GB of RAM
 
+## The first start
+
+**Just press nothing.** A short menu appears. After five seconds `run` starts on its own and the stick prepares itself without any further input. The PC then restarts once, please do not turn it off until then. The hard disk of the PC is not changed.
+
+**Installing on a hard disk:** Only if you want this, type `installer` within the five seconds. **This erases the selected disk.**
+
+**After that** the stick always starts directly, without a menu. If you need it, for example when there is no picture, hold Shift while starting; F1 then lists the entries, such as `run-safe`.
+
 ## Tested hardware
 
 | System | Result |
@@ -111,13 +119,7 @@ cd LibreELEC.tv
 ION_K7_NVIDIA580_TEST=1 ION_R300_DRI2_TEST=1 ION_K7_EXPERIMENTAL_OBJTOOL=1 PROJECT=Generic DEVICE=ION-legacy ARCH=x86_64 make image
 ```
 
-Write `target/*.img.gz` to a USB stick with an image writer. **This erases the whole stick.** Start the PC from the stick, the rest happens on its own.
-
-**The first start:** A short menu appears. Just press nothing, `run` starts on its own after five seconds. The system then sets itself up on the USB stick and restarts once, please do not turn the PC off until then. The hard disk of the PC is not changed.
-
-**Installing on a hard disk:** Only if you want this, type `installer` within the five seconds. **This erases the selected disk.**
-
-**After that** the stick always starts directly, without a menu. If you need it, for example when there is no picture, hold Shift while starting; F1 then lists the entries, such as `run-safe`.
+Write `target/*.img.gz` to a USB stick with an image writer. **This erases the whole stick.** Start the PC from the stick, the rest happens on its own, see [The first start](#the-first-start).
 
 The three `ION_…` switches enable experimental drivers and an objtool exception for NVIDIA 340.108. A clean build on another PC has not been confirmed yet, reports are welcome.
 
