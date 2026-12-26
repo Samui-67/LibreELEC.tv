@@ -79,6 +79,7 @@ error() {
   # $1:action which caused error, $2:message
   # Send debug_shell output to stderr, in case caller is redirecting/consuming stdout
   # Return exitcode=1 so that called may detect when an error has occurred
+  showconsole
   echo "*** Error in $BOOT_STEP: $1: $2 ***" >&2
   debug_shell >&2
   return 1
