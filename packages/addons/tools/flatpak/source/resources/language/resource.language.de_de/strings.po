@@ -1,0 +1,30 @@
+# Kodi Media Center language file
+# Addon Name: Flatpak
+# Addon id: tools.flatpak
+# Addon Provider: LibreELEC
+msgid ""
+msgstr ""
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Language: de_DE\n"
+
+msgctxt "#30024"
+msgid "Preparing the games"
+msgstr "Spiele werden vorbereitet"
+
+msgctxt "#30025"
+msgid "Downloading the emulator for {name}"
+msgstr "Emulator für {name} wird geladen"
+
+msgctxt "#30026"
+msgid "No emulator for {name}.\nIs the internet connected?"
+msgstr "Kein Emulator für {name}.\nBesteht eine Internetverbindung?"
+
+msgctxt "#30027"
+msgid "{name} needs a BIOS file, one of these:\n{files}\nPlease copy it to:\n{folder}"
+msgstr "{name} braucht eine BIOS-Datei, eine von diesen:\n{files}\nBitte hierhin kopieren:\n{folder}"
+
+msgctxt "#30028"
+msgid "{name}: some games need a BIOS file in {folder}"
+msgstr "{name}: Manche Spiele brauchen eine BIOS-Datei in {folder}"

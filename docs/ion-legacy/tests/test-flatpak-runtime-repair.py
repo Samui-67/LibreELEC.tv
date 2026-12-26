@@ -28,6 +28,9 @@ sys.modules["xbmcgui"].Dialog = Mock()
 from flatpakhelper import flatpak as f
 from flatpakhelper.gui import FlatpakGui
 
+# Covered by test-retroarch-library.py; must not touch /storage here.
+FlatpakGui.prepare_retroarch = Mock()
+
 def ok(stdout=""):
     return CompletedProcess([], 0, stdout, "")
 

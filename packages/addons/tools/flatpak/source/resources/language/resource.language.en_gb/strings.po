@@ -104,6 +104,26 @@ msgctxt "#30023"
 msgid "{name} is not installed"
 msgstr ""
 
+msgctxt "#30024"
+msgid "Preparing the games"
+msgstr ""
+
+msgctxt "#30025"
+msgid "Downloading the emulator for {name}"
+msgstr ""
+
+msgctxt "#30026"
+msgid "No emulator for {name}.\nIs the internet connected?"
+msgstr ""
+
+msgctxt "#30027"
+msgid "{name} needs a BIOS file, one of these:\n{files}\nPlease copy it to:\n{folder}"
+msgstr ""
+
+msgctxt "#30028"
+msgid "{name}: some games need a BIOS file in {folder}"
+msgstr ""
+
 # texts of main plugin
 msgctxt "#30100"
 msgid "Failed to get installed applications.\nCheck the log for errors"

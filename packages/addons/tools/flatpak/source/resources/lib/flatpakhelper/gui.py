@@ -9,7 +9,8 @@ import xbmc
 import xbmcaddon
 import xbmcgui
 
-from .flatpak import Flatpak
+from .flatpak import ION_RETROARCH, Flatpak, eh
+from .retroarch import RetroArchLibrary
 
 ADDON_ID = 'tools.flatpak'
 
@@ -163,6 +164,35 @@ class FlatpakGui:
             self.toast_error(str(error))
             return False
 
+    def prepare_retroarch(self) -> None:
+        # Comfort only: RetroArch starts even if this fails.
+        progress = xbmcgui.DialogProgressBG()
+        progress.create(self.addon_name, self.ls(30024))
+        try:
+            library = RetroArchLibrary()
+            with open(os.path.join(self.addon_path, 'resources', 'retroarch.cfg'), encoding='utf-8') as defaults:
+                library.prepare_config(defaults.read(), xbmc.getLanguage(xbmc.ISO_639_1))
+            result = library.update(
+                progress=lambda name: progress.update(message=self.ls(30025).format(name=name)),
+                log=lambda text: xbmc.log(text, xbmc.LOGWARNING),
+            )
+        except Exception as error:
+            xbmc.log(f'RetroArch library not updated: {error}', xbmc.LOGERROR)
+            return
+        finally:
+            progress.close()
+        if result.failed_cores:
+            names = ', '.join(s.playlist for s in result.failed_cores)
+            self.toast_error(self.ls(30026).format(name=names))
+        folder = library.bios_folder()
+        for system, required in result.missing_bios:
+            files = ', '.join(system.bios)
+            if required:
+                xbmcgui.Dialog().ok(self.addon_name, self.ls(30027).format(
+                    name=system.playlist, files=files, folder=folder))
+            else:
+                self.toast(self.ls(30028).format(name=system.playlist, folder=folder))
+
     def start(
         self,
         appid: str,
@@ -199,6 +229,9 @@ class FlatpakGui:
 
         if not self.prepare_graphics_runtime(appid):
             return False
+
+        if appid == ION_RETROARCH and getattr(eh, 'is_ion_legacy', lambda: False)():
+            self.prepare_retroarch()
 
         return self.flatpak.start(
             appid=appid,
