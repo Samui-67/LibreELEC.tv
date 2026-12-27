@@ -161,6 +161,6 @@ Dank an LibreELEC, Kodi, FFmpeg, libbluray, Mesa, Linux und alle, die daran mita
 
 **KI-Hinweis:** Die Code-Änderungen, Skripte, README und Startbilder dieses Forks entstanden mit Hilfe von ChatGPT und Claude. Der Betreuer des Projekts gibt die Ziele vor und testet auf eigener Hardware.
 
-Das LibreELEC-Logo auf dem ersten Startbild stammt vom LibreELEC-Projekt und zeigt, worauf dieses System aufbaut. Dies ist keine offizielle LibreELEC-Ausgabe.
+Logo und Schriftzug auf dem ersten Startbild stammen vom LibreELEC-Projekt und zeigen, worauf dieses System aufbaut. Die Form ist original, statt der Farben ist das Hintergrundbild dieses Forks zu sehen. Dies ist keine offizielle LibreELEC-Ausgabe.
 
 Originalcode von LibreELEC: [GPLv2](https://www.gnu.org/licenses/gpl-2.0.html). Andere Bestandteile behalten ihre eigenen Lizenzen und Urheberrechte. Fertige Images werden nicht angeboten. Wer ein selbst gebautes Image weitergibt, muss alle Lizenzen einhalten, auch die Bedingungen für NVIDIA-Treiber und Broadcom-Firmware. Siehe die [ursprünglichen Urheber- und Projekthinweise von LibreELEC](docs/ion-legacy/UPSTREAM-LIBREELEC-NOTICES.md).
