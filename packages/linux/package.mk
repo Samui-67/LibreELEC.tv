@@ -46,11 +46,6 @@ case "${LINUX}" in
     PKG_PATCH_DIRS="default"
     case ${DEVICE} in
       ION-legacy)
-        PKG_VERSION="7.4-rc6"
-        PKG_SHA256="4b2e091fcdad03f9dacd75578aa4d9ba848c0d31cff4e8c1e805eca9398408bd"
-        PKG_URL="https://github.com/torvalds/linux/archive/292ac9b693fa0ccb541abb54c60a8507507ce364.tar.gz"
-        PKG_SOURCE_NAME="linux-7.4-rc6-292ac9b693fa0ccb541abb54c60a8507507ce364.tar.gz"
-        PKG_PATCH_DIRS="default"
         PKG_BUILD_PERF="no"
         ;;
       RK3288|RK3328|RK3399)

@@ -16,7 +16,7 @@ PKG_BUILD_FLAGS="-sysroot"
 PKG_LONGDESC="Broadcom Crystal HD userspace decoder library."
 
 pre_make_target() {
-  local kdir="${BUILD}/build/linux-7.4-rc6"
+  local kdir="${BUILD}/build/linux-7.4"
   if [ ! -d "${kdir}" ]; then
     kdir="$(find "${BUILD}/build" -maxdepth 1 -type d -name 'linux-7.4*' | head -1)"
   fi

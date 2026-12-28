@@ -49,7 +49,7 @@ def audit(root, sym, nm, readelf):
         incompatible_gpl = gpl if info["license"] not in GPL_COMPATIBLE else set()
         print("UNRESOLVED", sorted(missing), "INCOMPATIBLE_GPL_IMPORTS", sorted(incompatible_gpl))
         if (missing or incompatible_gpl or
-                not info["vermagic"].startswith("7.4.0-rc6 ") or
+                not info["vermagic"].startswith("7.4.0 ") or
                 info["version"] != "580.196.11" or
                 info["name"] != p.stem.replace("-", "_") or
                 (p.stem == "nvidia" and info["license"] != "NVIDIA")):

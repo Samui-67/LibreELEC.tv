@@ -42,7 +42,7 @@ make_target() {
         ;;
       1)
         [ "${DEVICE}" = "ION-legacy" ] || return 1
-        [ "$(cat "$(kernel_path)/include/config/kernel.release")" = "7.4.0-rc6" ] || return 1
+        [ "$(cat "$(kernel_path)/include/config/kernel.release")" = "7.4.0" ] || return 1
         [ ! -e Kbuild ] || return 1
         if ! grep -Fq 'ION_K7_EXPERIMENTAL_LINKED_OBJECT' Makefile; then
           printf '\n# ION_K7_EXPERIMENTAL_LINKED_OBJECT: private test only\nnvidia.o: private override objtool-enabled =\n' >> Makefile

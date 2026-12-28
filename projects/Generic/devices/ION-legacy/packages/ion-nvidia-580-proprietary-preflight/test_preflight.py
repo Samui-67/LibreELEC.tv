@@ -75,7 +75,7 @@ class AuditTests(unittest.TestCase):
         for name in sorted(audit.NAMES):
             license = main_license if name == "nvidia" else "Dual MIT/GPL"
             fields = {"name": name.replace("-", "_"), "license": license,
-                      "vermagic": "7.4.0-rc6 SMP", "version": version, "depends": ""}
+                      "vermagic": "7.4.0 SMP", "version": version, "depends": ""}
             declarations = "\n".join(
                 f'__attribute__((section(".modinfo"),used)) static const char info_{i}[] = "{key}={value}";'
                 for i, (key, value) in enumerate(fields.items()))

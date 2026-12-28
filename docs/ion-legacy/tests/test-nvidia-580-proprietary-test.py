@@ -24,8 +24,8 @@ with tempfile.TemporaryDirectory() as work:
     sysroot = root / "sys"
     pci = sysroot / "bus/pci/devices"
     prefix = root / "usr/lib/ion-nvidia/580.196.11"
-    private = prefix / "proprietary-test-modules/7.4.0-rc6"
-    opened = prefix / "modules/7.4.0-rc6"
+    private = prefix / "proprietary-test-modules/7.4.0"
+    opened = prefix / "modules/7.4.0"
     cmdline = root / "proc/cmdline"
     def put(path, value="test"):
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -82,10 +82,10 @@ with tempfile.TemporaryDirectory() as work:
         if variant == "modules":
             put(cmdline, "quiet ion.nvidia580_test=0")
             gpu("0000:01:00.0", model="0x1f02")
-        run(helpers / "hades-stack-prepare", "580", root, "7.4.0-rc6", out)
+        run(helpers / "hades-stack-prepare", "580", root, "7.4.0", out)
         assert (out / "module-variant").read_text().strip() == variant
         assert str((out / "modules/nvidia.ko").readlink()).endswith(
-            f"/{variant}/7.4.0-rc6/nvidia.ko")
+            f"/{variant}/7.4.0/nvidia.ko")
         assert (out / "modules/nvidia-peermem.ko").is_symlink() == (variant == "modules")
     check("modules", "580", "open")
     gpu("0000:01:00.0")

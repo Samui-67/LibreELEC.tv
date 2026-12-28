@@ -12,7 +12,7 @@ printf '0x1002\n' > "$sys/bus/pci/devices/0000:00:02.0/vendor"
 printf '0x030000\n' > "$sys/bus/pci/devices/0000:00:02.0/class"
 check() {
   expected=$1
-  actual=$(sh "$helper" "$sys" "$tmp/missing-nvidia-580" 7.4.0-rc6)
+  actual=$(sh "$helper" "$sys" "$tmp/missing-nvidia-580" 7.4.0)
   [ "$actual" = "$expected" ] || {
     printf 'FAIL expected=%s actual=%s\n' "$expected" "$actual" >&2
     exit 1

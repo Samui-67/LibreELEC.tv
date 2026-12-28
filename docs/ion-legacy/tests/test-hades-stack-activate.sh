@@ -8,7 +8,7 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 trap 'exit 1' HUP INT TERM
 root="$tmp/root"
-release=7.4.0-rc6
+release=7.4.0
 prefix=usr/lib/ion-nvidia/580.196.11
 mkdir "$root" "$tmp/run"
 file() {

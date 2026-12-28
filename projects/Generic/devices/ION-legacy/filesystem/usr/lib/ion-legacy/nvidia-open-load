@@ -22,7 +22,7 @@ case "${1:-}" in
     trap 'exit 1' HUP INT TERM ;;
   *) exit 2 ;;
 esac
-[ "$release" = 7.4.0-rc6 ] || fail 'unexpected running kernel release'
+[ "$release" = 7.4.0 ] || fail 'unexpected running kernel release'
 # The early overlay is authoritative; never insert a private module outside it.
 prepared=/run/kernel-overlays/ion-nvidia-stack
 if [ "$mode" = activate ]; then

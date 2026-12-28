@@ -17,7 +17,7 @@ main() {
   echo "DATE=$(date -Is)"
   echo "HEAD=$(git rev-parse HEAD)"
   local build="$root/build.LibreELEC-ION-legacy.x86_64-13.0-devel"
-  local kernel="$build/build/linux-7.4-rc6"
+  local kernel="$build/build/linux-7.4"
   local prefix="$build/toolchain/bin/x86_64-libreelec-linux-gnu-"
   local pin=af931d9ae5a63adfefe398defb99f225ae181c24
   local patch="$root/docs/ion-legacy/patches/U497-crystalhd-kernel7-preflight.patch"
@@ -32,7 +32,7 @@ main() {
   grep -qx 'CONFIG_X86_64=y' "$kernel/.config"
   grep -qx 'CONFIG_MODULES=y' "$kernel/.config"
   release=$(cat "$kernel/include/config/kernel.release")
-  case "$release" in 7.4.0-rc6*) ;; *) echo "Unexpected kernel release: $release"; return 1;; esac
+  case "$release" in 7.4.0*) ;; *) echo "Unexpected kernel release: $release"; return 1;; esac
   test -x "${prefix}gcc"
   test -x "${prefix}readelf"
   echo "KERNEL_RELEASE=$release"

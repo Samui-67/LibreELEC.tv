@@ -40,6 +40,6 @@ for p in mods:
     if unresolved: print('UNRESOLVED',*unresolved)
     if weak_missing: print('WEAK_UNRESOLVED',*weak_missing)
     if gpl: print('GPL_IMPORTS',*gpl)
-    if unresolved or weak_missing or not compatible or not vermagic.startswith('7.4.0-rc6 ') or version!='580.196.11' or info('name')!=p.stem.replace('-','_'): failed=True
+    if unresolved or weak_missing or not compatible or not vermagic.startswith('7.4.0 ') or version!='580.196.11' or info('name')!=p.stem.replace('-','_'): failed=True
 if failed: raise SystemExit('Module import/metadata audit failed')
 print('MODULE_IMPORT_AUDIT=PASS')

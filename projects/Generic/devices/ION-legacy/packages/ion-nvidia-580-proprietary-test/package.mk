@@ -29,7 +29,7 @@ make_target() {
   preflight=$(get_pkg_directory ion-nvidia-580-proprietary-preflight) || return 1
   [ "${DEVICE}" = "ION-legacy" ] || return 1
   k=$(kernel_path) || return 1
-  [ "$(cat "${k}/include/config/kernel.release")" = "7.4.0-rc6" ] || return 1
+  [ "$(cat "${k}/include/config/kernel.release")" = "7.4.0" ] || return 1
   [ -s "${k}/Module.symvers" ] || return 1
   for opt in CONFIG_X86_KERNEL_IBT CONFIG_MITIGATION_RETHUNK CONFIG_OBJTOOL CONFIG_STACK_VALIDATION CONFIG_UNWINDER_FRAME_POINTER; do
     grep -qx "${opt}=y" "${k}/.config" || return 1
@@ -65,8 +65,8 @@ makeinstall_target() {
   local k dest m
   [ "${ION_K7_NVIDIA580_TEST:-0}" = 1 ] || return 1
   k=$(kernel_path) || return 1
-  [ "$(cat "${k}/include/config/kernel.release")" = 7.4.0-rc6 ] || return 1
-  dest="${INSTALL}/usr/lib/ion-nvidia/${PKG_VERSION}/proprietary-test-modules/7.4.0-rc6"
+  [ "$(cat "${k}/include/config/kernel.release")" = 7.4.0 ] || return 1
+  dest="${INSTALL}/usr/lib/ion-nvidia/${PKG_VERSION}/proprietary-test-modules/7.4.0"
   mkdir -p "$dest" || return 1
   for m in nvidia nvidia-modeset nvidia-drm nvidia-uvm; do
     install -m644 "${PKG_BUILD}/kernel/$m.ko" "$dest/$m.ko" || return 1

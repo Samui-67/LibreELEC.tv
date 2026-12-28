@@ -10,7 +10,7 @@ import subprocess
 import sys
 from dataclasses import dataclass
 
-NVIDIA = "usr/lib/ion-nvidia/580.196.11/proprietary-test-modules/7.4.0-rc6/"
+NVIDIA = "usr/lib/ion-nvidia/580.196.11/proprietary-test-modules/7.4.0/"
 NVIDIA_REQUIRED = tuple(NVIDIA + p for p in (
     "nvidia.ko", "nvidia-modeset.ko", "nvidia-drm.ko", "nvidia-uvm.ko",
     "SHA256SUMS", "TEST_ONLY"))

@@ -4,9 +4,9 @@
 set -eu
 variant() {
     sys=${1:-/sys}
-    release=${2:-7.4.0-rc6}
+    release=${2:-7.4.0}
     case "$sys" in /sys) root= ;; */sys) root=${sys%/sys} ;; *) echo modules; return ;; esac
-    [ "$release" = 7.4.0-rc6 ] || { echo modules; return; }
+    [ "$release" = 7.4.0 ] || { echo modules; return; }
     if [ "$sys" = /sys ]; then
         [ "$(uname -r)" = "$release" ] || { echo modules; return; }
     fi
