@@ -3,13 +3,12 @@
 # Copyright (C) 2017-present Team LibreELEC (https://libreelec.tv)
 
 PKG_NAME="kodi"
-PKG_VERSION="4c614489bb7ca6ac0bce113b105bd617c8e0810f"
-PKG_SHA256="7b72422b3fdf6299974654fe4a23668ea22b4bfe1431c062019e6394fb91a299"
+PKG_VERSION="6f3170b16c97ed2c5c25a515206b203ae2ad5c79"
+PKG_SHA256="12cfbc208d6041304e9ea332faf4daba78d6e7336339674e2b71bcd4eaa47d7c"
 PKG_LICENSE="GPL-2.0-or-later"
 PKG_SITE="http://www.kodi.tv"
 PKG_URL="https://github.com/xbmc/xbmc/archive/${PKG_VERSION}.tar.gz"
 PKG_DEPENDS_TARGET="toolchain JsonSchemaBuilder:host TexturePacker:host Python3 zlib systemd lzo pcre2 swig:host libass curl exiv2 fontconfig fribidi tinyxml tinyxml2 libjpeg-turbo freetype libcdio taglib libxml2 libxslt nlohmann-json sqlite ffmpeg crossguid libdvdnav libfmt libfstrcmp flatbuffers:host flatbuffers libudfread spdlog libxkbcommon"
-PKG_DEPENDS_UNPACK="commons-lang3 commons-text groovy"
 PKG_DEPENDS_HOST="toolchain"
 PKG_LONGDESC="A free and open source cross-platform media player."
 PKG_BUILD_FLAGS="+speed"
@@ -248,6 +247,14 @@ configure_package() {
     KODI_VDPAU="-DENABLE_VDPAU=ON"
   fi
 
+  if listcontains "${GRAPHIC_DRIVERS}" "(nvidia|nvidia-ng)"; then
+    PKG_DEPENDS_TARGET+=" nv-codec-headers"
+    PKG_PATCH_DIRS+=" nvdec"
+    KODI_NVDEC="-DENABLE_NVDEC=ON"
+  else
+    KODI_NVDEC=""
+  fi
+
   if [ "${TARGET_ARCH}" = "x86_64" ]; then
     KODI_ARCH="-DWITH_CPU=${TARGET_ARCH}"
   else
@@ -296,9 +303,6 @@ configure_package() {
                          -DENABLE_BLUETOOTH=OFF \
                          -DENABLE_LCMS2=OFF \
                          -DADDONS_CONFIGURE_AT_STARTUP=OFF \
-                         -Dgroovy_SOURCE_DIR=$(get_build_dir groovy) \
-                         -Dapache-commons-lang_SOURCE_DIR=$(get_build_dir commons-lang3) \
-                         -Dapache-commons-text_SOURCE_DIR=$(get_build_dir commons-text) \
                          -DPCRE2_USE_STATIC_LIBS=ON \
                          ${PKG_KODI_USE_LTO} \
                          ${PKG_KODI_LINKER} \
@@ -306,6 +310,7 @@ configure_package() {
                          ${KODI_NEON} \
                          ${KODI_VAAPI} \
                          ${KODI_VDPAU} \
+                         ${KODI_NVDEC} \
                          ${KODI_CEC} \
                          ${KODI_PLATFORM} \
                          ${KODI_SAMBA} \
