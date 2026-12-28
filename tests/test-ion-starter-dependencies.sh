@@ -61,9 +61,9 @@ for name in gnupg externalhelper flatpak; do
   bash -n "$p"
   actual=$(helper_recipe "$p")
   case $name in
-    gnupg) expected='gnupg|1|' ;;
-    externalhelper) expected='externalhelper|20|' ;;
-    flatpak) expected='flatpak|11|tools.gnupg:0.0.0 tools.externalhelper:13.0.0.20' ;;
+    gnupg) expected='gnupg|2|' ;;
+    externalhelper) expected='externalhelper|21|' ;;
+    flatpak) expected='flatpak|15|tools.gnupg:0.0.0 tools.externalhelper:13.0.0.20' ;;
   esac
   [[ $actual == "$expected" ]] || { printf 'FAIL: %s: %s\n' "$name" "$actual"; exit 1; }
   echo "PASS: tools.$name: $actual"

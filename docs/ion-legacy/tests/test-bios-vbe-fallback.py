@@ -1,9 +1,17 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-only
 # Exercise the patched real setup function with simulated BIOS mode results.
-# Usage: test-bios-vbe-fallback.py /path/to/patched/linux/arch/x86/boot/video.c
+# Usage: test-bios-vbe-fallback.py [/path/to/patched/linux/arch/x86/boot/video.c]
+# Default: the kernel unpacked in the ION build directory.
 import pathlib, subprocess, sys, tempfile
-source=pathlib.Path(sys.argv[1]).read_text()
+if len(sys.argv)>1:
+    path=pathlib.Path(sys.argv[1])
+else:
+    found=sorted(pathlib.Path(__file__).resolve().parents[3].glob('build.*ION-legacy*/build/linux-[0-9]*/arch/x86/boot/video.c'),key=lambda p:p.stat().st_mtime)
+    if not found: raise SystemExit('no unpacked ION kernel found')
+    path=found[-1]
+print('SOURCE',path)
+source=path.read_text()
 fn=source[source.index('void set_video(void)\n{'):]
 assert 'automatic fallback' in fn
 stub=r'''

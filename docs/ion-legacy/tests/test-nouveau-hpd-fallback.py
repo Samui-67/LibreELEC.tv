@@ -7,9 +7,20 @@ import subprocess
 import sys
 import tempfile
 
-if len(sys.argv) != 2:
-    raise SystemExit("usage: test-nouveau-hpd-fallback.py PATH/TO/outp.c")
-source = pathlib.Path(sys.argv[1]).read_text()
+if len(sys.argv) > 2:
+    raise SystemExit("usage: test-nouveau-hpd-fallback.py [PATH/TO/outp.c]")
+if len(sys.argv) == 2:
+    path = pathlib.Path(sys.argv[1])
+else:
+    # Default: the kernel unpacked in the ION build directory.
+    found = sorted(pathlib.Path(__file__).resolve().parents[3].glob(
+        "build.*ION-legacy*/build/linux-[0-9]*/drivers/gpu/drm/nouveau/nvkm/engine/disp/outp.c"),
+        key=lambda p: p.stat().st_mtime)
+    if not found:
+        raise SystemExit("no unpacked ION kernel found")
+    path = found[-1]
+print("SOURCE", path)
+source = path.read_text()
 match = re.search(r"^int\nnvkm_outp_detect\(struct nvkm_outp \*outp\)\n\{[\s\S]*?\n\}", source, re.M)
 if not match:
     raise SystemExit("nvkm_outp_detect() not found")

@@ -45,7 +45,7 @@ class PrivateBrowserAudioFallback(unittest.TestCase):
         scope = {
             "environment": environment, "app": app, "xbmc": XBMC,
             "ion_session_options": lambda *args: {},
-            "displayconfig": None, "audiodevice": None, "pulseaudio": True,
+            "gbm": False, "displayconfig": None, "audiodevice": None, "pulseaudio": True,
         }
         exec(self.handoff, scope)
         return environment, logs

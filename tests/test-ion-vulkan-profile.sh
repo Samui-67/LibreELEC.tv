@@ -21,7 +21,7 @@ profile() (
   else
     test "$GALLIUM_DRIVERS" = 'crocus i915 iris nouveau r300 r600 radeonsi svga virgl'
   fi
-  test "$XORG_DRIVERS" = 'amdgpu intel nvidia-legacy vmware'
+  test "$XORG_DRIVERS" = 'amdgpu intel nouveau nvidia-legacy vmware'
   if [ "$BUILD_SUFFIX" = ion-vulkan-nvk ]; then
     test "$VULKAN:$VULKAN_SUPPORT" = vulkan-loader:yes
     test "$VULKAN_DRIVERS_MESA" = 'amd intel intel_hasvk nouveau'

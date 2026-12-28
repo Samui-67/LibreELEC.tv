@@ -96,6 +96,8 @@ set -eu
 [ "$ION_K7_EXPERIMENTAL_OBJTOOL" = 1 ]
 [ "$PROJECT:$DEVICE:$ARCH" = Generic:ION-legacy:x86_64 ]
 [ -z "${{BUILD_SUFFIX:-}}" ]
+# Outlast the timestamp granularity of the file system for find -newer.
+sleep 0.05
 cp fixture target/{NEW}
 printf kernel > target/{NEW[:-7]}.kernel
 ''')
