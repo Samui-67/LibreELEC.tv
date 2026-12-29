@@ -157,7 +157,21 @@ Liegt noch ein alter PC im Schrank? Einfach ausprobieren und das Ergebnis unter 
 
 ## Dank und Lizenz
 
-Dank an LibreELEC, Kodi, FFmpeg, libbluray, Mesa, Linux und alle, die daran mitarbeiten. Technische Vorlagen kamen von [LibreELEC-Hades](https://github.com/hadesdevls/LibreELEC-Hades/tree/221ceeda886afcf69747b9f8226c9f792a3f68d2) und [CB1](https://github.com/CroqueMr/libreelec-CB1/tree/41cccaef4df850e7f2c61a0c3597da3b2103ad87). Die Verweise nennen nur die Quelle und bedeuten keine Empfehlung.
+Der Code dieser Menschen und Projekte steckt in diesem Fork. Viele Namen stehen auch in den einzelnen Patches.
+
+| Bereich | Dank an |
+| --- | --- |
+| Grundsystem | [LibreELEC](https://libreelec.tv), OpenELEC und OpenBricks/GeeXboX, [Kodi](https://kodi.tv), FFmpeg, libbluray (VideoLAN), Mesa, X.Org, GStreamer, VDPAU, Flatpak, Linux und alle, die daran mitarbeiten |
+| Blu-ray-Menüs und Untertitel | [CB1](https://github.com/CroqueMr/libreelec-CB1/tree/41cccaef4df850e7f2c61a0c3597da3b2103ad87) (CroqueMr), SamuriHL, avdvplus, matthane, 78andyp |
+| Blu-ray 3D | [LibreELEC-Hades](https://github.com/hadesdevls/LibreELEC-Hades/tree/221ceeda886afcf69747b9f8226c9f792a3f68d2), Dom Cobley ([popcornmix](https://github.com/popcornmix)), CB1 |
+| Wiedergabe, Dolby-Vision-Daten und Bildausgabe mit AMD | [YBLOD](https://github.com/dangerouslaser/libreelec-yblod) (Bryan Hoban, big-fella), Kacper Michajłow |
+| Crystal HD | Broadcom (Treiber, Bibliothek und Firmware), [dbason](https://github.com/dbason/crystalhd), [xddxdd](https://github.com/xddxdd/nur-packages), Philip Langdale (FFmpeg-Decoder) |
+| NVIDIA | NVIDIA (Treiber), [elFarto](https://github.com/elFarto/nvidia-vaapi-driver) (VA-API-Treiber), graysky, [warpme](https://github.com/warpme/minimyth2), kelebek333, Joan Bruguera Micó, Andreas Beckmann (Debian) |
+| Mesa-Korrekturen | Dave Airlie, Piero-93 |
+| Controller und Fernbedienungen | Lukas Rusak, Stefan Saraev, David Dillow, Matt DeVillier, [Kodi controller topology project](https://github.com/kodi-game/controller-topology-project) |
+| Intel-Ton-Firmware | [Sound Open Firmware](https://github.com/thesofproject/sof-bin) |
+
+Fehlt jemand? Bitte unter [Issues](https://github.com/Samui-67/LibreELEC.tv/issues) melden, dann wird es ergänzt. Die Verweise nennen nur die Quelle und bedeuten keine Empfehlung.
 
 **KI-Hinweis:** Die Code-Änderungen, Skripte, README und Startbilder dieses Forks entstanden mit Hilfe von ChatGPT und Claude. Der Betreuer des Projekts gibt die Ziele vor und testet auf eigener Hardware.
 

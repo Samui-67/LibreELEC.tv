@@ -157,7 +157,21 @@ You have an old PC in a drawer? Try it and tell us your result under [Issues](ht
 
 ## Credits and licence
 
-Thanks to LibreELEC, Kodi, FFmpeg, libbluray, Mesa, Linux and everyone who contributes to them. Technical references came from [LibreELEC-Hades](https://github.com/hadesdevls/LibreELEC-Hades/tree/221ceeda886afcf69747b9f8226c9f792a3f68d2) and [CB1](https://github.com/CroqueMr/libreelec-CB1/tree/41cccaef4df850e7f2c61a0c3597da3b2103ad87). The links name sources and do not imply endorsement.
+The code of these people and projects is part of this fork. Many names are also in the individual patches.
+
+| Area | Thanks to |
+| --- | --- |
+| Base system | [LibreELEC](https://libreelec.tv), OpenELEC and OpenBricks/GeeXboX, [Kodi](https://kodi.tv), FFmpeg, libbluray (VideoLAN), Mesa, X.Org, GStreamer, VDPAU, Flatpak, Linux and everyone who contributes to them |
+| Blu-ray menus and subtitles | [CB1](https://github.com/CroqueMr/libreelec-CB1/tree/41cccaef4df850e7f2c61a0c3597da3b2103ad87) (CroqueMr), SamuriHL, avdvplus, matthane, 78andyp |
+| Blu-ray 3D | [LibreELEC-Hades](https://github.com/hadesdevls/LibreELEC-Hades/tree/221ceeda886afcf69747b9f8226c9f792a3f68d2), Dom Cobley ([popcornmix](https://github.com/popcornmix)), CB1 |
+| Playback, Dolby Vision data and AMD picture output | [YBLOD](https://github.com/dangerouslaser/libreelec-yblod) (Bryan Hoban, big-fella), Kacper Michajłow |
+| Crystal HD | Broadcom (driver, library and firmware), [dbason](https://github.com/dbason/crystalhd), [xddxdd](https://github.com/xddxdd/nur-packages), Philip Langdale (FFmpeg decoder) |
+| NVIDIA | NVIDIA (drivers), [elFarto](https://github.com/elFarto/nvidia-vaapi-driver) (VA-API driver), graysky, [warpme](https://github.com/warpme/minimyth2), kelebek333, Joan Bruguera Micó, Andreas Beckmann (Debian) |
+| Mesa fixes | Dave Airlie, Piero-93 |
+| Controllers and remotes | Lukas Rusak, Stefan Saraev, David Dillow, Matt DeVillier, [Kodi controller topology project](https://github.com/kodi-game/controller-topology-project) |
+| Intel sound firmware | [Sound Open Firmware](https://github.com/thesofproject/sof-bin) |
+
+Someone is missing? Please tell us under [Issues](https://github.com/Samui-67/LibreELEC.tv/issues), it will be added. The links name sources and do not imply endorsement.
 
 **AI disclosure:** The code changes, scripts, README and boot images of this fork were created with the help of ChatGPT and Claude. The maintainer sets the goals and tests on his own hardware.
 

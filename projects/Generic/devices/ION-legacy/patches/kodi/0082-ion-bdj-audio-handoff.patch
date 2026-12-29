@@ -2,6 +2,9 @@ Subject: [PATCH] VideoPlayer: drain PCM at natural BD-J playlist boundaries
 
 Distinguish a pending navigation selection from natural playlist continuation, and drain the existing PCM output before a compatible BD-J playlist handoff. This records the ION integration, not original authorship of the underlying BD-J work.
 
+Adapted from CB1 (CroqueMr), kodi-9999-*-bluray-audio-handoff.patch in
+https://github.com/CroqueMr/libreelec-CB1/tree/41cccaef4df850e7f2c61a0c3597da3b2103ad87/projects/Generic/patches/kodi
+
 Integration: Samui-67 (ION Legacy)
 Origin: https://github.com/Samui-67/LibreELEC.tv/commit/4a02bdbc28726ce9c44402ab8959e8bf7c86476e
 

@@ -1,4 +1,6 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
+# Recipe from CB1 (CroqueMr):
+# https://github.com/CroqueMr/libreelec-CB1/blob/41cccaef4df850e7f2c61a0c3597da3b2103ad87/packages/multimedia/cb1-udfread-source/package.mk
 
 PKG_NAME="cb1-udfread-source"
 PKG_VERSION="139a2194525f2745b98a98e4d8fa627d07440176"

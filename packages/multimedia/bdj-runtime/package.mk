@@ -1,4 +1,6 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
+# Recipe from CB1 (CroqueMr):
+# https://github.com/CroqueMr/libreelec-CB1/blob/41cccaef4df850e7f2c61a0c3597da3b2103ad87/packages/multimedia/bdj-runtime/package.mk
 
 PKG_NAME="bdj-runtime"
 PKG_VERSION="1.0"
