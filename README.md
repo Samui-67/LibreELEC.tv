@@ -172,6 +172,8 @@ The code of these people and projects is part of this fork. Many names are also 
 | Apps and games | Rudi Heitbaum (LibreELEC Flatpak add-on), [Flathub](https://flathub.org), [RetroArch and libretro](https://www.libretro.com) |
 | Intel sound firmware | [Sound Open Firmware](https://github.com/thesofproject/sof-bin) |
 
+**Special thanks to chewitt from the LibreELEC team for advice, hints and patience in the forum.**
+
 Someone is missing? Please tell us under [Issues](https://github.com/Samui-67/LibreELEC.tv/issues), it will be added. The links name sources and do not imply endorsement.
 
 **AI disclosure:** The code changes, scripts, README and boot images of this fork were created with the help of ChatGPT and Claude. The maintainer sets the goals and tests on his own hardware.

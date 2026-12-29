@@ -172,6 +172,8 @@ Der Code dieser Menschen und Projekte steckt in diesem Fork. Viele Namen stehen 
 | Apps und Spiele | Rudi Heitbaum (Flatpak-Add-on von LibreELEC), [Flathub](https://flathub.org), [RetroArch und libretro](https://www.libretro.com) |
 | Intel-Ton-Firmware | [Sound Open Firmware](https://github.com/thesofproject/sof-bin) |
 
+**Besonderer Dank an chewitt vom LibreELEC-Team für Rat, Hinweise und Geduld im Forum.**
+
 Fehlt jemand? Bitte unter [Issues](https://github.com/Samui-67/LibreELEC.tv/issues) melden, dann wird es ergänzt. Die Verweise nennen nur die Quelle und bedeuten keine Empfehlung.
 
 **KI-Hinweis:** Die Code-Änderungen, Skripte, README und Startbilder dieses Forks entstanden mit Hilfe von ChatGPT und Claude. Der Betreuer des Projekts gibt die Ziele vor und testet auf eigener Hardware.
