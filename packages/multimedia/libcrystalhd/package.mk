@@ -2,11 +2,13 @@
 # Broadcom Crystal HD userspace decoder library.
 # Build CrystalHD kernel module and stage firmware.
 # The module is loaded by its PCI alias, only where a card is present.
+# Driver, library and firmware by Broadcom, source maintained by dbason.
+# The firmware licence is quoted in linux_lib/libcrystalhd/libcrystalhd_fwcmds.cpp.
 
 PKG_NAME="libcrystalhd"
 PKG_VERSION="af931d9ae5a63adfefe398defb99f225ae181c24"
 PKG_SHA256="fd58b2ff880c6b1123d086ef068e71b812113f82992b24acf6fae32fdda1161b"
-PKG_LICENSE="GPL-2.0-or-later"
+PKG_LICENSE="GPL-2.0-only AND LGPL-2.1-only AND LicenseRef-firmware-CrystalHD"
 PKG_SITE="https://github.com/dbason/crystalhd"
 PKG_URL="https://github.com/dbason/crystalhd/archive/${PKG_VERSION}.tar.gz"
 PKG_DEPENDS_TARGET="toolchain linux"
@@ -59,6 +61,9 @@ makeinstall_target() {
      "${INSTALL}/$(get_full_firmware_dir)/"
   cp "${PKG_BUILD}/firmware/fwbin/70015/bcm70015fw.bin" \
      "${INSTALL}/$(get_full_firmware_dir)/"
+
+  mkdir -p "${INSTALL}/usr/share/licenses/${PKG_NAME}"
+  cp "${ROOT}/licenses/LicenseRef-firmware-CrystalHD.txt" "${INSTALL}/usr/share/licenses/${PKG_NAME}/"
 
   mkdir -p "${INSTALL}/usr/lib"
   mkdir -p "${INSTALL}/usr/include/libcrystalhd"
