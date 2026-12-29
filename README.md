@@ -163,7 +163,7 @@ The code of these people and projects is part of this fork. Many names are also 
 | --- | --- |
 | Base system | [LibreELEC](https://libreelec.tv), OpenELEC (Stephan Raue) and OpenBricks/GeeXboX, [Kodi](https://kodi.tv), FFmpeg, libbluray (VideoLAN), Mesa, X.Org, GStreamer, VDPAU, Flatpak, Linux and everyone who contributes to them |
 | Blu-ray menus and subtitles | [CB1](https://github.com/CroqueMr/libreelec-CB1/tree/41cccaef4df850e7f2c61a0c3597da3b2103ad87) (CroqueMr), SamuriHL, avdvplus, matthane, 78andyp, Kacper Michajłow and Martin Penkava (libbluray), [Azul Zulu](https://www.azul.com/downloads/) (Java) |
-| Blu-ray 3D | [LibreELEC-Hades](https://github.com/hadesdevls/LibreELEC-Hades/tree/221ceeda886afcf69747b9f8226c9f792a3f68d2), Dom Cobley ([popcornmix](https://github.com/popcornmix)), CB1 |
+| Blu-ray 3D | [LibreELEC-Hades](https://github.com/hadesdevls/LibreELEC-Hades/tree/221ceeda886afcf69747b9f8226c9f792a3f68d2), Dom Cobley ([popcornmix](https://github.com/popcornmix)), [cinemaONE](https://github.com/cinema-ONE), CB1 |
 | Playback, Dolby Vision data and AMD picture output | [YBLOD](https://github.com/dangerouslaser/libreelec-yblod) (Bryan Hoban, big-fella), Kacper Michajłow |
 | Crystal HD | Broadcom with Prasad Bolisetty and Naren Sankar (driver, library and firmware), Jarod Wilson, Scott Davilla, [Dan Bason](https://github.com/dbason/crystalhd) and the other contributors to the driver, [xddxdd](https://github.com/xddxdd/nur-packages), Philip Langdale (FFmpeg decoder) |
 | NVIDIA | NVIDIA (drivers), [elFarto](https://github.com/elFarto/nvidia-vaapi-driver) (VA-API driver), graysky, [warpme](https://github.com/warpme/minimyth2), kelebek333, Joan Bruguera Micó, Andreas Beckmann (Debian), Manjaro, Hades (choice of the matching driver) |
