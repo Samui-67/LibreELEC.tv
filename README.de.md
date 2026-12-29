@@ -10,7 +10,7 @@
 
 **Ein USB-Stick. Eine Installation. Viele PCs.** Der Stick lässt sich einfach von einem PC in den nächsten stecken: Bei jedem Start wird der passende Treiber für Intel, AMD oder NVIDIA gewählt. Kodi-Einstellungen, Add-ons und Apps bleiben erhalten.
 
-> **Experimentell.** Ein unabhängiger Ableger und keine offizielle LibreELEC-Version. Grundlage sind Linux 7.4 und Kodi 22. Ein fertiges Image zum Herunterladen gibt es zurzeit nicht, man muss es [selbst bauen](#selbst-bauen).
+> **Experimentell.** Ein unabhängiger Ableger und keine offizielle LibreELEC-Version. Grundlage sind Linux 7.4 und Kodi 22. Ein fertiges Test-Image gibt es unter [Releases](https://github.com/Samui-67/LibreELEC.tv/releases). Man kann es auch [selbst bauen](#selbst-bauen).
 
 ## Was es kann
 
@@ -163,4 +163,4 @@ Dank an LibreELEC, Kodi, FFmpeg, libbluray, Mesa, Linux und alle, die daran mita
 
 Beide Startbilder sind eigene Bilder dieses Forks. Dies ist keine offizielle LibreELEC-Ausgabe.
 
-Originalcode von LibreELEC: [GPLv2](https://www.gnu.org/licenses/gpl-2.0.html). Andere Bestandteile behalten ihre eigenen Lizenzen und Urheberrechte. Fertige Images werden nicht angeboten. Wer ein selbst gebautes Image weitergibt, muss alle Lizenzen einhalten, auch die Bedingungen für NVIDIA-Treiber und Broadcom-Firmware. Siehe die [ursprünglichen Urheber- und Projekthinweise von LibreELEC](docs/ion-legacy/UPSTREAM-LIBREELEC-NOTICES.md).
+Originalcode von LibreELEC: [GPLv2](https://www.gnu.org/licenses/gpl-2.0.html). Andere Bestandteile behalten ihre eigenen Lizenzen und Urheberrechte. Fertige Images sind unabhängige Fassungen und keine offizielle LibreELEC-Ausgabe. Wer ein selbst gebautes Image weitergibt, muss alle Lizenzen einhalten, auch die Bedingungen für NVIDIA-Treiber und Broadcom-Firmware. Siehe die [ursprünglichen Urheber- und Projekthinweise von LibreELEC](docs/ion-legacy/UPSTREAM-LIBREELEC-NOTICES.md).
