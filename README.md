@@ -54,6 +54,14 @@ This is a work in progress, not an official LibreELEC release. Hardware test rep
 
 Thanks to the LibreELEC and Kodi developers and contributors, and the Linux and other upstream projects that make this work possible.
 
+The code of these people and projects is part of this branch:
+
+- Blu-ray menus and subtitles: [CB1](https://github.com/CroqueMr/libreelec-CB1) (CroqueMr), [LibreELEC-Hades](https://github.com/hadesdevls/LibreELEC-Hades), SamuriHL, avdvplus, matthane, 78andyp
+- NVIDIA: NVIDIA (drivers), [elFarto](https://github.com/elFarto/nvidia-vaapi-driver), graysky, [warpme](https://github.com/warpme/minimyth2), kelebek333, Joan Bruguera Micó, Andreas Beckmann (Debian)
+- Controllers and remotes: OUYA, Gregorios Leach, Lukas Rusak, Stefan Saraev, David Dillow
+
+The [full list of credits](https://github.com/Samui-67/LibreELEC.tv/blob/ion-legacy-kernel7/README.md#credits-and-licence) is in the README of the main branch. The links name sources and do not imply endorsement.
+
 ## Licensing
 
 LibreELEC original code is [GPLv2](https://www.gnu.org/licenses/gpl-2.0.html); upstream components retain their own licenses and copyright notices. Source code is available for private experimental builds; no public binary release is offered. Redistribution must comply with all applicable licenses, including the proprietary NVIDIA 340.108 license. Modified proprietary binaries must not be redistributed where prohibited.
