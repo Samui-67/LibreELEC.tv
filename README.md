@@ -280,6 +280,14 @@ not be treated as an officially supported LibreELEC release.
 Thanks to the LibreELEC and Kodi developers and contributors
 who make this project possible.
 
+The code of these people and projects is part of this branch:
+
+- Blu-ray menus and subtitles: [CB1](https://github.com/CroqueMr/libreelec-CB1) (CroqueMr), [LibreELEC-Hades](https://github.com/hadesdevls/LibreELEC-Hades), SamuriHL, avdvplus, matthane, 78andyp
+- NVIDIA: NVIDIA (drivers), [elFarto](https://github.com/elFarto/nvidia-vaapi-driver), graysky, [warpme](https://github.com/warpme/minimyth2), kelebek333, Joan Bruguera Micó, Andreas Beckmann (Debian)
+- Controllers and remotes: OUYA, Gregorios Leach, Lukas Rusak, Stefan Saraev, David Dillow
+
+The [full list of credits](https://github.com/Samui-67/LibreELEC.tv/blob/ion-legacy-kernel7/README.md#credits-and-licence) is in the README of the main branch. The links name sources and do not imply endorsement.
+
 ## Source and development history
 
 - [Development commits](https://github.com/Samui-67/LibreELEC.tv/commits/ion-legacy/)
