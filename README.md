@@ -149,7 +149,7 @@ This needs the accepted reference SYSTEM. The [build and audit gate](docs/ion-le
 
 ## Help the project
 
-You have an old PC in a drawer? Try it and send us your result as a [pull request](https://github.com/Samui-67/LibreELEC.tv/pulls) that adds a line to the table above: processor, graphics chip, build commit, and what works or does not.
+You have an old PC in a drawer? Try it and tell us your result under [Issues](https://github.com/Samui-67/LibreELEC.tv/issues): processor, graphics chip, version, and what works or does not. Problems belong there too, please do not report them to the LibreELEC team.
 
 - [Technical documentation](docs/ion-legacy/)
 - [Linux 6.6 reference branch](https://github.com/Samui-67/LibreELEC.tv/tree/ion-legacy)

@@ -149,7 +149,7 @@ Dafür wird das geprüfte Vergleichs-SYSTEM benötigt. Die [Bau- und Prüfstufe]
 
 ## Mithelfen
 
-Liegt noch ein alter PC im Schrank? Einfach ausprobieren und das Ergebnis als [Pull Request](https://github.com/Samui-67/LibreELEC.tv/pulls) mit einer neuen Zeile für die Tabelle oben schicken: Prozessor, Grafikchip, Stand des Baus (Commit) und was läuft oder nicht läuft.
+Liegt noch ein alter PC im Schrank? Einfach ausprobieren und das Ergebnis unter [Issues](https://github.com/Samui-67/LibreELEC.tv/issues) melden: Prozessor, Grafikchip, Version und was läuft oder nicht läuft. Auch Probleme gehören dorthin, bitte nicht an das LibreELEC-Team.
 
 - [Technische Dokumentation](docs/ion-legacy/) (Englisch)
 - [Referenzzweig mit Linux 6.6](https://github.com/Samui-67/LibreELEC.tv/tree/ion-legacy)
