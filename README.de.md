@@ -161,14 +161,15 @@ Der Code dieser Menschen und Projekte steckt in diesem Fork. Viele Namen stehen 
 
 | Bereich | Dank an |
 | --- | --- |
-| Grundsystem | [LibreELEC](https://libreelec.tv), OpenELEC und OpenBricks/GeeXboX, [Kodi](https://kodi.tv), FFmpeg, libbluray (VideoLAN), Mesa, X.Org, GStreamer, VDPAU, Flatpak, Linux und alle, die daran mitarbeiten |
-| Blu-ray-Menüs und Untertitel | [CB1](https://github.com/CroqueMr/libreelec-CB1/tree/41cccaef4df850e7f2c61a0c3597da3b2103ad87) (CroqueMr), SamuriHL, avdvplus, matthane, 78andyp |
+| Grundsystem | [LibreELEC](https://libreelec.tv), OpenELEC (Stephan Raue) und OpenBricks/GeeXboX, [Kodi](https://kodi.tv), FFmpeg, libbluray (VideoLAN), Mesa, X.Org, GStreamer, VDPAU, Flatpak, Linux und alle, die daran mitarbeiten |
+| Blu-ray-Menüs und Untertitel | [CB1](https://github.com/CroqueMr/libreelec-CB1/tree/41cccaef4df850e7f2c61a0c3597da3b2103ad87) (CroqueMr), SamuriHL, avdvplus, matthane, 78andyp, Kacper Michajłow und Martin Penkava (libbluray), [Azul Zulu](https://www.azul.com/downloads/) (Java) |
 | Blu-ray 3D | [LibreELEC-Hades](https://github.com/hadesdevls/LibreELEC-Hades/tree/221ceeda886afcf69747b9f8226c9f792a3f68d2), Dom Cobley ([popcornmix](https://github.com/popcornmix)), CB1 |
 | Wiedergabe, Dolby-Vision-Daten und Bildausgabe mit AMD | [YBLOD](https://github.com/dangerouslaser/libreelec-yblod) (Bryan Hoban, big-fella), Kacper Michajłow |
-| Crystal HD | Broadcom (Treiber, Bibliothek und Firmware), [dbason](https://github.com/dbason/crystalhd), [xddxdd](https://github.com/xddxdd/nur-packages), Philip Langdale (FFmpeg-Decoder) |
-| NVIDIA | NVIDIA (Treiber), [elFarto](https://github.com/elFarto/nvidia-vaapi-driver) (VA-API-Treiber), graysky, [warpme](https://github.com/warpme/minimyth2), kelebek333, Joan Bruguera Micó, Andreas Beckmann (Debian) |
-| Mesa-Korrekturen | Dave Airlie, Piero-93 |
-| Controller und Fernbedienungen | Lukas Rusak, Stefan Saraev, David Dillow, Matt DeVillier, [Kodi controller topology project](https://github.com/kodi-game/controller-topology-project) |
+| Crystal HD | Broadcom mit Prasad Bolisetty und Naren Sankar (Treiber, Bibliothek und Firmware), Jarod Wilson, Scott Davilla, [Dan Bason](https://github.com/dbason/crystalhd) und die anderen Mitwirkenden am Treiber, [xddxdd](https://github.com/xddxdd/nur-packages), Philip Langdale (FFmpeg-Decoder) |
+| NVIDIA | NVIDIA (Treiber), [elFarto](https://github.com/elFarto/nvidia-vaapi-driver) (VA-API-Treiber), graysky, [warpme](https://github.com/warpme/minimyth2), kelebek333, Joan Bruguera Micó, Andreas Beckmann (Debian), Manjaro, Hades (Auswahl des passenden Treibers) |
+| Mesa und Intel-Grafik | Dave Airlie, Piero-93, Yogesh Tyagi (meta-intel) |
+| Controller und Fernbedienungen | OUYA, Gregorios Leach, Lukas Rusak, Stefan Saraev, David Dillow, Matt DeVillier, [Kodi controller topology project](https://github.com/kodi-game/controller-topology-project) |
+| Apps und Spiele | Rudi Heitbaum (Flatpak-Add-on von LibreELEC), [Flathub](https://flathub.org), [RetroArch und libretro](https://www.libretro.com) |
 | Intel-Ton-Firmware | [Sound Open Firmware](https://github.com/thesofproject/sof-bin) |
 
 Fehlt jemand? Bitte unter [Issues](https://github.com/Samui-67/LibreELEC.tv/issues) melden, dann wird es ergänzt. Die Verweise nennen nur die Quelle und bedeuten keine Empfehlung.
