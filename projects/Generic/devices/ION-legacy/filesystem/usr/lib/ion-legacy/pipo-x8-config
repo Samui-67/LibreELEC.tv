@@ -37,7 +37,7 @@ else
     cat <<'EOF_PANEL'
 Section "Monitor"
     Identifier "DSI-1"
-    Option "Rotate" "right"
+    Option "Rotate" "left"
 EndSection
 Section "InputClass"
     Identifier "PiPO X8 touchscreen"

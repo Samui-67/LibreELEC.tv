@@ -5,6 +5,10 @@ Subject: [PATCH] drm: panel-orientation-quirks: add the PiPO X8
 
 The 800x1280 panel of the PiPO X8 is mounted sideways. All its DMI names
 are placeholders, so match the BIOS version and date as well.
+
+The BIOS turns the picture by 180 degrees in the display plane, which i915
+would otherwise report as a bottom-up panel. Seen without that, the left
+side of the panel is up.
 ---
  drivers/gpu/drm/drm_panel_orientation_quirks.c | 8 ++++++++
  1 file changed, 8 insertions(+)
@@ -24,7 +28,7 @@ index 813a204..9db25d7 100644
 +		  DMI_EXACT_MATCH(DMI_BIOS_DATE, "08/10/2015"),
 +		  DMI_EXACT_MATCH(DMI_BOARD_NAME, "Aptio CRB"),
 +		},
-+		.driver_data = (void *)&lcd800x1280_rightside_up,
++		.driver_data = (void *)&lcd800x1280_leftside_up,
  	}, {	/* Valve Steam Deck (Jupiter) */
  		.matches = {
  		  DMI_EXACT_MATCH(DMI_SYS_VENDOR, "Valve"),
