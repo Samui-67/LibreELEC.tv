@@ -47,7 +47,7 @@
 | AMD Ryzen 5 2400G (Vega 11) | [4K HDR10, HEVC Main10 und Wechsel zu Flatpak-Apps](docs/ion-legacy/U459-HDR-FLATPAK-ACCEPTANCE.md), 4K-Blu-ray mit Menü, siehe unten |
 | Firebat Ryzen 7 | Läuft (Angabe des Betreuers) |
 | HP EliteBook 2530p | Live-TV, Flatpak-Apps und Ton (Angabe des Betreuers) |
-| Gateway LT3108c (Athlon X2 L310, Radeon X1270, Crystal HD) | HD-Fernsehen und 1080p-Filme, siehe unten |
+| Gateway LT3108c (Athlon X2 L310, Radeon X1270, Crystal HD) | HD-Fernsehen und 1080p-Filme, mit dem Image 2026.12.28 bestätigt, siehe unten |
 
 Nicht jede Funktion wurde auf jedem PC geprüft. Weitere Wege für Intel, NVIDIA und Nouveau sind eingebaut, warten aber noch auf einen Test an echter Hardware.
 
@@ -70,7 +70,7 @@ Der Gateway LT3108c hat einen Zweikern-Prozessor mit 1,2 GHz und einen Grafikchi
 | Inhalt | Entschlüsselt von | Ergebnis |
 | --- | --- | --- |
 | Live-TV in 720p50, H.264 | Crystal-HD-Karte | 47 bis 57 Bilder pro Sekunde, nötig sind 50 |
-| Film in 1080p24, H.264 | Crystal-HD-Karte | volle Geschwindigkeit, Prozessor etwa halb ausgelastet |
+| Film in 1080p24, H.264 | Crystal-HD-Karte | volle Geschwindigkeit, etwa 17 ms Übertragung pro Bild, Prozessor zu etwa 40 % ausgelastet |
 | 1080p24, MPEG-2 | Crystal-HD-Karte | volle Geschwindigkeit, kein Bild verloren |
 | DivX/XviD in 720p | Prozessor | volle Geschwindigkeit, kein Bild verloren |
 | VC-1 | Crystal-HD-Karte | eingebaut, noch nicht getestet |
