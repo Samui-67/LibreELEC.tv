@@ -1,0 +1,91 @@
+From: ION Legacy <ion-legacy@localhost>
+Subject: [PATCH] avcodec/crystalhd: give pictures without a timestamp their pts
+
+The card returns some pictures without a timestamp. A player then has to
+guess, and Kodi takes the dts of the packet read last. The card holds about
+two seconds of video, so on a BCM70015 with YouTube every 4.8 seconds one
+picture was shown for two seconds, and the video ran late after it.
+
+--- a/libavcodec/crystalhd.c
++++ b/libavcodec/crystalhd.c
+@@ -98,6 +98,7 @@
+     struct OpaqueList *next;
+     uint64_t fake_timestamp;
+     uint64_t reordered_opaque;
++    uint8_t flushed;
+ } OpaqueList;
+ 
+ typedef struct {
+@@ -115,6 +116,9 @@
+     OpaqueList *head;
+     OpaqueList *tail;
+ 
++    /* Last pts returned */
++    int64_t last_pts;
++
+     /* Options */
+     uint32_t sWidth;
+ } CHDContext;
+@@ -276,6 +280,31 @@
+ }
+ 
+ 
++/*
++ * The card returns some pictures without their timestamp, for example one at
++ * the start of every segment of a DASH stream. Pictures come in display order,
++ * so such a picture has the lowest pts that is still to come. The node stays
++ * in the list, in case the card does return its timestamp later.
++ */
++static int64_t opaque_list_next_pts(const CHDContext *priv)
++{
++    int64_t next = AV_NOPTS_VALUE;
++
++    for (const OpaqueList *node = priv->head; node; node = node->next) {
++        int64_t pts = node->reordered_opaque;
++
++        if (pts == AV_NOPTS_VALUE || node->flushed)
++            continue;
++        if (priv->last_pts != AV_NOPTS_VALUE && pts <= priv->last_pts)
++            continue;
++        if (next == AV_NOPTS_VALUE || pts < next)
++            next = pts;
++    }
++
++    return next;
++}
++
++
+ /*****************************************************************************
+  * Video decoder API function definitions
+  ****************************************************************************/
+@@ -289,6 +318,10 @@
+ 
+     /* Flush mode 4 flushes all software and hardware buffers. */
+     DtsFlushInput(priv->dev, 4);
++
++    priv->last_pts = AV_NOPTS_VALUE;
++    for (OpaqueList *node = priv->head; node; node = node->next)
++        node->flushed = 1;
+ }
+ 
+ 
+@@ -353,6 +386,7 @@
+     priv->avctx        = avctx;
+     priv->pkt          = avctx->internal->in_pkt;
+     priv->draining     = 0;
++    priv->last_pts     = AV_NOPTS_VALUE;
+ 
+     subtype = id2subtype(priv, avctx->codec->id);
+     switch (subtype) {
+@@ -604,6 +638,11 @@
+     if (interlaced)
+         frame->flags |= AV_FRAME_FLAG_TOP_FIELD_FIRST * !bottom_first;
+ 
++    if (pkt_pts == AV_NOPTS_VALUE && !interlaced)
++        pkt_pts = opaque_list_next_pts(priv);
++    if (pkt_pts != AV_NOPTS_VALUE)
++        priv->last_pts = pkt_pts;
++
+     frame->pts = pkt_pts;
+ 
+     frame->duration = 0;
