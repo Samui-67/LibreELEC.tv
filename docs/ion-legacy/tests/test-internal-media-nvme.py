@@ -12,6 +12,7 @@ root = Path(__file__).resolve().parents[3]
 source = (root / "packages/sysutils/udevil/ion-legacy/removable-media").read_text()
 rules = (root / "packages/sysutils/udevil/ion-legacy/95-udevil-mount.rules").read_text()
 assert 'KERNEL=="nvme[0-9]*n[0-9]*"' in rules and 'DRIVERS=="nvme"' in rules
+assert 'KERNEL=="mmcblk[0-9]*", SUBSYSTEMS=="mmc"' in rules
 assert 'ATTRS{class}=="0x0101*|0x0106*"' in rules
 optical_rules = [line for line in rules.splitlines() if 'KERNEL=="sr*"' in line]
 assert len(optical_rules) == 2 and all('SUBSYSTEMS' not in line and 'ID_CDROM' in line for line in optical_rules)
@@ -55,6 +56,18 @@ with tempfile.TemporaryDirectory() as d:
     file(p/"sys/devices/sata_nv/sdd/class", "0x010600\n")
     disk("sde","sde1","other","8:65")
     file(p/"sys/devices/other/sde/class", "0x030000\n")
+    # eMMC below an ACPI host, without any PCI device.
+    card = p/"sys/devices/platform/mmc1:0001"
+    card.mkdir(parents=True)
+    link(card/"subsystem", p/"sys/bus/mmc")
+    (p/"sys/bus/mmc").mkdir()
+    for number, major in (("1","179:1"),("2","179:2")):
+        partition = card/"block/mmcblk1"/("mmcblk1p"+number)
+        file(partition/"partition", number)
+        file(partition/"dev", major)
+        file(p/"dev"/partition.name)
+        link(p/"sys/class/block"/partition.name, partition)
+        link(p/"sys/dev/block"/major, partition)
     # Optical with a non-AHCI/non-USB PCI controller.
     optical = p/"sys/devices/other/sr0"
     file(optical/"dev", "11:0")
@@ -88,7 +101,7 @@ case "$2" in --getro) echo 1;; esac
     def call(name, *args, **overrides):
         v=dict(env,TEST_DEVICE=str(p/"dev"/name),**overrides)
         return subprocess.run(["sh",str(helper),name,*args],env=v,capture_output=True,text=True)
-    for name in ("sdb1","nvme0n1p2","sdc1","sdd1"):
+    for name in ("sdb1","nvme0n1p2","sdc1","sdd1","mmcblk1p2"):
         result=call(name)
         assert result.returncode==0,(name,result.stderr)
     for name in ("sda1","sda2","sda3","nvme1n1p1","sde1","../sda1"):
@@ -103,6 +116,11 @@ case "$2" in --getro) echo 1;; esac
     assert call("nvme0n1p1").returncode!=0
     assert call("nvme0n1p2").returncode!=0
     assert call("sdb1").returncode==0
+    (p/"trace").unlink()
+    assert call("mmcblk1p2","mount").returncode==0
+    assert "--setro" in (p/"trace").read_text()
+    file(p/"proc/self/mountinfo","1 0 179:1 / /flash rw - vfat /dev/mmcblk1p1 rw\n2 0 179:2 / /storage rw - ext4 /dev/mmcblk1p2 rw\n")
+    assert call("mmcblk1p2").returncode!=0
     assert call("sr0",TEST_TYPE="udf",TEST_CDROM="0").returncode!=0
     assert call("sr0",TEST_TYPE="ext4",TEST_CDROM="1").returncode!=0
     assert call("sr0","mount",TEST_TYPE="udf",TEST_CDROM="1").returncode==0
@@ -110,4 +128,4 @@ case "$2" in --getro) echo 1;; esac
     trace=(p/"trace").read_text()
     assert "mount --mount -o ro,nosuid,nodev,noexec " in trace
     assert "ion-sata-optical-pci-test-optical" in trace
-    print("INTERNAL_MEDIA_FIXTURE=PASS (NVMe/AHCI/IDE/SATA and optical eligibility, boot and foreign driver rejection, guarded read-only mount)")
+    print("INTERNAL_MEDIA_FIXTURE=PASS (NVMe/AHCI/IDE/SATA/eMMC and optical eligibility, boot and foreign driver rejection, guarded read-only mount)")

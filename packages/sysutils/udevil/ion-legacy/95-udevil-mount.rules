@@ -16,4 +16,6 @@ ACTION=="add", KERNEL=="sd*", SUBSYSTEMS=="pci", DRIVERS=="?*", ATTRS{class}=="0
 # NVMe partitions use the same guarded internal-media service as AHCI.
 # Match the PCI controller and let the runtime helper re-check the ancestry.
 ACTION=="add", KERNEL=="nvme[0-9]*n[0-9]*", SUBSYSTEMS=="pci", DRIVERS=="nvme", ENV{DEVTYPE}=="partition|disk", ENV{ID_FS_TYPE}=="ntfs|exfat|vfat|ext4", ENV{SYNTH_ARG_IONMOUNT}!="1", TAG+="systemd", ENV{SYSTEMD_WANTS}+="udevil-mount@%k.service"
+# eMMC storage and SD cards take the same guarded path.
+ACTION=="add", KERNEL=="mmcblk[0-9]*", SUBSYSTEMS=="mmc", ENV{DEVTYPE}=="partition|disk", ENV{ID_FS_TYPE}=="ntfs|exfat|vfat|ext4", ENV{SYNTH_ARG_IONMOUNT}!="1", TAG+="systemd", ENV{SYSTEMD_WANTS}+="udevil-mount@%k.service"
 LABEL="ion_media_end"
