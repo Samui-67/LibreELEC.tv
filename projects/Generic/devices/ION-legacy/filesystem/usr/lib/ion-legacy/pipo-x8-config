@@ -21,11 +21,23 @@ Section "Device"
 EndSection
 EOF_DEVICE
 if [ "$hdmi" = yes ]; then
-    # The dark panel must not react to touch while a TV is in use.
+    # The dark panel must not react to touch while a TV is in use. Some TVs
+    # prefer 1080i and state a pixel clock too low for the 1080p they offer,
+    # so prefer 1080p and use the limit of the GPU.
     cat <<'EOF_HDMI'
 Section "Monitor"
     Identifier "DSI-1"
-    Option "Enable" "false"
+    Option "Ignore" "true"
+EndSection
+Section "Monitor"
+    Identifier "HDMI-1"
+    Option "PreferredMode" "1920x1080"
+    Option "MaxClock" "165MHz"
+EndSection
+Section "Monitor"
+    Identifier "HDMI-2"
+    Option "PreferredMode" "1920x1080"
+    Option "MaxClock" "165MHz"
 EndSection
 Section "InputClass"
     Identifier "PiPO X8 touchscreen off"

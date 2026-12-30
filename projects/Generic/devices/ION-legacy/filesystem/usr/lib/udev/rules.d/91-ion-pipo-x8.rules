@@ -4,3 +4,5 @@ ACTION=="add", SUBSYSTEM=="sound", KERNEL=="controlC*", ATTRS{id}=="rt5640", RUN
 # The firmware of this SDIO chip often fails to leave power save, which delays
 # every packet.
 ACTION=="add", SUBSYSTEM=="net", DRIVERS=="rtw88_8723bs", RUN+="/usr/sbin/iw dev $name set power_save off"
+# The display follows the HDMI cable.
+ACTION=="change", SUBSYSTEM=="drm", ENV{HOTPLUG}=="1", ATTR{[dmi/id]bios_version}=="X8", RUN+="/usr/bin/systemctl --no-block start ion-pipo-x8-display.service"

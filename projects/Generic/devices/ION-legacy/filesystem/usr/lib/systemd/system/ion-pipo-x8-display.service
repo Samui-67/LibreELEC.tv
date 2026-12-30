@@ -1,0 +1,7 @@
+[Unit]
+Description=Switch the PiPO X8 between its panel and HDMI
+After=kodi.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/ion-legacy/pipo-x8-display switch

@@ -1,0 +1,47 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# PiPO X8: keep picture, touch and sound together on the panel or on HDMI.
+#   audio   before Kodi starts: select the sound output of the active display
+#   switch  after a hotplug: apply the other display by restarting Xorg and Kodi
+set -eu
+sys=${ION_SYS:-/sys}
+config=${ION_XORG_CONFIG:-/run/libreelec/ion-xorg.conf}
+settings=${ION_GUISETTINGS:-/storage/.kodi/userdata/guisettings.xml}
+layout=${ION_X8_CONFIG:-/usr/lib/ion-legacy/pipo-x8-config}
+# Absent for every other machine and for a user supplied Xorg configuration.
+[ -s "$config" ] && wanted=$("$layout" "$sys") || exit 0
+
+case "${1-}" in
+audio)
+    [ -f "$settings" ] || exit 0
+    device='sysdefault:CARD=rt5640|sof-bytcht rt5640'
+    if grep -q '"Ignore" "true"' "$config"; then
+        port=0
+        for status in "$sys"/class/drm/card*-HDMI-A-*/status; do
+            grep -qx connected "$status" || continue
+            port=${status%/status}
+            port=$((${port##*-} - 1))
+        done
+        device="hdmi:CARD=Audio,DEV=$port|Intel HDMI/DP LPE Audio"
+    fi
+    # Bluetooth and other sound cards chosen by the user are left alone.
+    sed -i -E "s#(<setting id=\"audiooutput.audiodevice\")[^>]*>ALSA:(@|default|(sysdefault|hdmi):CARD=(rt5640|Audio))[^<]*<#\1>ALSA:$device<#" "$settings"
+    ;;
+switch)
+    # A game or browser owns the screen while Kodi is stopped.
+    until systemctl -q is-active kodi.service; do sleep 5; done
+    # A cable makes contact several times; take the state it settles on.
+    sleep 2
+    wanted=$("$layout" "$sys")
+    [ "$wanted" != "$(cat "$config")" ] || exit 0
+    systemctl stop kodi.service
+    printf '%s\n' "$wanted" > "$config.new"
+    mv -f "$config.new" "$config"
+    systemctl restart xorg.service
+    systemctl start kodi.service
+    ;;
+*)
+    echo "usage: $0 audio|switch" >&2
+    exit 2
+    ;;
+esac
