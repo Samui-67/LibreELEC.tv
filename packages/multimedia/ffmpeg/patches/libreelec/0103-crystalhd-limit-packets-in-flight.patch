@@ -1,0 +1,78 @@
+From: ION Legacy <ion-legacy@localhost>
+Subject: [PATCH] avcodec/crystalhd: limit the packets the card holds
+
+Each time no picture was ready the card got one more packet, and it never
+gave them back. After a seek in a YouTube video it held up to 206 packets,
+more than eight seconds. That is all Kodi has read ahead, so the video
+could not catch up with the sound any more, or stood still.
+
+--- a/libavcodec/crystalhd.c
++++ b/libavcodec/crystalhd.c
+@@ -80,6 +80,10 @@
+ #define INPUT_WAIT_MS 2000
+ /** Time without a new picture before the end of the stream is assumed */
+ #define DRAIN_WAIT_MS 300
++/** Packets the card may hold before a picture is waited for */
++#define MAX_IN_FLIGHT 32
++/** Time to wait for this picture before the card gets more packets */
++#define PICTURE_WAIT_MS 200
+ /** Step between fake timestamps passed to hardware in units of 100ns */
+ #define TIMESTAMP_UNIT 100000
+ 
+@@ -116,6 +120,9 @@
+     OpaqueList *head;
+     OpaqueList *tail;
+ 
++    /* Packets sent minus pictures returned */
++    int in_flight;
++
+     /* Last pts returned */
+     int64_t last_pts;
+ 
+@@ -319,6 +326,7 @@
+     /* Flush mode 4 flushes all software and hardware buffers. */
+     DtsFlushInput(priv->dev, 4);
+ 
++    priv->in_flight = 0;
+     priv->last_pts = AV_NOPTS_VALUE;
+     for (OpaqueList *node = priv->head; node; node = node->next)
+         node->flushed = 1;
+@@ -829,7 +837,11 @@
+ 
+     if (rec_ret == RET_ERROR)
+         return AVERROR_EXTERNAL;
+-    return got_frame ? 0 : AVERROR(EAGAIN);
++    if (!got_frame)
++        return AVERROR(EAGAIN);
++    if (priv->in_flight > 0)
++        priv->in_flight--;
++    return 0;
+ }
+ 
+ static int crystalhd_receive_frame(AVCodecContext *avctx, AVFrame *frame)
+@@ -866,8 +878,25 @@
+         av_usleep(1000);
+     }
+ 
++    /*
++     * The card takes far more packets than it needs. After a seek it got one
++     * more each time no picture was ready, up to eight seconds of video. The
++     * player then has no packets left to catch up with, and stays late. Some
++     * packets give no picture, so go on after a while.
++     */
++    if (!priv->draining && priv->in_flight >= MAX_IN_FLIGHT) {
++        for (wait_count = 0; wait_count < PICTURE_WAIT_MS; wait_count++) {
++            ret = crystalhd_get_ready_frame(avctx, frame);
++            if (ret != AVERROR(EAGAIN))
++                return ret;
++            av_usleep(1000);
++        }
++        priv->in_flight = MAX_IN_FLIGHT / 2;
++    }
++
+     if (!priv->draining) {
+         ret = crystalhd_decode_packet(avctx, pkt);
++        priv->in_flight++;
+         av_packet_unref(pkt);
+         if (ret < 0)
+             return ret == AVERROR(EAGAIN) ? AVERROR_EXTERNAL : ret;
