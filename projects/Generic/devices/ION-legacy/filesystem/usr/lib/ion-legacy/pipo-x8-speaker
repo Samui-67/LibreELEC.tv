@@ -1,0 +1,12 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# PiPO X8: route the sound card to the built-in speakers. Kodi opens the ALSA
+# device directly, so nothing else applies the UCM profile of the codec.
+set -eu
+dmi=${2:-/sys}/class/dmi/id
+is() { [ -r "$dmi/$1" ] && grep -qx "$2" "$dmi/$1"; }
+is bios_version 'X8' && is bios_date '08/10/2015' && is board_name 'Aptio CRB' || exit 0
+
+card=${1#controlC}
+printf '%s\n' "open hw:$card" 'set _verb HiFi' 'set _enadev Speaker' |
+    alsaucm -n -b -

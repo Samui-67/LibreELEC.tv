@@ -1,0 +1,6 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# After 90-alsa-restore.rules, whose generic mixer levels must not win.
+ACTION=="add", SUBSYSTEM=="sound", KERNEL=="controlC*", ATTRS{id}=="rt5640", RUN+="/usr/lib/ion-legacy/pipo-x8-speaker %k"
+# The firmware of this SDIO chip often fails to leave power save, which delays
+# every packet.
+ACTION=="add", SUBSYSTEM=="net", DRIVERS=="rtw88_8723bs", RUN+="/usr/sbin/iw dev $name set power_save off"

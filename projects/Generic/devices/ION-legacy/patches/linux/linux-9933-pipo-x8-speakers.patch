@@ -1,0 +1,73 @@
+From 0d582df41c711bd8f4eb37151004bbd62008f99e Mon Sep 17 00:00:00 2001
+From: ketchup67 <67842308+ketchup67@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 21:07:49 +0100
+Subject: [PATCH] ASoC: Intel: make the speakers of the PiPO X8 work
+
+The codec of the PiPO X8 stays silent with the SST driver, while the SOF
+driver delivers the samples. Its MCLK is not usable either: the output is
+garbled until the PLL runs from the bit clock. All DMI names of the machine
+are placeholders, so match the BIOS version and date as well.
+---
+ sound/hda/core/intel-dsp-config.c     | 17 +++++++++++++++++
+ sound/soc/intel/boards/bytcr_rt5640.c | 10 ++++++++++
+ 2 files changed, 27 insertions(+)
+
+diff --git a/sound/hda/core/intel-dsp-config.c b/sound/hda/core/intel-dsp-config.c
+index f0a44fd..0a01352 100644
+--- a/sound/hda/core/intel-dsp-config.c
++++ b/sound/hda/core/intel-dsp-config.c
+@@ -823,6 +823,19 @@ static const struct config_entry *snd_intel_acpi_dsp_find_config(const u8 acpi_h
+ 	return NULL;
+ }
+ 
++/* Devices whose codec stays silent with the SST driver */
++static const struct dmi_system_id acpi_sof_dmi_table[] = {
++	{	/* PiPO X8 */
++		.matches = {
++			DMI_EXACT_MATCH(DMI_BOARD_NAME, "Aptio CRB"),
++			/* The above is too generic, also match BIOS info */
++			DMI_EXACT_MATCH(DMI_BIOS_VERSION, "X8"),
++			DMI_EXACT_MATCH(DMI_BIOS_DATE, "08/10/2015"),
++		},
++	},
++	{}
++};
++
+ int snd_intel_acpi_dsp_driver_probe(struct device *dev, const u8 acpi_hid[ACPI_ID_LEN])
+ {
+ 	const struct config_entry *cfg;
+@@ -835,6 +848,10 @@ int snd_intel_acpi_dsp_driver_probe(struct device *dev, const u8 acpi_hid[ACPI_I
+ 			 SND_INTEL_DSP_DRIVER_LEGACY);
+ 	}
+ 
++	if (IS_ENABLED(CONFIG_SND_SOC_SOF_BAYTRAIL) &&
++	    dmi_check_system(acpi_sof_dmi_table))
++		return SND_INTEL_DSP_DRIVER_SOF;
++
+ 	/* find the configuration for the specific device */
+ 	cfg = snd_intel_acpi_dsp_find_config(acpi_hid,  acpi_config_table,
+ 					     ARRAY_SIZE(acpi_config_table));
+diff --git a/sound/soc/intel/boards/bytcr_rt5640.c b/sound/soc/intel/boards/bytcr_rt5640.c
+index 349493b..4a6217b 100644
+--- a/sound/soc/intel/boards/bytcr_rt5640.c
++++ b/sound/soc/intel/boards/bytcr_rt5640.c
+@@ -1028,6 +1028,16 @@ static const struct dmi_system_id byt_rt5640_quirk_table[] = {
+ 					BYT_RT5640_DIFF_MIC |
+ 					BYT_RT5640_MCLK_EN),
+ 	},
++	{	/* PiPO X8, without MCLK_EN because the codec gets no usable MCLK */
++		.matches = {
++			DMI_EXACT_MATCH(DMI_BOARD_NAME, "Aptio CRB"),
++			/* The above is too generic, also match BIOS info */
++			DMI_EXACT_MATCH(DMI_BIOS_VERSION, "X8"),
++			DMI_EXACT_MATCH(DMI_BIOS_DATE, "08/10/2015"),
++		},
++		.driver_data = (void *)(BYTCR_INPUT_DEFAULTS |
++					BYT_RT5640_SSP0_AIF1),
++	},
+ 	{	/* Pipo W4 */
+ 		.matches = {
+ 			DMI_EXACT_MATCH(DMI_BOARD_VENDOR, "AMI Corporation"),
+-- 
+2.47.3
+
