@@ -222,6 +222,19 @@ elif { [ "$count" -gt 1 ] || [ "$profile" = nvidia-nouveau ] || [ "$radeon_ddx" 
     mv -f "$tmp" "$generated"
     tmp=
 fi
+# PiPO X8 touch PC: rotated panel, or HDMI alone when a TV is connected.
+if [ -z "$generated" ] && [ "$profile:$count" = intel-mesa:1 ] &&
+   [ "${ION_GPU_BOOT_ONLY:-0}" != 1 ]; then
+    tmp=$(mktemp /run/libreelec/.ion-xorg.XXXXXXXX)
+    if /usr/lib/ion-legacy/pipo-x8-config > "$tmp"; then
+        generated=/run/libreelec/ion-xorg.conf
+        chmod 644 "$tmp"
+        mv -f "$tmp" "$generated"
+    else
+        rm -f "$tmp"
+    fi
+    tmp=
+fi
 if [ "$stack" = nvidia-legacy ]; then
     if [ -d /sys/module/nouveau ]; then
         echo 'ION: refusing to load NVIDIA 340 while Nouveau is present' >&2

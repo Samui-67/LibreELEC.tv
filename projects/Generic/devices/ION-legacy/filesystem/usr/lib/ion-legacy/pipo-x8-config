@@ -1,0 +1,49 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# PiPO X8: print an Xorg configuration for either the built-in panel or HDMI.
+# Its DMI names are placeholders, so only the BIOS identifies the machine.
+set -eu
+sys=${1:-/sys}
+dmi=$sys/class/dmi/id
+is() { [ -r "$dmi/$1" ] && grep -qx "$2" "$dmi/$1"; }
+is bios_version 'X8' && is bios_date '08/10/2015' && is board_name 'Aptio CRB' &&
+    [ -d "$sys/bus/i2c/devices/i2c-GDIX1001:00" ] || exit 1
+
+hdmi=no
+for status in "$sys"/class/drm/card*-HDMI-A-*/status; do
+    [ -r "$status" ] && grep -qx connected "$status" && hdmi=yes
+done
+
+cat <<'EOF_DEVICE'
+Section "Device"
+    Identifier "Card0"
+    Driver "modesetting"
+EndSection
+EOF_DEVICE
+if [ "$hdmi" = yes ]; then
+    # The dark panel must not react to touch while a TV is in use.
+    cat <<'EOF_HDMI'
+Section "Monitor"
+    Identifier "DSI-1"
+    Option "Enable" "false"
+EndSection
+Section "InputClass"
+    Identifier "PiPO X8 touchscreen off"
+    MatchProduct "Goodix Capacitive TouchScreen"
+    Option "Ignore" "on"
+EndSection
+EOF_HDMI
+else
+    cat <<'EOF_PANEL'
+Section "Monitor"
+    Identifier "DSI-1"
+    Option "Rotate" "right"
+EndSection
+Section "InputClass"
+    Identifier "PiPO X8 touchscreen"
+    MatchProduct "Goodix Capacitive TouchScreen"
+    MatchIsTouchscreen "on"
+    Option "TransformationMatrix" "0 1 0  -1 0 1  0 0 1"
+EndSection
+EOF_PANEL
+fi
