@@ -47,7 +47,7 @@
 | AMD Ryzen 5 2400G (Vega 11) | [4K HDR10, HEVC Main10 and Flatpak switching](docs/ion-legacy/U459-HDR-FLATPAK-ACCEPTANCE.md), 4K Blu-ray with menu, see below |
 | Firebat Ryzen 7 | Works (maintainer report) |
 | HP EliteBook 2530p | Live TV, Flatpak apps and sound (maintainer report) |
-| Gateway LT3108c (Athlon X2 L310, Radeon X1270, Crystal HD) | HD TV and 1080p films, confirmed with the 2026.12.28 image, see below |
+| Gateway LT3108c (Athlon X2 L310, Radeon X1270, Crystal HD) | HD TV, 1080p films and sound, confirmed with the 2026.12.28 image, see below |
 
 Not every function has been tested on every PC. More Intel, NVIDIA and Nouveau paths are included but still wait for a test on real hardware.
 
