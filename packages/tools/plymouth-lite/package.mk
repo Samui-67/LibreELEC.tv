@@ -37,6 +37,7 @@ makeinstall_init() {
       die "Invalid ION boot artwork"
 
     install -Dm644 "${device_dir}/splash/splash-boot.png" "${INSTALL}/splash/splash-boot.png"
+    install -Dm644 "${device_dir}/splash/splash-boot-right.png" "${INSTALL}/splash/splash-boot-right.png"
     install -Dm644 "${device_dir}/splash/splash.conf" "${INSTALL}/splash/splash.conf"
 
     cmp -s "${device_dir}/splash/splash-boot.png" "${INSTALL}/splash/splash-boot.png" ||
