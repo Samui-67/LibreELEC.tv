@@ -19,8 +19,9 @@
 - **Broadcom-Crystal-HD-Karten funktionieren wieder**, mit aktuellem Kernel und FFmpeg, für Laptops, deren Grafikchip kein HD-Video entschlüsseln kann
 - **4K mit HDR10, schaltet sich von selbst ein**, wo die Hardware es kann, siehe [unten](#4k-und-hdr10)
 - **Blu-ray-Menüs und Blu-ray 3D eingebaut**, siehe [unten](#blu-ray-menüs-und-3d)
-- Chrome, Firefox, VacuumTube und RetroArch als zusätzliche Flatpak-Apps, mit Rückkehr zu Kodi
+- Chrome, Firefox, VacuumTube und RetroArch als zusätzliche Flatpak-Apps, mit Rückkehr zu Kodi. Die Starter sind enthalten: anwählen und bestätigen, dann wird die App geladen und installiert
 - Spiele für RetroArch einfach in einen Ordner je Konsole legen, siehe [unten](#retroarch)
+- Touch-Oberfläche CarPc-Carbon in sechs Farben für kleine Touch-PCs, siehe [unten](#pipo-x8-und-die-touch-oberfläche)
 - Offizielle Add-on-Quellen von Kodi und LibreELEC
 - Komprimierter Arbeitsspeicher (ZRAM) für PCs mit wenig RAM
 
@@ -48,6 +49,7 @@
 | Firebat Ryzen 7 | Läuft (Angabe des Betreuers) |
 | HP EliteBook 2530p | Live-TV, Flatpak-Apps und Ton (Angabe des Betreuers) |
 | Gateway LT3108c (Athlon X2 L310, Radeon X1270, Crystal HD) | HD-Fernsehen, 1080p-Filme und Ton, siehe unten. Läuft mit dem Image 2026.12.30 (Angabe des Betreuers) |
+| PiPO X8 (Atom Z3735F, 7-Zoll-Touchscreen, 2 GB RAM) | Touch, Lautsprecher, WLAN, HDMI, Fernsehen und Flatpak-Apps (Angabe des Betreuers), siehe [unten](#pipo-x8-und-die-touch-oberfläche) |
 
 Nicht jede Funktion wurde auf jedem PC geprüft. Weitere Wege für Intel, NVIDIA und Nouveau sind eingebaut, warten aber noch auf einen Test an echter Hardware.
 
@@ -76,6 +78,16 @@ Der Gateway LT3108c hat einen Zweikern-Prozessor mit 1,2 GHz und einen Grafikchi
 | VC-1 | Crystal-HD-Karte | eingebaut, noch nicht getestet |
 | Fernsehen mit Halbbildern (1080i) | Prozessor | noch nicht beschleunigt |
 | YouTube in VacuumTube | Prozessor | **nicht flüssig**, braucht einen schnelleren PC |
+
+### PiPO X8 und die Touch-Oberfläche
+
+Der PiPO X8 ist ein kleiner PC mit eingebautem 7-Zoll-Touchscreen (1280x800). Er startet vom Stick oder vom internen Speicher, und das Bild steht richtig herum. Steckt man ein HDMI-Kabel ein, wechseln Bild und Ton auf den Fernseher; zieht man es ab, kommen sie auf den kleinen Bildschirm zurück.
+
+Eine neue Installation auf diesem PC startet mit dem Skin **CarPc-Carbon**. Im Kreis der Startseite läuft das Video oder bei Musik ein Visualizer, und ein Knopf wechselt die Farbe: Blau, Grün, Rot, Orange, Violett oder Weiß. Alle anderen PCs behalten die normale Kodi-Oberfläche. Dort lässt sich der Skin unter Einstellungen > Benutzeroberfläche > Skin auswählen.
+
+Der Skin stammt von [idorel77](https://github.com/idorel77/CarPc-Carbon-K18) und baut auf Estouchy auf, dem Touch-Skin von Kodi. Er ist frei unter der Lizenz [CC BY-SA 3.0 US](https://creativecommons.org/licenses/by-sa/3.0/us/). Unsere Fassung ist verändert und bleibt unter derselben Lizenz.
+
+Wer bei einer älteren Installation nur `KERNEL` und `SYSTEM` austauscht, ergänzt in `EFI/BOOT/grub.cfg` die Zeile `set gfxpayload=1920x1080,1280x720,auto`. Sonst steht das erste Startbild gedreht.
 
 ## 4K und HDR10
 
@@ -170,6 +182,7 @@ Der Code dieser Menschen und Projekte steckt in diesem Fork. Viele Namen stehen 
 | Mesa und Intel-Grafik | Dave Airlie, Piero-93, Yogesh Tyagi (meta-intel) |
 | Controller und Fernbedienungen | OUYA, Gregorios Leach, Lukas Rusak, Stefan Saraev, David Dillow, Matt DeVillier, [Kodi controller topology project](https://github.com/kodi-game/controller-topology-project) |
 | Apps und Spiele | Rudi Heitbaum (Flatpak-Add-on von LibreELEC), [Flathub](https://flathub.org), [RetroArch und libretro](https://www.libretro.com) |
+| Touch-Skin CarPc-Carbon | [idorel77](https://github.com/idorel77/CarPc-Carbon-K18), Team Kodi (Estouchy) |
 | Intel-Ton-Firmware | [Sound Open Firmware](https://github.com/thesofproject/sof-bin) |
 
 **Besonderer Dank an chewitt vom LibreELEC-Team für Rat, Hinweise und Geduld im Forum.**
