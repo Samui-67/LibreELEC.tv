@@ -99,7 +99,7 @@ The system recognises the PiPO X8 by its BIOS data. All three values must match,
 - **The skin** is only chosen when there are no Kodi settings yet. For a stick used on several PCs the first start decides: started on the PiPO X8 first, the touch skin also appears on the other PCs until you change it. Started on another PC first, select the skin by hand on the PiPO X8. An existing installation keeps its look after an update.
 - **A PiPO X8 with another BIOS** is not recognised. Its picture may be turned and the speakers may stay silent. Please open an issue with the three values, then it can be added.
 
-The sound chip of this PC sometimes stops reporting its position. The driver now notices this and restarts the sound, so you may rarely hear a very short gap.
+The clock in the sound chip of this PC starts again at zero every 224 seconds, and its firmware loses count. The sound then used to hang. The driver now does the counting. If the chip ever stops anyway, the driver restarts the sound after a very short gap.
 
 If you replace only `KERNEL` and `SYSTEM` of an older installation, add the line `set gfxpayload=1920x1080,1280x720,auto` to `EFI/BOOT/grub.cfg`. Otherwise the first boot picture is turned.
 

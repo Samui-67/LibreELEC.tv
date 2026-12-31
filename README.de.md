@@ -99,7 +99,7 @@ Das System erkennt den PiPO X8 an seinen BIOS-Angaben. Alle drei Werte müssen s
 - **Der Skin** wird nur ausgewählt, wenn es noch keine Kodi-Einstellungen gibt. Bei einem Stick für mehrere PCs entscheidet der erste Start: Läuft er zuerst am PiPO X8, erscheint der Touch-Skin auch auf den anderen PCs, bis man ihn umstellt. Läuft er zuerst an einem anderen PC, wählt man den Skin am PiPO X8 von Hand aus. Eine vorhandene Installation behält nach dem Update ihr Aussehen.
 - **Ein PiPO X8 mit anderem BIOS** wird nicht erkannt. Dann kann das Bild gedreht sein und die Lautsprecher können stumm bleiben. Bitte ein Issue mit den drei Werten öffnen, dann lässt er sich ergänzen.
 
-Der Soundchip dieses PCs meldet manchmal seine Position nicht mehr. Der Treiber merkt das jetzt und startet den Ton neu. Selten ist deshalb eine ganz kurze Lücke zu hören.
+Die Uhr im Soundchip dieses PCs beginnt alle 224 Sekunden wieder bei null, und seine Firmware verzählt sich dabei. Der Ton blieb dann hängen. Jetzt zählt der Treiber mit. Bleibt der Chip doch einmal stehen, startet der Treiber den Ton nach einer ganz kurzen Lücke neu.
 
 Wer bei einer älteren Installation nur `KERNEL` und `SYSTEM` austauscht, ergänzt in `EFI/BOOT/grub.cfg` die Zeile `set gfxpayload=1920x1080,1280x720,auto`. Sonst steht das erste Startbild gedreht.
 
