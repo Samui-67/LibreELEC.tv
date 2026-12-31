@@ -1,0 +1,35 @@
+From 2cdca250104d22534178aaad0a25f76db5c9e862 Mon Sep 17 00:00:00 2001
+From: ketchup67 <67842308+ketchup67@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 13:51:46 +0100
+Subject: [PATCH] ASoC: SOF: pcm: reset the stream position in prepare
+
+The position is only cleared when the PCM is opened. A stream which is
+restarted after an xrun starts with the last position of the previous run.
+With a low start threshold it looks empty at once, so it stops with
+another xrun before the first position update arrives, and this repeats
+forever. Clear the position whenever the stream is prepared.
+---
+ sound/soc/sof/pcm.c | 7 +++++++
+ 1 file changed, 7 insertions(+)
+
+diff --git a/sound/soc/sof/pcm.c b/sound/soc/sof/pcm.c
+index a8f49ba..d0fd591 100644
+--- a/sound/soc/sof/pcm.c
++++ b/sound/soc/sof/pcm.c
+@@ -378,6 +378,13 @@ static int sof_pcm_prepare(struct snd_soc_component *component,
+ 
+ 	spcm_dbg(spcm, substream->stream, "Entry: prepare\n");
+ 
++	/*
++	 * Forget the position of the previous run. Otherwise a stream which is
++	 * restarted after an xrun looks empty at once and stops again.
++	 */
++	spcm->stream[substream->stream].posn.host_posn = 0;
++	spcm->stream[substream->stream].posn.dai_posn = 0;
++
+ 	if (spcm->prepared[substream->stream]) {
+ 		if (!spcm->pending_stop[substream->stream])
+ 			return 0;
+-- 
+2.47.3
+
