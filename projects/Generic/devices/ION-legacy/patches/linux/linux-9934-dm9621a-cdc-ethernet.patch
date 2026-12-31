@@ -1,0 +1,59 @@
+From 93171ad8e235d98a58e921af9631788802e1aa6d Mon Sep 17 00:00:00 2001
+From: ketchup67 <67842308+ketchup67@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 08:50:29 +0100
+Subject: [PATCH] net: usb: dm9601: leave a DM9621A in CDC mode to cdc_ether
+
+A DM9621A (0a46:1269) that enumerates as a CDC ethernet device sends plain
+ethernet frames. dm9601 takes the start of each frame for its status header
+and drops everything as a receive error, so the link is up but DHCP never
+gets an answer. The adapter works with cdc_ether.
+---
+ drivers/net/usb/dm9601.c | 20 ++++++++++++++++++++
+ 1 file changed, 20 insertions(+)
+
+diff --git a/drivers/net/usb/dm9601.c b/drivers/net/usb/dm9601.c
+index c8e0f88..4457bf0 100644
+--- a/drivers/net/usb/dm9601.c
++++ b/drivers/net/usb/dm9601.c
+@@ -19,6 +19,7 @@
+ #include <linux/mii.h>
+ #include <linux/usb.h>
+ #include <linux/crc32.h>
++#include <linux/usb/cdc.h>
+ #include <linux/usb/usbnet.h>
+ #include <linux/slab.h>
+ 
+@@ -335,11 +336,30 @@ static const struct net_device_ops dm9601_netdev_ops = {
+ 	.ndo_set_mac_address	= dm9601_set_mac_address,
+ };
+ 
++/* A dm9621a strapped to CDC mode sends plain ethernet frames */
++static bool dm9601_is_cdc(struct usb_device *udev)
++{
++	struct usb_interface *ctrl = usb_ifnum_to_if(udev, 0);
++	struct usb_interface_descriptor *desc;
++
++	if (le16_to_cpu(udev->descriptor.idVendor) != 0x0a46 ||
++	    le16_to_cpu(udev->descriptor.idProduct) != 0x1269 || !ctrl)
++		return false;
++
++	desc = &ctrl->altsetting[0].desc;
++	return desc->bInterfaceClass == USB_CLASS_COMM &&
++	       desc->bInterfaceSubClass == USB_CDC_SUBCLASS_ETHERNET;
++}
++
+ static int dm9601_bind(struct usbnet *dev, struct usb_interface *intf)
+ {
+ 	int ret;
+ 	u8 mac[ETH_ALEN], id;
+ 
++	/* leave it to cdc_ether */
++	if (dm9601_is_cdc(dev->udev))
++		return -ENODEV;
++
+ 	ret = usbnet_get_endpoints(dev, intf);
+ 	if (ret)
+ 		goto out;
+-- 
+2.47.3
+
