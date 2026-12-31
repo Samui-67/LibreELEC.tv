@@ -1,0 +1,26 @@
+2.1.0 (ION Legacy and Beyond, 31.12.2026)
+- colour button: borders, circle and background in six colours
+- new colours orange and violet
+- visualizer inside the circle of the home screen
+- removed seasonal themes, fonts, animations, the intro and photos
+- own pictures for the TV and music backgrounds
+Based on CarPc-Carbon 2.0.7 by idorel77, CC BY-SA 3.0 US (unchanged licence)
+
+2.0.8 (ION Legacy and Beyond, 30.12.2026)
+- adapted to Kodi 22: favourites window, slider dialog, weather and Android calls
+- German labels, larger system information, TV icon for button 2
+- large clock for the Bing screensaver
+- channel group selection in the TV and radio menu
+- live picture inside the circle of the home screen
+Based on CarPc-Carbon 2.0.7 by idorel77, CC BY-SA 3.0 US (unchanged licence)
+
+
+V1.0.0
+- Initial release
+
+V0.0.1
+- Initial beta
+
+V0.0.0
+- XML from re-touched
+- Graphics from Estuary

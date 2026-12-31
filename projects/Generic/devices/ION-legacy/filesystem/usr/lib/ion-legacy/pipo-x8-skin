@@ -1,0 +1,43 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# PiPO X8: start a new installation with the touch skin. An existing Kodi
+# profile is never changed.
+set -eu
+dmi=${ION_SYS:-/sys}/class/dmi/id
+userdata=${ION_USERDATA:-/storage/.kodi/userdata}
+skin=skin.CarPc-Carbon
+is() { [ -r "$dmi/$1" ] && grep -qx "$2" "$dmi/$1"; }
+is bios_version 'X8' && is bios_date '08/10/2015' && is board_name 'Aptio CRB' || exit 0
+[ ! -e "$userdata/guisettings.xml" ] || exit 0
+[ -d "${ION_ADDONS:-/usr/share/kodi/addons}/$skin" ] || exit 0
+
+if [ ! -e "$userdata/addon_data/$skin/settings.xml" ]; then
+    mkdir -p "$userdata/addon_data/$skin"
+    cat > "$userdata/addon_data/$skin/settings.xml" <<EOF
+<settings>
+    <setting id="usecustomlabelbutton2" type="bool">true</setting>
+    <setting id="CustomLabelButton2" type="string">Live TV</setting>
+    <setting id="usecustomactionbutton2" type="bool">true</setting>
+    <setting id="CustomActionButton2" type="string">ActivateWindow(TVChannels)</setting>
+    <setting id="usecustomactionbutton3" type="bool">true</setting>
+    <setting id="CustomActionButton3" type="string">ActivateWindow(RadioChannels)</setting>
+    <setting id="hidehomebuttonapps" type="bool">true</setting>
+    <setting id="hidehomebuttonrecentalbums" type="bool">true</setting>
+    <setting id="hidehomebuttonrecentmovie" type="bool">true</setting>
+    <setting id="hidevideobackground" type="bool">true</setting>
+    <setting id="hidevizbackground" type="bool">true</setting>
+    <setting id="hidedaynight" type="bool">true</setting>
+</settings>
+EOF
+fi
+
+cat > "$userdata/guisettings.xml.new" <<EOF
+<settings version="2">
+    <general>
+        <settinglevel>2</settinglevel>
+    </general>
+    <setting id="lookandfeel.skin">$skin</setting>
+    <setting id="musicplayer.visualisation">visualization.spectrum</setting>
+</settings>
+EOF
+mv "$userdata/guisettings.xml.new" "$userdata/guisettings.xml"

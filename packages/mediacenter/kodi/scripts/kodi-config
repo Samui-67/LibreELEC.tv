@@ -22,6 +22,11 @@ if [ ! -f $KODI_ROOT/userdata/sources.xml ]; then
   fi
 fi
 
+# A new installation on a PiPO X8 starts with the touch skin.
+if [ -x /usr/lib/ion-legacy/pipo-x8-skin ] && [ "$BOOT_STATE" != "SAFE" ]; then
+  /usr/lib/ion-legacy/pipo-x8-skin
+fi
+
 # common setup guisettings
 if [ ! -f $KODI_ROOT/userdata/guisettings.xml ]; then
   if [ -f /usr/share/kodi/config/guisettings.xml ]; then
