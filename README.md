@@ -83,9 +83,23 @@ The Gateway LT3108c has a dual-core processor with 1.2 GHz and a graphics chip t
 
 The PiPO X8 is a small PC with a built-in 7" touch screen (1280x800). It starts from the stick or from its internal storage, with the picture the right way round. Plug in an HDMI cable and picture and sound move to the TV, unplug it and they return to the small screen.
 
-A new installation on this PC starts with the skin **CarPc-Carbon**. Video or a music visualizer runs inside the circle of the home screen, and a button changes the colour: blue, green, red, orange, violet or white. All other PCs keep the normal Kodi surface. The skin can be selected there under Settings > Interface > Skin.
+A new installation on this PC starts with the skin **CarPc-Carbon**. Video or a music visualizer runs inside the circle of the home screen, and a button changes the colour: blue, green, red, orange, violet or white. On all other PCs a new installation starts with the normal Kodi surface. The skin can be selected there under Settings > Interface > Skin.
 
 The skin was made by [idorel77](https://github.com/idorel77/CarPc-Carbon-K18) and is based on Estouchy, the touch skin of Kodi. It is free under [CC BY-SA 3.0 US](https://creativecommons.org/licenses/by-sa/3.0/us/). Our version is changed and stays under the same licence.
+
+The system recognises the PiPO X8 by its BIOS data. All three values must match, because the board name alone is only a placeholder that other devices use as well:
+
+| Value | PiPO X8 | File |
+| --- | --- | --- |
+| Board name | `Aptio CRB` | `/sys/class/dmi/id/board_name` |
+| BIOS version | `X8` | `/sys/class/dmi/id/bios_version` |
+| BIOS date | `08/10/2015` | `/sys/class/dmi/id/bios_date` |
+
+- **Picture, touch and speakers** are set up at every start, no matter where the stick was used before. Nothing is turned on other PCs or on a TV connected by HDMI. The BIOS logo and the boot menu of the BIOS stay turned.
+- **The skin** is only chosen when there are no Kodi settings yet. For a stick used on several PCs the first start decides: started on the PiPO X8 first, the touch skin also appears on the other PCs until you change it. Started on another PC first, select the skin by hand on the PiPO X8. An existing installation keeps its look after an update.
+- **A PiPO X8 with another BIOS** is not recognised. Its picture may be turned and the speakers may stay silent. Please open an issue with the three values, then it can be added.
+
+The sound chip of this PC sometimes stops reporting its position. The driver now notices this and restarts the sound, so you may rarely hear a very short gap.
 
 If you replace only `KERNEL` and `SYSTEM` of an older installation, add the line `set gfxpayload=1920x1080,1280x720,auto` to `EFI/BOOT/grub.cfg`. Otherwise the first boot picture is turned.
 

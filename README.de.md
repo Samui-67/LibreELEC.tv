@@ -83,9 +83,23 @@ Der Gateway LT3108c hat einen Zweikern-Prozessor mit 1,2 GHz und einen Grafikchi
 
 Der PiPO X8 ist ein kleiner PC mit eingebautem 7-Zoll-Touchscreen (1280x800). Er startet vom Stick oder vom internen Speicher, und das Bild steht richtig herum. Steckt man ein HDMI-Kabel ein, wechseln Bild und Ton auf den Fernseher; zieht man es ab, kommen sie auf den kleinen Bildschirm zurück.
 
-Eine neue Installation auf diesem PC startet mit dem Skin **CarPc-Carbon**. Im Kreis der Startseite läuft das Video oder bei Musik ein Visualizer, und ein Knopf wechselt die Farbe: Blau, Grün, Rot, Orange, Violett oder Weiß. Alle anderen PCs behalten die normale Kodi-Oberfläche. Dort lässt sich der Skin unter Einstellungen > Benutzeroberfläche > Skin auswählen.
+Eine neue Installation auf diesem PC startet mit dem Skin **CarPc-Carbon**. Im Kreis der Startseite läuft das Video oder bei Musik ein Visualizer, und ein Knopf wechselt die Farbe: Blau, Grün, Rot, Orange, Violett oder Weiß. Auf allen anderen PCs startet eine neue Installation mit der normalen Kodi-Oberfläche. Dort lässt sich der Skin unter Einstellungen > Benutzeroberfläche > Skin auswählen.
 
 Der Skin stammt von [idorel77](https://github.com/idorel77/CarPc-Carbon-K18) und baut auf Estouchy auf, dem Touch-Skin von Kodi. Er ist frei unter der Lizenz [CC BY-SA 3.0 US](https://creativecommons.org/licenses/by-sa/3.0/us/). Unsere Fassung ist verändert und bleibt unter derselben Lizenz.
+
+Das System erkennt den PiPO X8 an seinen BIOS-Angaben. Alle drei Werte müssen stimmen, denn der Name der Hauptplatine ist nur ein Platzhalter, den auch andere Geräte haben:
+
+| Angabe | PiPO X8 | Datei |
+| --- | --- | --- |
+| Hauptplatine | `Aptio CRB` | `/sys/class/dmi/id/board_name` |
+| BIOS-Version | `X8` | `/sys/class/dmi/id/bios_version` |
+| BIOS-Datum | `08/10/2015` (10. August 2015) | `/sys/class/dmi/id/bios_date` |
+
+- **Bild, Touch und Lautsprecher** werden bei jedem Start eingerichtet, egal wo der Stick vorher benutzt wurde. Auf anderen PCs und auf einem Fernseher am HDMI-Kabel wird nichts gedreht. Das BIOS-Logo und das Startmenü des BIOS bleiben gedreht.
+- **Der Skin** wird nur ausgewählt, wenn es noch keine Kodi-Einstellungen gibt. Bei einem Stick für mehrere PCs entscheidet der erste Start: Läuft er zuerst am PiPO X8, erscheint der Touch-Skin auch auf den anderen PCs, bis man ihn umstellt. Läuft er zuerst an einem anderen PC, wählt man den Skin am PiPO X8 von Hand aus. Eine vorhandene Installation behält nach dem Update ihr Aussehen.
+- **Ein PiPO X8 mit anderem BIOS** wird nicht erkannt. Dann kann das Bild gedreht sein und die Lautsprecher können stumm bleiben. Bitte ein Issue mit den drei Werten öffnen, dann lässt er sich ergänzen.
+
+Der Soundchip dieses PCs meldet manchmal seine Position nicht mehr. Der Treiber merkt das jetzt und startet den Ton neu. Selten ist deshalb eine ganz kurze Lücke zu hören.
 
 Wer bei einer älteren Installation nur `KERNEL` und `SYSTEM` austauscht, ergänzt in `EFI/BOOT/grub.cfg` die Zeile `set gfxpayload=1920x1080,1280x720,auto`. Sonst steht das erste Startbild gedreht.
 
