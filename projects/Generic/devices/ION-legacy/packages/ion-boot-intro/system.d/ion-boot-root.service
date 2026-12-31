@@ -1,0 +1,17 @@
+[Unit]
+Description=Hold the last boot picture until Kodi appears
+After=xorg.service
+PartOf=xorg.service
+ConditionPathExists=/run/ion-boot-intro/state
+ConditionPathExists=!/run/ion-boot-intro/shown
+
+[Service]
+Type=simple
+Environment=DISPLAY=:0
+ExecStartPre=/usr/bin/touch /run/ion-boot-intro/shown
+ExecStart=/usr/bin/ion-boot-root
+SuccessExitStatus=1
+TimeoutStopSec=1
+
+[Install]
+WantedBy=graphical.target

@@ -3,7 +3,7 @@ PKG_NAME="ion-boot-intro"
 PKG_VERSION="1.0"
 PKG_LICENSE="GPL-2.0-or-later"
 PKG_DEPENDS_INIT="toolchain gcc:init nasm:host"
-PKG_DEPENDS_TARGET="toolchain nasm:host"
+PKG_DEPENDS_TARGET="toolchain nasm:host libX11"
 PKG_DEPENDS_UNPACK="ffmpeg"
 PKG_LONGDESC="Animated boot splash that adapts to the boot time of each PC."
 PKG_TOOLCHAIN="manual"
@@ -41,12 +41,18 @@ makeinstall_init() {
 
 make_target() {
   build_player target
+  ${CC} ${CFLAGS} -Wall -I.ffmpeg-target -o ion-boot-root ion-boot-root.c \
+    .ffmpeg-target/libavcodec/libavcodec.a .ffmpeg-target/libavutil/libavutil.a \
+    ${LDFLAGS} -lX11 -lm
 }
 
 makeinstall_target() {
   install -Dm755 ion-boot-intro.target ${INSTALL}/usr/bin/ion-boot-intro
+  install -Dm755 ion-boot-root ${INSTALL}/usr/bin/ion-boot-root
+  install -Dm644 final.h264 ${INSTALL}/usr/share/ion-boot-intro/final.h264
 }
 
 post_install() {
   enable_service ion-boot-intro.service
+  enable_service ion-boot-root.service
 }

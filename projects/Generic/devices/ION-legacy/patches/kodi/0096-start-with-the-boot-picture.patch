@@ -1,0 +1,58 @@
+From: ION Legacy <noreply@github.com>
+Subject: [PATCH] X11: open the first window with the last boot picture
+
+The window is black until the first frame is drawn, which breaks the
+transition from the boot animation to the splash of Kodi.
+
+---
+--- a/xbmc/windowing/X11/WinSystemX11.cpp
++++ b/xbmc/windowing/X11/WinSystemX11.cpp
+@@ -746,6 +746,39 @@
+                      EnterWindowMask | LeaveWindowMask | ExposureMask;
+     unsigned long mask = CWBackPixel | CWBorderPixel | CWColormap | CWOverrideRedirect | CWEventMask;
+ 
++    // Start with the last picture of the boot animation instead of black. The
++    // property exists only until Kodi is up for the first time.
++    Pixmap splash = None;
++    const Atom splashAtom = XInternAtom(m_dpy, "_ION_SPLASH_PIXMAP", True);
++    if (fullscreen && splashAtom != None)
++    {
++      Atom type;
++      int format;
++      unsigned long items, left;
++      unsigned char* data = nullptr;
++      if (XGetWindowProperty(m_dpy, RootWindow(m_dpy, vi->screen), splashAtom, 0, 1, False,
++                             XA_PIXMAP, &type, &format, &items, &left, &data) == Success &&
++          data)
++      {
++        if (type == XA_PIXMAP && format == 32 && items == 1)
++          splash = *reinterpret_cast<Pixmap*>(data);
++        XFree(data);
++      }
++      Window root;
++      int px, py;
++      unsigned int pw = 0, ph = 0, border, depth = 0;
++      if (splash != None &&
++          (!XGetGeometry(m_dpy, splash, &root, &px, &py, &pw, &ph, &border, &depth) ||
++           static_cast<int>(pw) != width || static_cast<int>(ph) != height ||
++           static_cast<int>(depth) != vi->depth))
++        splash = None;
++    }
++    if (splash != None)
++    {
++      swa.background_pixmap = splash;
++      mask = (mask & ~CWBackPixel) | CWBackPixmap;
++    }
++
+     m_mainWindow = XCreateWindow(m_dpy, RootWindow(m_dpy, vi->screen),
+                     x0, y0, width, height, 0, vi->depth,
+                     InputOutput, vi->visual,
+@@ -755,6 +788,8 @@
+     swa.border_pixel = 0;
+     swa.event_mask = ExposureMask;
+     mask = CWBackPixel | CWBorderPixel | CWColormap | CWOverrideRedirect | CWColormap | CWEventMask;
++    if (splash != None)
++      mask = (mask & ~CWBackPixel) | CWBackPixmap;
+ 
+     m_glWindow = XCreateWindow(m_dpy, m_mainWindow,
+                     0, 0, width, height, 0, vi->depth,
