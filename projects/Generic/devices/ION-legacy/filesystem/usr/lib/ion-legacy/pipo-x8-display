@@ -28,17 +28,21 @@ audio)
     sed -i -E "s#(<setting id=\"audiooutput.audiodevice\")[^>]*>ALSA:(@|default|(sysdefault|hdmi):CARD=(rt5640|Audio))[^<]*<#\1>ALSA:$device<#" "$settings"
     ;;
 switch)
-    # A game or browser owns the screen while Kodi is stopped.
-    until systemctl -q is-active kodi.service; do sleep 5; done
-    # A cable makes contact several times; take the state it settles on.
-    sleep 2
-    wanted=$("$layout" "$sys")
-    [ "$wanted" != "$(cat "$config")" ] || exit 0
-    systemctl stop kodi.service
-    printf '%s\n' "$wanted" > "$config.new"
-    mv -f "$config.new" "$config"
-    systemctl restart xorg.service
-    systemctl start kodi.service
+    # systemd drops a hotplug that arrives while this runs, so check again
+    # after every change until picture and cable match.
+    while :; do
+        # A game or browser owns the screen while Kodi is stopped.
+        until systemctl -q is-active kodi.service; do sleep 5; done
+        # A cable makes contact several times; take the state it settles on.
+        sleep 2
+        wanted=$("$layout" "$sys")
+        [ "$wanted" != "$(cat "$config")" ] || exit 0
+        systemctl stop kodi.service
+        printf '%s\n' "$wanted" > "$config.new"
+        mv -f "$config.new" "$config"
+        systemctl restart xorg.service
+        systemctl start kodi.service
+    done
     ;;
 *)
     echo "usage: $0 audio|switch" >&2
