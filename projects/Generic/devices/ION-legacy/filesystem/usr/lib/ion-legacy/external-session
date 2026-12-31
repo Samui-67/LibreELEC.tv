@@ -20,6 +20,7 @@ import uuid
 
 STATE = Path("/run/ion-legacy-external")
 KODI = "kodi.service"
+KODI_SETTINGS = Path("/storage/.kodi/userdata/guisettings.xml")
 MODE_RECOVERY_SECONDS = 8
 PRIVATE_CHROME_UNIT = "ion-chrome-private.service"
 PRIVATE_CHROME_USER = "ion-chrome"
@@ -144,6 +145,23 @@ def owned_modules(name):
             yield index
 
 
+def kodi_volume():
+    # Kodi applies its volume itself, so other programs would start at full
+    # level. Kodi maps its percentage to 60 dB, PulseAudio is cubic (65536 = 0 dB).
+    try:
+        text = KODI_SETTINGS.read_text(encoding="utf-8", errors="replace")
+        level = float(re.search(r"<fvolumelevel[^>]*>([0-9.]+)<", text)[1])
+    except (OSError, TypeError, ValueError):
+        level = 1
+    level = min(max(level, 0), 1)
+    return str(round(65536 * 10 ** (level - 1)) if level else 0)
+
+
+def set_volume(sink, volume):
+    if re.fullmatch(r"\d{1,5}", volume):
+        command("pactl", "set-sink-volume", sink, volume, check=False)
+
+
 def route_audio(state, device, rate, channels):
     args = ("pactl", "load-module", "module-alsa-sink", f"device={device}",
             f'sink_name={state["sink"]}', f"channels={channels}", f"rate={rate}")
@@ -161,6 +179,7 @@ def route_audio(state, device, rate, channels):
     command("pactl", "set-default-sink", state["sink"])
     if command("pactl", "get-default-sink").stdout.strip() != state["sink"]:
         raise RuntimeError("PulseAudio did not select the browser HDMI sink")
+    set_volume(state["sink"], kodi_volume())
     streams = {item["index"]: item for item in pulse_list("sink-inputs")}
     for index, client, _ in state["inputs"]:
         if index in streams and streams[index]["client"] == client:
@@ -304,6 +323,7 @@ def private_chrome_launch(argv):
                 "KODI_FLATPAK_PULSEAUDIO"):
         if key in os.environ:
             environment[key] = os.environ[key]
+    environment["ION_EXTERNAL_VOLUME"] = kodi_volume()
     if os.environ.get("KODI_KEYBOARD_LAYOUT"):
         environment["XKB_DEFAULT_LAYOUT"] = os.environ["KODI_KEYBOARD_LAYOUT"]
     options.extend("--setenv=" + key + "=" + value for key, value in environment.items())
@@ -354,6 +374,7 @@ def private_chrome_worker(argv):
                 if (pulse / "native").is_socket():
                     ready = command("pactl", "set-default-sink", "ion_hdmi", check=False)
                     if ready.returncode == 0:
+                        set_volume("ion_hdmi", os.environ.get("ION_EXTERNAL_VOLUME", "65536"))
                         break
                 if time.monotonic() >= deadline:
                     raise RuntimeError("Private PulseAudio did not open the HDMI sink")
@@ -452,6 +473,7 @@ def private_vacuumtube_launch(argv):
                 "KODI_FLATPAK_PULSEAUDIO", "ION_EXTERNAL_H264"):
         if key in os.environ:
             environment[key] = os.environ[key]
+    environment["ION_EXTERNAL_VOLUME"] = kodi_volume()
     if os.environ.get("KODI_KEYBOARD_LAYOUT"):
         environment["XKB_DEFAULT_LAYOUT"] = os.environ["KODI_KEYBOARD_LAYOUT"]
     options.extend("--setenv=" + key + "=" + value for key, value in environment.items())
@@ -506,6 +528,7 @@ def private_vacuumtube_worker(argv):
                 if (pulse / "native").is_socket():
                     ready = command("pactl", "set-default-sink", "ion_hdmi", check=False)
                     if ready.returncode == 0:
+                        set_volume("ion_hdmi", os.environ.get("ION_EXTERNAL_VOLUME", "65536"))
                         break
                 if time.monotonic() >= deadline:
                     raise RuntimeError("Private PulseAudio did not open the HDMI sink")
