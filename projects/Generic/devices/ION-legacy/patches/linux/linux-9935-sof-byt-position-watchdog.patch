@@ -1,0 +1,172 @@
+From ddd73c51e0bbf7980084a8b5819540a32627f6fe Mon Sep 17 00:00:00 2001
+From: ketchup67 <67842308+ketchup67@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 13:07:36 +0100
+Subject: [PATCH] ASoC: SOF: Intel: byt: restart a stream without position
+ updates
+
+On the PiPO X8 (Bay Trail-CR) the firmware sometimes stops sending the
+stream position while the DMA keeps running. The hardware pointer then
+stays where it is, the application waits forever and the speakers repeat
+the last buffer as a loud tone. Volume changes during playback trigger it
+within minutes.
+
+Watch the position updates on this platform. When they stay away for four
+periods, report an xrun, so that the application restarts the stream.
+---
+ sound/soc/sof/intel/byt.c |  1 +
+ sound/soc/sof/ipc3.c      |  3 +++
+ sound/soc/sof/pcm.c       | 46 +++++++++++++++++++++++++++++++++++++++
+ sound/soc/sof/sof-audio.h |  3 +++
+ sound/soc/sof/sof-priv.h  |  1 +
+ sound/soc/sof/topology.c  |  1 +
+ 6 files changed, 55 insertions(+)
+
+diff --git a/sound/soc/sof/intel/byt.c b/sound/soc/sof/intel/byt.c
+index 18208f7..c20e50f 100644
+--- a/sound/soc/sof/intel/byt.c
++++ b/sound/soc/sof/intel/byt.c
+@@ -154,6 +154,7 @@ static int byt_acpi_probe(struct snd_sof_dev *sdev)
+ 	/* TODO: add offsets */
+ 	sdev->mmio_bar = DSP_BAR;
+ 	sdev->mailbox_bar = DSP_BAR;
++	sdev->posn_watchdog = true;
+ 
+ 	/* IMR base - optional */
+ 	if (desc->resindex_imr_base == -1)
+diff --git a/sound/soc/sof/ipc3.c b/sound/soc/sof/ipc3.c
+index 85bb22b..4550332 100644
+--- a/sound/soc/sof/ipc3.c
++++ b/sound/soc/sof/ipc3.c
+@@ -885,6 +885,9 @@ static void ipc3_period_elapsed(struct snd_sof_dev *sdev, u32 msg_id)
+ 
+ 	memcpy(&stream->posn, &posn, sizeof(posn));
+ 
++	if (!spcm->pcm.compress && stream->substream->runtime)
++		snd_sof_pcm_posn_received(sdev, stream);
++
+ 	if (spcm->pcm.compress)
+ 		snd_sof_compr_fragment_elapsed(stream->cstream);
+ 	else if (stream->substream->runtime &&
+diff --git a/sound/soc/sof/pcm.c b/sound/soc/sof/pcm.c
+index b4305dc..a8f49ba 100644
+--- a/sound/soc/sof/pcm.c
++++ b/sound/soc/sof/pcm.c
+@@ -66,6 +66,47 @@ void snd_sof_pcm_period_elapsed(struct snd_pcm_substream *substream)
+ }
+ EXPORT_SYMBOL(snd_sof_pcm_period_elapsed);
+ 
++/*
++ * The firmware can stop reporting the position while its DMA keeps running,
++ * the last buffer then repeats forever. Report an xrun, so that the
++ * application restarts the stream.
++ */
++static void snd_sof_pcm_posn_timeout_work(struct work_struct *work)
++{
++	struct snd_sof_pcm_stream *sps =
++		container_of(to_delayed_work(work), struct snd_sof_pcm_stream,
++			     posn_timeout_work);
++
++	pr_warn_ratelimited("sof: no position from the DSP, restarting the stream\n");
++	snd_pcm_stop_xrun(sps->substream);
++}
++
++void snd_sof_pcm_init_posn_timeout_work(struct delayed_work *work)
++{
++	INIT_DELAYED_WORK(work, snd_sof_pcm_posn_timeout_work);
++}
++
++static void sof_pcm_posn_watchdog_start(struct snd_sof_dev *sdev,
++					struct snd_sof_pcm_stream *sps)
++{
++	struct snd_pcm_runtime *runtime = sps->substream->runtime;
++	unsigned int period_ms;
++
++	if (!sdev->posn_watchdog)
++		return;
++
++	period_ms = DIV_ROUND_UP(runtime->period_size * 1000, runtime->rate);
++	mod_delayed_work(system_highpri_wq, &sps->posn_timeout_work,
++			 msecs_to_jiffies(max(4 * period_ms, 200U)));
++}
++
++/* only rearm: a late message must not start the watchdog of a stopped stream */
++void snd_sof_pcm_posn_received(struct snd_sof_dev *sdev, struct snd_sof_pcm_stream *sps)
++{
++	if (delayed_work_pending(&sps->posn_timeout_work))
++		sof_pcm_posn_watchdog_start(sdev, sps);
++}
++
+ int
+ sof_pcm_setup_connected_widgets(struct snd_sof_dev *sdev, struct snd_soc_pcm_runtime *rtd,
+ 				struct snd_sof_pcm *spcm, struct snd_pcm_hw_params *params,
+@@ -309,6 +350,7 @@ static int sof_pcm_hw_free(struct snd_soc_component *component,
+ 	sof_widget_list_unprepare(sdev, spcm, substream->stream);
+ 
+ 	cancel_work_sync(&spcm->stream[substream->stream].period_elapsed_work);
++	cancel_delayed_work_sync(&spcm->stream[substream->stream].posn_timeout_work);
+ 
+ 	return ret;
+ }
+@@ -467,10 +509,14 @@ static int sof_pcm_trigger(struct snd_soc_component *component,
+ 		/* invoke platform trigger to start DMA only if pcm_ops is successful */
+ 		if (ipc_first && !ret)
+ 			snd_sof_pcm_platform_trigger(sdev, substream, cmd);
++		if (!ret)
++			sof_pcm_posn_watchdog_start(sdev, &spcm->stream[substream->stream]);
+ 		break;
+ 	case SNDRV_PCM_TRIGGER_SUSPEND:
+ 	case SNDRV_PCM_TRIGGER_PAUSE_PUSH:
+ 	case SNDRV_PCM_TRIGGER_STOP:
++		cancel_delayed_work(&spcm->stream[substream->stream].posn_timeout_work);
++
+ 		/* invoke platform trigger to stop DMA even if pcm_ops isn't set or if it failed */
+ 		if (!pcm_ops || !pcm_ops->platform_stop_during_hw_free)
+ 			snd_sof_pcm_platform_trigger(sdev, substream, cmd);
+diff --git a/sound/soc/sof/sof-audio.h b/sound/soc/sof/sof-audio.h
+index 6728793..20ae778 100644
+--- a/sound/soc/sof/sof-audio.h
++++ b/sound/soc/sof/sof-audio.h
+@@ -339,6 +339,7 @@ struct snd_sof_pcm_stream {
+ 	struct snd_pcm_substream *substream;
+ 	struct snd_compr_stream *cstream;
+ 	struct work_struct period_elapsed_work;
++	struct delayed_work posn_timeout_work;
+ 	struct snd_soc_dapm_widget_list *list; /* list of connected DAPM widgets */
+ 	bool d0i3_compatible; /* DSP can be in D0I3 when this pcm is opened */
+ 	bool pause_supported; /* PCM device supports PAUSE operation */
+@@ -642,6 +643,8 @@ struct snd_sof_pcm *snd_sof_find_spcm_comp(struct snd_soc_component *scomp,
+ 					   int *direction);
+ void snd_sof_pcm_period_elapsed(struct snd_pcm_substream *substream);
+ void snd_sof_pcm_init_elapsed_work(struct work_struct *work);
++void snd_sof_pcm_init_posn_timeout_work(struct delayed_work *work);
++void snd_sof_pcm_posn_received(struct snd_sof_dev *sdev, struct snd_sof_pcm_stream *sps);
+ int sof_pcm_setup_connected_widgets(struct snd_sof_dev *sdev, struct snd_soc_pcm_runtime *rtd,
+ 				    struct snd_sof_pcm *spcm, struct snd_pcm_hw_params *params,
+ 				    struct snd_sof_platform_stream_params *platform_params,
+diff --git a/sound/soc/sof/sof-priv.h b/sound/soc/sof/sof-priv.h
+index 560be58..c9a2c70 100644
+--- a/sound/soc/sof/sof-priv.h
++++ b/sound/soc/sof/sof-priv.h
+@@ -626,6 +626,7 @@ struct snd_sof_dev {
+ 	struct list_head dfsentry_list;
+ 	bool dbg_dump_printed;
+ 	bool ipc_dump_printed;
++	bool posn_watchdog; /* restart a PCM when the DSP stops reporting its position */
+ 	bool d3_prevented; /* runtime pm use count incremented to prevent context lost */
+ 
+ 	/* firmware loader */
+diff --git a/sound/soc/sof/topology.c b/sound/soc/sof/topology.c
+index 4dcacaf..e8adb9c 100644
+--- a/sound/soc/sof/topology.c
++++ b/sound/soc/sof/topology.c
+@@ -1774,6 +1774,7 @@ static int sof_dai_load(struct snd_soc_component *scomp, int index,
+ 
+ 	for_each_pcm_streams(stream) {
+ 		spcm->stream[stream].comp_id = COMP_ID_UNASSIGNED;
++		snd_sof_pcm_init_posn_timeout_work(&spcm->stream[stream].posn_timeout_work);
+ 		if (pcm->compress)
+ 			snd_sof_compr_init_elapsed_work(&spcm->stream[stream].period_elapsed_work);
+ 		else
+-- 
+2.47.3
+
