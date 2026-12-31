@@ -1,0 +1,192 @@
+From 8426ee33da4498235d33276b7f38a9675bab6a78 Mon Sep 17 00:00:00 2001
+From: ketchup67 <67842308+ketchup67@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 15:15:53 +0100
+Subject: [PATCH] ASoC: SOF: Intel: byt: count the timer rollovers for the
+ firmware
+
+The external timer of the DSP has 32 bits and wraps every 223.7 s at
+19.2 MHz. The firmware extends it to 64 bits, but nothing in it counts the
+rollovers. It only adds one while the timer interrupt is pending, which
+nobody clears, so just the first rollover works. At every later one its
+time jumps back, the tasks of a running stream wait forever and the last
+samples repeat.
+
+Find the timer in the memory of the DSP and count the rollovers from the
+driver while a stream runs. The position watchdog stays as a safety net.
+---
+ sound/soc/sof/intel/byt.c | 121 ++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 121 insertions(+)
+
+diff --git a/sound/soc/sof/intel/byt.c b/sound/soc/sof/intel/byt.c
+index c20e50f..aedc571 100644
+--- a/sound/soc/sof/intel/byt.c
++++ b/sound/soc/sof/intel/byt.c
+@@ -71,6 +71,109 @@ static const struct snd_sof_debugfs_map cht_debugfs[] = {
+ 	 SOF_DEBUGFS_ACCESS_ALWAYS},
+ };
+ 
++/* 32 bit timer of the DSP, counts at 19.2 MHz and wraps every 223.7 s */
++#define BYT_PISR		(SHIM_OFFSET + 0x08)
++#define BYT_PISR_EXT_TIMER	BIT(10)
++#define BYT_EXT_TIMER_STAT	(SHIM_OFFSET + 0xc8)
++#define BYT_EXT_TIMER_KHZ	19200
++
++/* struct timer of the firmware, as 32 bit words */
++#define FW_TIMER_WORDS		9
++#define FW_TIMER_HITIME		6
++#define FW_TIMER_SEARCH_SIZE	SZ_16K
++
++struct byt_priv {
++	struct snd_sof_dev *sdev;
++	struct delayed_work timer_work;
++	unsigned long running; /* running streams */
++	u32 hitime_offset; /* 0 when unknown */
++};
++
++/* The timer has the id 3 and the interrupt 15, nothing else in it is used */
++static u32 byt_find_hitime(struct snd_sof_dev *sdev)
++{
++	static const u32 timer[FW_TIMER_WORDS] = { 3, 15 };
++	void __iomem *dram = sdev->bar[DSP_BAR] + DRAM_OFFSET;
++	u32 offset;
++	int i;
++
++	for (offset = 0; offset < FW_TIMER_SEARCH_SIZE; offset += 4) {
++		for (i = 0; i < FW_TIMER_WORDS; i++)
++			if (i != FW_TIMER_HITIME && readl(dram + offset + i * 4) != timer[i])
++				break;
++		if (i == FW_TIMER_WORDS)
++			return DRAM_OFFSET + offset + FW_TIMER_HITIME * 4;
++	}
++
++	return 0;
++}
++
++/*
++ * The firmware extends its timer to 64 bits, but nothing in it counts the
++ * rollovers. It only adds one while the interrupt of the timer is pending,
++ * and nobody clears that. So the first rollover works, at every later one the
++ * time jumps back. The tasks of a running stream then wait forever and the
++ * last samples repeat. Count these rollovers for the firmware.
++ */
++static void byt_timer_work(struct work_struct *work)
++{
++	struct byt_priv *priv = container_of(to_delayed_work(work), struct byt_priv, timer_work);
++	void __iomem *bar = priv->sdev->bar[DSP_BAR];
++	ktime_t timeout;
++	bool pending;
++	u32 left;
++
++	if (!READ_ONCE(priv->running) || !priv->hitime_offset)
++		return;
++
++	left = -readl(bar + BYT_EXT_TIMER_STAT) / BYT_EXT_TIMER_KHZ;
++	if (left > 40) {
++		/* long timeouts expire up to 12.5% late, so come closer in steps */
++		mod_delayed_work(system_highpri_wq, &priv->timer_work,
++				 msecs_to_jiffies(left / 4 * 3));
++		return;
++	}
++
++	pending = readl(bar + BYT_PISR) & BYT_PISR_EXT_TIMER;
++
++	while (left > 1 && left <= 40) {
++		usleep_range(300, 500);
++		left = -readl(bar + BYT_EXT_TIMER_STAT) / BYT_EXT_TIMER_KHZ;
++	}
++
++	/* be quick, the firmware reads the time every millisecond */
++	timeout = ktime_add_ms(ktime_get(), 5);
++	preempt_disable();
++	while (readl(bar + BYT_EXT_TIMER_STAT) & BIT(31) && ktime_before(ktime_get(), timeout))
++		cpu_relax();
++	if (pending)
++		writel(readl(bar + priv->hitime_offset) + 1, bar + priv->hitime_offset);
++	preempt_enable();
++
++	mod_delayed_work(system_highpri_wq, &priv->timer_work, HZ);
++}
++
++static int byt_pcm_trigger(struct snd_sof_dev *sdev, struct snd_pcm_substream *substream, int cmd)
++{
++	struct byt_priv *priv = sdev->pdata->hw_pdata;
++	int bit = (substream->pcm->device * 2 + substream->stream) % BITS_PER_LONG;
++
++	switch (cmd) {
++	case SNDRV_PCM_TRIGGER_START:
++	case SNDRV_PCM_TRIGGER_PAUSE_RELEASE:
++		if (!priv->hitime_offset)
++			priv->hitime_offset = byt_find_hitime(sdev);
++		set_bit(bit, &priv->running);
++		mod_delayed_work(system_highpri_wq, &priv->timer_work, 0);
++		break;
++	default:
++		clear_bit(bit, &priv->running);
++		break;
++	}
++
++	return 0;
++}
++
+ static void byt_reset_dsp_disable_int(struct snd_sof_dev *sdev)
+ {
+ 	/* Disable Interrupt from both sides */
+@@ -85,6 +188,10 @@ static void byt_reset_dsp_disable_int(struct snd_sof_dev *sdev)
+ 
+ static int byt_suspend(struct snd_sof_dev *sdev, u32 target_state)
+ {
++	struct byt_priv *priv = sdev->pdata->hw_pdata;
++
++	WRITE_ONCE(priv->running, 0);
++	cancel_delayed_work_sync(&priv->timer_work);
+ 	byt_reset_dsp_disable_int(sdev);
+ 
+ 	return 0;
+@@ -102,6 +209,10 @@ static int byt_resume(struct snd_sof_dev *sdev)
+ 
+ static void byt_remove(struct snd_sof_dev *sdev)
+ {
++	struct byt_priv *priv = sdev->pdata->hw_pdata;
++
++	WRITE_ONCE(priv->running, 0);
++	cancel_delayed_work_sync(&priv->timer_work);
+ 	byt_reset_dsp_disable_int(sdev);
+ }
+ 
+@@ -112,9 +223,17 @@ static int byt_acpi_probe(struct snd_sof_dev *sdev)
+ 	struct platform_device *pdev = to_platform_device(sdev->dev);
+ 	const struct sof_intel_dsp_desc *chip;
+ 	struct resource *mmio;
++	struct byt_priv *priv;
+ 	u32 base, size;
+ 	int ret;
+ 
++	priv = devm_kzalloc(sdev->dev, sizeof(*priv), GFP_KERNEL);
++	if (!priv)
++		return -ENOMEM;
++	priv->sdev = sdev;
++	INIT_DELAYED_WORK(&priv->timer_work, byt_timer_work);
++	pdata->hw_pdata = priv;
++
+ 	chip = get_chip_info(sdev->pdata);
+ 	if (!chip) {
+ 		dev_err(sdev->dev, "error: no such device supported\n");
+@@ -260,6 +379,7 @@ static const struct snd_sof_dsp_ops sof_byt_ops = {
+ 	/* stream callbacks */
+ 	.pcm_open	= sof_stream_pcm_open,
+ 	.pcm_close	= sof_stream_pcm_close,
++	.pcm_trigger	= byt_pcm_trigger,
+ 
+ 	/*Firmware loading */
+ 	.load_firmware	= snd_sof_load_firmware_memcpy,
+@@ -335,6 +455,7 @@ static const struct snd_sof_dsp_ops sof_cht_ops = {
+ 	/* stream callbacks */
+ 	.pcm_open	= sof_stream_pcm_open,
+ 	.pcm_close	= sof_stream_pcm_close,
++	.pcm_trigger	= byt_pcm_trigger,
+ 
+ 	/*Firmware loading */
+ 	.load_firmware	= snd_sof_load_firmware_memcpy,
+-- 
+2.47.3
+
