@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 
 # Give up the VBE aperture before Xorg loads the NVIDIA driver.
+[ -x /usr/bin/ion-boot-intro ] && /usr/bin/ion-boot-intro --finish
 driver=/sys/bus/platform/drivers/simple-framebuffer
 for node in "$driver"/simple-framebuffer.*; do
   [ -L "$node" ] || continue

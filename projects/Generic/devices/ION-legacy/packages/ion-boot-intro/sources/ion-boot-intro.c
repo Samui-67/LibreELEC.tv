@@ -1,0 +1,771 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+/*
+ * Animated boot splash.
+ *
+ *   ion-boot-intro --start      initramfs: draw the first picture, carry on in the background
+ *   ion-boot-intro --continue   systemd: take over from the initramfs instance
+ *   ion-boot-intro --finish     draw the last picture, remember the boot time, end
+ *   ion-boot-intro --stop       end at once, something else needs the screen
+ *
+ * The screen is written with pwrite(), not mmap(): once a graphics driver has
+ * replaced the firmware framebuffer, the kernel refuses the write. A mapping
+ * would still reach video memory that belongs to the new driver.
+ */
+#include <emmintrin.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <linux/fb.h>
+#include <signal.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/ioctl.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <time.h>
+#include <unistd.h>
+
+#include "libavcodec/avcodec.h"
+
+#define FPS 30.0
+#define RUN_LIMIT 90.0		/* never draw for longer than this */
+#define HOLD 0.6		/* show the last picture this long before Kodi */
+
+static const char *run_dir = "/run/ion-boot-intro";
+static const char *store_dir = "/storage/.cache/ion-boot-intro";
+static const char *data_dir = "/splash";
+static const char *fb_path = "/dev/fb0";
+static const char *fb_link = "/sys/class/graphics/fb0";
+
+struct state {
+	volatile int32_t pid;
+	volatile int32_t ended;
+	volatile double start;	/* CLOCK_BOOTTIME of the first picture */
+	volatile double pos;	/* position in the animation, in pictures */
+	volatile int32_t rotate;
+};
+
+static struct state *st;
+static volatile sig_atomic_t want_finish, want_stop;
+
+static void on_signal(int sig)
+{
+	if (sig == SIGUSR1)
+		want_finish = 1;
+	else
+		want_stop = 1;
+}
+
+static double now(void)
+{
+	struct timespec t;
+
+	clock_gettime(CLOCK_BOOTTIME, &t);
+	return t.tv_sec + t.tv_nsec / 1e9;
+}
+
+static void nap(double s)
+{
+	struct timespec t;
+
+	if (s <= 0)
+		return;
+	t.tv_sec = s;
+	t.tv_nsec = (s - t.tv_sec) * 1e9;
+	nanosleep(&t, NULL);
+}
+
+static const char *in_dir(const char *dir, const char *name)
+{
+	static char buf[4][512];
+	static int n;
+
+	n = (n + 1) % 4;
+	snprintf(buf[n], sizeof(buf[n]), "%s/%s", dir, name);
+	return buf[n];
+}
+
+static uint8_t *load(const char *path, size_t *len)
+{
+	uint8_t *p = NULL;
+	struct stat s;
+	FILE *f = fopen(path, "rb");
+
+	if (!f)
+		return NULL;
+	if (!fstat(fileno(f), &s) && s.st_size > 0 &&
+	    (p = calloc(1, s.st_size + AV_INPUT_BUFFER_PADDING_SIZE)) &&
+	    fread(p, 1, s.st_size, f) != (size_t)s.st_size) {
+		free(p);
+		p = NULL;
+	}
+	*len = s.st_size;
+	fclose(f);
+	return p;
+}
+
+static int map_state(int create)
+{
+	int fd;
+
+	if (create)
+		mkdir(run_dir, 0755);
+	fd = open(in_dir(run_dir, "state"), O_RDWR | O_CLOEXEC | (create ? O_CREAT : 0), 0644);
+	if (fd < 0)
+		return -1;
+	if (create && ftruncate(fd, sizeof(*st))) {
+		close(fd);
+		return -1;
+	}
+	st = mmap(NULL, sizeof(*st), PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+	close(fd);
+	return st == MAP_FAILED ? -1 : 0;
+}
+
+/* One stick runs in many PCs, so every PC gets its own entry. */
+static const char *store_file(void)
+{
+	static const char *src[] = {
+		"/sys/class/dmi/id/board_vendor", "/sys/class/dmi/id/board_name",
+		"/sys/class/dmi/id/product_name", "/sys/class/dmi/id/bios_version",
+	};
+	static char path[600];
+	uint64_t h = 1469598103934665603ULL;
+	char line[256];
+	unsigned i;
+	FILE *f;
+
+	if (path[0])
+		return path;
+	for (i = 0; i < 5; i++) {
+		f = fopen(i < 4 ? src[i] : "/proc/cpuinfo", "r");
+		if (!f)
+			continue;
+		while (fgets(line, sizeof(line), f)) {
+			if (i == 4 && strncmp(line, "model name", 10))
+				continue;
+			for (char *c = line; *c; c++)
+				h = (h ^ (uint8_t)*c) * 1099511628211ULL;
+			break;
+		}
+		fclose(f);
+	}
+	snprintf(path, sizeof(path), "%s/%016llx", store_dir, (unsigned long long)h);
+	return path;
+}
+
+static double read_time(void)
+{
+	double t = 0;
+	FILE *f = fopen(store_file(), "r");
+
+	if (!f)
+		return 0;
+	if (fscanf(f, "%lf", &t) != 1 || t < 1 || t > RUN_LIMIT)
+		t = 0;
+	fclose(f);
+	return t;
+}
+
+static void write_time(double t)
+{
+	FILE *f;
+
+	/* A disk check or an update says nothing about the next boot. */
+	if (t < 1 || t > RUN_LIMIT)
+		return;
+	mkdir("/storage/.cache", 0755);
+	mkdir(store_dir, 0755);
+	f = fopen(store_file(), "w");
+	if (!f)
+		return;
+	fprintf(f, "%.1f\n", t);
+	fclose(f);
+}
+
+/* ---- H.264 elementary stream: one access unit starts at each delimiter ---- */
+
+struct stream {
+	uint8_t *data;
+	size_t *off;
+	uint8_t *key;
+	int count, next;
+	AVCodecContext *ctx;
+	AVPacket *pkt;
+	AVFrame *frame;
+};
+
+static int stream_open(struct stream *s, const char *path)
+{
+	const AVCodec *codec = avcodec_find_decoder(AV_CODEC_ID_H264);
+	size_t len, i;
+	int cap = 0;
+
+	memset(s, 0, sizeof(*s));
+	s->data = load(path, &len);
+	if (!s->data || !codec)
+		return -1;
+	for (i = 0; i + 4 < len; i++) {
+		if (s->data[i] || s->data[i + 1] || s->data[i + 2] != 1)
+			continue;
+		int type = s->data[i + 3] & 31;
+		if (type == 9) {
+			if (s->count + 2 > cap) {
+				cap = cap ? cap * 2 : 1024;
+				s->off = realloc(s->off, cap * sizeof(*s->off));
+				s->key = realloc(s->key, cap);
+				if (!s->off || !s->key)
+					return -1;
+			}
+			s->key[s->count] = 0;
+			s->off[s->count++] = i;
+		} else if (type == 5 && s->count) {
+			s->key[s->count - 1] = 1;
+		}
+		i += 3;
+	}
+	if (!s->count || !s->key[0])
+		return -1;
+	s->off[s->count] = len;
+	s->ctx = avcodec_alloc_context3(codec);
+	s->pkt = av_packet_alloc();
+	s->frame = av_frame_alloc();
+	if (!s->ctx || !s->pkt || !s->frame)
+		return -1;
+	s->ctx->thread_count = 1;
+	/* No B pictures in the stream: every packet gives its picture at once. */
+	s->ctx->flags |= AV_CODEC_FLAG_LOW_DELAY;
+	return avcodec_open2(s->ctx, codec, NULL);
+}
+
+static void stream_close(struct stream *s)
+{
+	avcodec_free_context(&s->ctx);
+	av_packet_free(&s->pkt);
+	av_frame_free(&s->frame);
+	free(s->data);
+	free(s->off);
+	free(s->key);
+}
+
+/* Decode up to picture n. Jumps over whole groups when the PC is behind. */
+static AVFrame *stream_get(struct stream *s, int n)
+{
+	int i, k, got = 0;
+
+	if (n >= s->count)
+		n = s->count - 1;
+	for (k = n; k > 0 && !s->key[k]; k--)
+		;
+	if (n < s->next || k > s->next) {
+		avcodec_flush_buffers(s->ctx);
+		s->next = k;
+	}
+	for (i = s->next; i <= n; i++) {
+		if (want_stop)
+			return NULL;
+		s->pkt->data = s->data + s->off[i];
+		s->pkt->size = s->off[i + 1] - s->off[i];
+		if (avcodec_send_packet(s->ctx, s->pkt) < 0)
+			break;
+		got = !avcodec_receive_frame(s->ctx, s->frame);
+	}
+	s->next = i;
+	return got ? s->frame : NULL;
+}
+
+/* ---- screen ---- */
+
+static struct {
+	int fd, w, h, bpp, stride, rot, lw, lh;
+	off_t base;
+	struct fb_var_screeninfo v;
+	char dev[256];
+	uint32_t *rgb;		/* picture in its own size */
+	uint8_t *seen;		/* luma that is on the screen now */
+	int sw, sh, full;
+	uint32_t *line;		/* scaled picture */
+	uint8_t *out;
+	int *xi, *xf;
+} fb = { .fd = -1 };
+
+static void screen_close(void)
+{
+	if (fb.fd >= 0)
+		close(fb.fd);
+	fb.fd = -1;
+	free(fb.line);
+	free(fb.out);
+	free(fb.xi);
+	free(fb.xf);
+	fb.line = NULL;
+	fb.out = NULL;
+	fb.xi = fb.xf = NULL;
+}
+
+static int screen_open(int takeover)
+{
+	struct fb_fix_screeninfo fix;
+	ssize_t n;
+
+	screen_close();
+	n = readlink(fb_link, fb.dev, sizeof(fb.dev) - 1);
+	fb.dev[n > 0 ? n : 0] = 0;
+	fb.fd = open(fb_path, O_RDWR | O_CLOEXEC);
+	if (fb.fd < 0)
+		return -1;
+	if (ioctl(fb.fd, FBIOGET_VSCREENINFO, &fb.v) || ioctl(fb.fd, FBIOGET_FSCREENINFO, &fix))
+		goto fail;
+	if (takeover) {
+		/* The console is mapped away, so nobody has switched the new driver on. */
+		struct fb_var_screeninfo v = fb.v;
+
+		v.activate = FB_ACTIVATE_NOW | FB_ACTIVATE_FORCE;
+		if (!ioctl(fb.fd, FBIOPUT_VSCREENINFO, &v)) {
+			ioctl(fb.fd, FBIOBLANK, FB_BLANK_UNBLANK);
+			if (ioctl(fb.fd, FBIOGET_VSCREENINFO, &fb.v) ||
+			    ioctl(fb.fd, FBIOGET_FSCREENINFO, &fix))
+				goto fail;
+		}
+	}
+	fb.w = fb.v.xres;
+	fb.h = fb.v.yres;
+	fb.bpp = fb.v.bits_per_pixel;
+	fb.stride = fix.line_length;
+	fb.base = (off_t)fb.v.yoffset * fb.stride + fb.v.xoffset * (fb.bpp / 8);
+	if (fb.w < 320 || fb.h < 200 || fb.w > 8192 || fb.h > 8192 ||
+	    (fb.bpp != 32 && fb.bpp != 24 && fb.bpp != 16) || fb.stride < fb.w * fb.bpp / 8)
+		goto fail;
+	fb.rot = st->rotate && fb.w < fb.h;
+	fb.lw = fb.rot ? fb.h : fb.w;
+	fb.lh = fb.rot ? fb.w : fb.h;
+	fb.line = malloc((size_t)fb.lw * fb.lh * 4 + 16);
+	fb.out = malloc((size_t)fb.stride * fb.h);
+	fb.xi = malloc(fb.lw * sizeof(int));
+	fb.xf = malloc(fb.lw * sizeof(int));
+	if (!fb.line || !fb.out || !fb.xi || !fb.xf)
+		goto fail;
+	fb.full = 1;
+	return 0;
+fail:
+	screen_close();
+	return -1;
+}
+
+static int screen_changed(void)
+{
+	char dev[256];
+	ssize_t n = readlink(fb_link, dev, sizeof(dev) - 1);
+
+	dev[n > 0 ? n : 0] = 0;
+	return strcmp(dev, fb.dev) != 0;
+}
+
+static inline int clamp8(int v)
+{
+	return v < 0 ? 0 : v > 255 ? 255 : v;
+}
+
+static void convert_row(const AVFrame *f, int y)
+{
+	const uint8_t *Y = f->data[0] + y * f->linesize[0];
+	const uint8_t *U = f->data[1] + (y / 2) * f->linesize[1];
+	const uint8_t *V = f->data[2] + (y / 2) * f->linesize[2];
+	uint32_t *d = fb.rgb + (size_t)y * fb.sw;
+
+	for (int x = 0; x < fb.sw; x++) {
+		int l = 298 * (Y[x] - 16) + 128, u = U[x / 2] - 128, v = V[x / 2] - 128;
+
+		d[x] = clamp8((l + 459 * v) >> 8) << 16 |
+		       clamp8((l - 55 * u - 136 * v) >> 8) << 8 |
+		       clamp8((l + 541 * u) >> 8);
+	}
+}
+
+static inline __m128i mix(__m128i a, __m128i b, int f)
+{
+	/* a + (b - a) * f / 128, two pixels of 16 bit channels */
+	return _mm_add_epi16(a, _mm_srai_epi16(_mm_mullo_epi16(_mm_sub_epi16(b, a),
+							   _mm_set1_epi16(f)), 7));
+}
+
+static void scale_row(int y)
+{
+	const __m128i zero = _mm_setzero_si128();
+	int sy = (int)(((2LL * y + 1) * fb.sh * 64) / fb.lh) - 64;
+	uint32_t *d = fb.line + (size_t)y * fb.lw;
+	const uint32_t *a, *b;
+	int fy;
+
+	if (sy < 0)
+		sy = 0;
+	fy = sy & 127;
+	sy >>= 7;
+	a = fb.rgb + (size_t)sy * fb.sw;
+	b = sy + 1 < fb.sh ? a + fb.sw : a;
+	for (int x = 0; x < fb.lw; x++) {
+		int i = fb.xi[x];
+		__m128i p = _mm_unpacklo_epi8(_mm_loadl_epi64((const __m128i *)(a + i)), zero);
+		__m128i q = _mm_unpacklo_epi8(_mm_loadl_epi64((const __m128i *)(b + i)), zero);
+
+		p = mix(p, q, fy);
+		p = mix(p, _mm_unpackhi_epi64(p, p), fb.xf[x]);
+		d[x] = _mm_cvtsi128_si32(_mm_packus_epi16(p, p));
+	}
+}
+
+static void put_pixels(uint8_t *o, const uint32_t *s, int n, int step)
+{
+	const struct fb_var_screeninfo *v = &fb.v;
+
+	if (fb.bpp == 32 && v->red.offset == 16 && v->blue.offset == 0) {
+		uint32_t *d = (uint32_t *)o;
+
+		if (step == 1)
+			memcpy(d, s, n * 4);
+		else
+			for (int i = 0; i < n; i++, s += step)
+				d[i] = *s;
+		return;
+	}
+	for (int i = 0; i < n; i++, s += step) {
+		uint32_t c = *s, p;
+
+		p = (c >> 16 & 255) >> (8 - v->red.length) << v->red.offset |
+		    (c >> 8 & 255) >> (8 - v->green.length) << v->green.offset |
+		    (c & 255) >> (8 - v->blue.length) << v->blue.offset;
+		memcpy(o + i * (fb.bpp / 8), &p, fb.bpp / 8);
+	}
+}
+
+static int put_rows(int from, int to)
+{
+	size_t len = (size_t)(to - from) * fb.stride - (fb.stride - fb.w * (fb.bpp / 8));
+	off_t at = fb.base + (off_t)from * fb.stride;
+	size_t done = 0;
+
+	while (done < len) {
+		ssize_t n = pwrite(fb.fd, fb.out + (size_t)from * fb.stride + done, len - done, at + done);
+
+		if (n < 0 && errno == EINTR)
+			continue;
+		if (n <= 0)
+			return -1;
+		done += n;
+	}
+	return 0;
+}
+
+static int row_differs(const uint8_t *a, const uint8_t *b, int n)
+{
+	const __m128i lim = _mm_set1_epi8(1);
+	int x;
+
+	for (x = 0; x + 16 <= n; x += 16) {
+		__m128i p = _mm_loadu_si128((const __m128i *)(a + x));
+		__m128i q = _mm_loadu_si128((const __m128i *)(b + x));
+		__m128i d = _mm_or_si128(_mm_subs_epu8(p, q), _mm_subs_epu8(q, p));
+
+		if (_mm_movemask_epi8(_mm_cmpeq_epi8(_mm_subs_epu8(d, lim), _mm_setzero_si128())) != 0xffff)
+			return 1;
+	}
+	return 0;
+}
+
+/* Draw the rows that changed. Returns -1 if the screen is gone. */
+static int screen_draw(const AVFrame *f)
+{
+	int y, run, any = 0;
+	uint8_t *dirty;
+
+	if (f->width < 64 || f->height < 64 || f->format != AV_PIX_FMT_YUV420P)
+		return -1;
+	if (f->width != fb.sw || f->height != fb.sh || !fb.rgb) {
+		free(fb.rgb);
+		free(fb.seen);
+		fb.sw = f->width;
+		fb.sh = f->height;
+		fb.rgb = calloc((size_t)fb.sw * (fb.sh + 1) + 4, 4);
+		fb.seen = calloc(fb.sw, fb.sh);
+		if (!fb.rgb || !fb.seen) {
+			free(fb.rgb);
+			free(fb.seen);
+			fb.rgb = NULL;
+			fb.seen = NULL;
+			fb.sw = 0;
+			return -1;
+		}
+		fb.full = 1;
+	}
+	if (fb.full)
+		for (int x = 0; x < fb.lw; x++) {
+			int p = (int)(((2LL * x + 1) * fb.sw * 64) / fb.lw) - 64;
+
+			if (p < 0)
+				p = 0;
+			if (p > (fb.sw - 1) * 128 - 1)
+				p = (fb.sw - 1) * 128 - 1;
+			fb.xi[x] = p >> 7;
+			fb.xf[x] = p & 127;
+		}
+	dirty = calloc(1, fb.sh + 1);
+	if (!dirty)
+		return -1;
+	for (y = 0; y < fb.sh; y++) {
+		const uint8_t *s = f->data[0] + y * f->linesize[0];
+
+		if (!fb.full && !row_differs(s, fb.seen + (size_t)y * fb.sw, fb.sw))
+			continue;
+		memcpy(fb.seen + (size_t)y * fb.sw, s, fb.sw);
+		convert_row(f, y);
+		dirty[y] = 1;
+	}
+	for (y = 0, run = -1; y <= fb.lh; y++) {
+		int hit = 0;
+
+		if (y < fb.lh) {
+			int sy = (int)(((2LL * y + 1) * fb.sh * 64) / fb.lh) - 64;
+
+			sy = sy < 0 ? 0 : sy >> 7;
+			hit = dirty[sy] || dirty[sy + 1];
+		}
+		if (hit) {
+			scale_row(y);
+			if (!fb.rot)
+				put_pixels(fb.out + (size_t)y * fb.stride, fb.line + (size_t)y * fb.lw, fb.lw, 1);
+			if (run < 0)
+				run = y;
+			any = 1;
+		} else if (run >= 0) {
+			if (!fb.rot && put_rows(run, y))
+				goto gone;
+			run = -1;
+		}
+	}
+	/* Turned clockwise: screen row r is picture column r, read from the bottom up. */
+	if (fb.rot && any) {
+		for (y = 0; y < fb.h; y++)
+			put_pixels(fb.out + (size_t)y * fb.stride,
+				   fb.line + (size_t)(fb.lh - 1) * fb.lw + y, fb.w, -fb.lw);
+		if (put_rows(0, fb.h))
+			goto gone;
+	}
+	fb.full = 0;
+	free(dirty);
+	return 0;
+gone:
+	free(dirty);
+	return -1;
+}
+
+static void draw_final(const char *dir)
+{
+	struct stream s;
+	AVFrame *f;
+
+	if (stream_open(&s, in_dir(dir, "final.h264")) < 0)
+		return;
+	f = stream_get(&s, 0);
+	if (f && (screen_changed() || fb.fd < 0 || screen_draw(f)) && !screen_open(1))
+		screen_draw(f);
+	stream_close(&s);
+}
+
+static int copy_file(const char *from, const char *to)
+{
+	size_t len;
+	uint8_t *p = load(from, &len);
+	FILE *f = p ? fopen(to, "wb") : NULL;
+	int ok = f && fwrite(p, 1, len, f) == len;
+
+	if (f && fclose(f))
+		ok = 0;
+	free(p);
+	return ok ? 0 : -1;
+}
+
+static int play(struct stream *s, const char *dir)
+{
+	double last = now(), length = 0, checked = 0, t;
+	int shown = -1, end = s->count - 1;
+
+	while (!want_stop && !want_finish) {
+		double work, rate = 1, left, period;
+		AVFrame *f;
+		int n;
+
+		t = now();
+		if (t - st->start > RUN_LIMIT)
+			break;
+		if (length <= 0 && t - checked > 0.2) {
+			length = read_time();
+			checked = t;
+		}
+		if (length > 0) {
+			left = st->start + length - HOLD - last;
+			rate = (end - st->pos) / FPS / (left > 0.3 ? left : 0.3);
+			if (rate < 0.4)
+				rate = 0.4;
+		}
+		st->pos += (t - last) * FPS * rate;
+		if (st->pos > end)
+			st->pos = end;
+		last = t;
+		n = st->pos;
+		if (fb.fd < 0 || screen_changed()) {
+			if (screen_open(1)) {
+				nap(0.05);
+				continue;
+			}
+			/* Redraw what was there while the next picture is prepared. */
+			if (s->frame->data[0] && screen_draw(s->frame))
+				screen_close();
+		}
+		if (n != shown) {
+			f = stream_get(s, n);
+			if (f && fb.fd >= 0 && screen_draw(f))
+				screen_close();
+			shown = n;
+		}
+		if (n >= end) {
+			draw_final(dir);
+			while (!want_stop && !want_finish && now() - st->start < RUN_LIMIT) {
+				if (screen_changed())
+					draw_final(dir);
+				nap(0.1);
+			}
+			break;
+		}
+		/* Leave most of a slow processor to the boot itself. */
+		work = now() - t;
+		period = rate > 2 ? 0.5 / FPS : rate > 1 ? 1 / (FPS * rate) : 1 / FPS;
+		nap(work * 1.5 > period - work ? work * 1.5 : period - work);
+	}
+	if (want_stop)
+		return 1;
+	if (want_finish) {
+		if (st->pos < end)
+			draw_final(dir);
+		write_time(now() - st->start);
+	}
+	return 0;
+}
+
+/* The number in the state file may belong to another process by now. */
+static int is_player(int pid)
+{
+	char path[64], name[32] = "";
+	FILE *f;
+
+	if (pid < 2)
+		return 0;
+	if (getenv("ION_INTRO_ROOT"))
+		return !kill(pid, 0);
+	snprintf(path, sizeof(path), "/proc/%d/comm", pid);
+	f = fopen(path, "r");
+	if (!f)
+		return 0;
+	if (!fgets(name, sizeof(name), f))
+		name[0] = 0;
+	fclose(f);
+	return !strncmp(name, "ion-boot-intro", 14);
+}
+
+static int send_and_wait(int sig, double limit)
+{
+	double until;
+	int pid;
+
+	if (map_state(0))
+		return 0;
+	pid = st->pid;
+	if (sig != SIGHUP)
+		st->ended = 1;
+	if (is_player(pid) && !kill(pid, sig == SIGHUP ? SIGTERM : sig)) {
+		until = now() + limit;
+		while (is_player(pid) && now() < until)
+			nap(0.01);
+		if (is_player(pid))
+			kill(pid, SIGKILL);
+	}
+	st->pid = 0;
+	if (sig != SIGHUP) {
+		unlink(in_dir(run_dir, "intro.h264"));
+		unlink(in_dir(run_dir, "final.h264"));
+	}
+	return 0;
+}
+
+int main(int argc, char **argv)
+{
+	const char *mode = argc > 1 ? argv[1] : "", *e;
+	struct sigaction sa = { .sa_handler = on_signal };
+	struct stream s;
+	AVFrame *f;
+	int first;
+
+	/* For tests on a development PC. */
+	if ((e = getenv("ION_INTRO_ROOT"))) {
+		run_dir = strdup(in_dir(e, "run"));
+		store_dir = strdup(in_dir(e, "store"));
+		data_dir = strdup(in_dir(e, "splash"));
+		fb_path = strdup(in_dir(e, "fb0"));
+		fb_link = strdup(in_dir(e, "fb0-link"));
+	}
+	av_log_set_level(AV_LOG_QUIET);
+	if (!strcmp(mode, "--stop"))
+		return send_and_wait(SIGTERM, 0.5);
+	if (!strcmp(mode, "--finish"))
+		return send_and_wait(SIGUSR1, 1.0);
+
+	first = !strcmp(mode, "--start");
+	if (!first && strcmp(mode, "--continue"))
+		return 2;
+	if (map_state(first))
+		return 1;
+	sigaction(SIGTERM, &sa, NULL);
+	sigaction(SIGINT, &sa, NULL);
+	sigaction(SIGUSR1, &sa, NULL);
+
+	if (first) {
+		memset(st, 0, sizeof(*st));
+		st->rotate = argc > 2 && !strcmp(argv[2], "--rotate");
+		if (stream_open(&s, in_dir(data_dir, "intro.h264")) < 0 || screen_open(0))
+			return 1;
+		f = stream_get(&s, 0);
+		if (!f || screen_draw(f))
+			return 1;
+		st->start = now();
+		first = fork();
+		if (first < 0)
+			return 1;
+		if (first) {
+			st->pid = first;
+			return 0;
+		}
+		setsid();
+		first = open("/dev/null", O_RDWR);
+		dup2(first, 0);
+		dup2(first, 1);
+		dup2(first, 2);
+		/* The initramfs disappears, /run stays. */
+		if (copy_file(in_dir(data_dir, "intro.h264"), in_dir(run_dir, "intro.h264")) ||
+		    copy_file(in_dir(data_dir, "final.h264"), in_dir(run_dir, "final.h264")))
+			st->ended = 1;
+		return play(&s, data_dir);
+	}
+
+	if (st->ended)
+		return 0;
+	if (stream_open(&s, in_dir(run_dir, "intro.h264")) < 0)
+		return 1;
+	/* Get ready first, then replace the old instance without a visible break. */
+	stream_get(&s, st->pos);
+	send_and_wait(SIGHUP, 0.3);
+	if (st->ended)
+		return 0;
+	st->pid = getpid();
+	screen_open(0);
+	return play(&s, run_dir);
+}

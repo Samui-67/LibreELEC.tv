@@ -17,6 +17,10 @@ showcursor() {
 
 # Bring the console in front of the boot splash
 showconsole() {
+  if [ -x /usr/bin/ion-boot-intro ]; then
+    /usr/bin/ion-boot-intro --stop >/dev/null 2>&1 || :
+  fi
+
   if [ -x /usr/bin/ion-console-front ]; then
     /usr/bin/ion-console-front >/dev/null 2>&1 || :
   fi

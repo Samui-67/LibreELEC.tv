@@ -345,7 +345,11 @@ load_splash() {
 
       if [ -n "$SPLASHIMAGE" ] && [ -f "$SPLASHIMAGE" ]; then
         local splash_status=0
-        ply-image "$SPLASHIMAGE" > /dev/null 2>&1 || splash_status=$?
+        if [ -n "$SPLASHINTRO" ] && $SPLASHINTRO >/dev/null 2>&1; then
+          SPLASHIMAGE="intro"
+        else
+          ply-image "$SPLASHIMAGE" > /dev/null 2>&1 || splash_status=$?
+        fi
         if [ "${ION_SPLASH_AUDIT:-no}" = "yes" ]; then
           local splash_geometry splash_driver
           splash_geometry="$(fbset 2>/dev/null | awk '/geometry/ { print $2 "x" $3 " depth=" $6; exit }')"

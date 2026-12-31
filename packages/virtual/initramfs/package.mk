@@ -17,7 +17,7 @@ if [ "${INITRAMFS_PARTED_SUPPORT}" = yes ]; then
 fi
 
 if [ "${DEVICE}" = "ION-legacy" ]; then
-  PKG_DEPENDS_INIT+=" ion-console-front:init"
+  PKG_DEPENDS_INIT+=" ion-console-front:init ion-boot-intro:init"
 fi
 
 for i in ${PKG_DEPENDS_INIT}; do

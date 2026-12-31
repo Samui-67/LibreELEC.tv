@@ -1,0 +1,18 @@
+[Unit]
+Description=Continue the animated boot splash
+DefaultDependencies=no
+Conflicts=shutdown.target
+Before=shutdown.target
+ConditionPathExists=/run/ion-boot-intro/state
+ConditionKernelCommandLine=!installer
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/ion-boot-intro --continue
+Nice=10
+# A broken splash must never hold up or fail the boot.
+SuccessExitStatus=1
+TimeoutStopSec=2
+
+[Install]
+WantedBy=sysinit.target
