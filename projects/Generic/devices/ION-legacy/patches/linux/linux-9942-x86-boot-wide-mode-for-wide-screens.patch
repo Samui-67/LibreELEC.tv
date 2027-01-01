@@ -8,17 +8,18 @@ changes without a valid EDID or without such a mode.
 ---
 --- a/arch/x86/boot/boot.h
 +++ b/arch/x86/boot/boot.h
-@@ -324,6 +324,7 @@
+@@ -324,6 +324,8 @@
  
  /* video-vesa.c */
  void vesa_store_edid(void);
 +int vesa_screen_size(u16 *x, u16 *y);
++void vesa_fill_screen(u16 x, u16 y);
  
  #endif /* __ASSEMBLER__ */
  
 --- a/arch/x86/boot/video.c
 +++ b/arch/x86/boot/video.c
-@@ -314,6 +314,39 @@
+@@ -314,6 +314,41 @@
  	store_cursor_position();
  }
  
@@ -27,7 +28,7 @@ changes without a valid EDID or without such a mode.
 + * look for an advertised mode that fits. Not larger than 1440 pixels, as old
 + * PCs draw the boot animation without any help of the graphics chip.
 + */
-+static u16 wide_mode(void)
++static u16 wide_mode(u16 *w, u16 *h)
 +{
 +	struct card_info *card;
 +	struct mode_info *mi;
@@ -52,20 +53,23 @@ changes without a valid EDID or without such a mode.
 +			best_x = mi->x;
 +		}
 +	}
++	*w = sx;
++	*h = sy;
 +	return best;
 +}
 +
  void set_video(void)
  {
  	u16 mode = boot_params.hdr.vid_mode;
-@@ -325,6 +358,15 @@
+@@ -325,6 +360,16 @@
  	save_screen();
  	probe_cards(0);
  
 +	if (auto_vbe) {
-+		u16 wide = wide_mode();
++		u16 w, h, wide = wide_mode(&w, &h);
 +
 +		if (wide && !set_mode(wide)) {
++			vesa_fill_screen(w, h);
 +			mode = wide;
 +			goto done;
 +		}
@@ -74,7 +78,7 @@ changes without a valid EDID or without such a mode.
  	for (;;) {
  		if (mode == ASK_VGA)
  			mode = mode_menu();
-@@ -351,6 +393,7 @@
+@@ -351,6 +396,7 @@
  		printf("Undefined video mode number: %x\n", mode);
  		mode = ASK_VGA;
  	}
@@ -84,7 +88,7 @@ changes without a valid EDID or without such a mode.
  	store_mode_params();
 --- a/arch/x86/boot/video-vesa.c
 +++ b/arch/x86/boot/video-vesa.c
-@@ -229,6 +229,57 @@
+@@ -229,6 +229,96 @@
  	vesa_store_pm_info();
  }
  
@@ -137,6 +141,45 @@ changes without a valid EDID or without such a mode.
 +	if (t[17] & 0x80)		/* interlaced: lines of one field */
 +		*y *= 2;
 +	return *x && *y ? 0 : -1;
++}
++
++static u16 crtc_word(u16 crtc, u8 index)
++{
++	return in_idx(crtc, index) | in_idx(crtc, index + 1) << 8;
++}
++
++static void crtc_set_word(u16 v, u16 crtc, u8 index)
++{
++	out_idx(v, crtc, index);
++	out_idx(v >> 8, crtc, index + 1);
++}
++
++/*
++ * The BIOS of NVIDIA ION shrinks the picture to 88% on HDMI, for old TVs that
++ * cut off the edges. Use the whole screen. Only if the registers describe
++ * exactly that: a centered picture on a screen of x * y.
++ */
++void vesa_fill_screen(u16 x, u16 y)
++{
++	const u16 crtc = 0x3d4;
++	u16 left, top;
++
++	set_fs(vginfo.vendor_string.seg);
++	if (rdfs32(vginfo.vendor_string.off) != ('N' | 'V' << 8 | 'I' << 16 | 'D' << 24))
++		return;
++
++	out_idx(0x57, crtc, 0x3f);		/* unlock */
++	left = crtc_word(crtc, 0x64);
++	top = crtc_word(crtc, 0x74);
++	if (crtc_word(crtc, 0x62) == x - 1 && crtc_word(crtc, 0x72) == y - 1 &&
++	    left && left < x / 8 && crtc_word(crtc, 0x66) == x - 1 - left &&
++	    top && top < y / 8 && crtc_word(crtc, 0x76) == y - 1 - top) {
++		crtc_set_word(0, crtc, 0x64);
++		crtc_set_word(x - 1, crtc, 0x66);
++		crtc_set_word(0, crtc, 0x74);
++		crtc_set_word(y - 1, crtc, 0x76);
++	}
++	out_idx(0x99, crtc, 0x3f);		/* lock */
 +}
 +
  /*
