@@ -124,57 +124,57 @@ post_makeinstall_target() {
     local -a entries
 
     while IFS= read -r -d '' elf; do
-      if ! dynamic=$(readelf -dW "$elf" 2>/dev/null); then
+      if ! dynamic=$(readelf -dW "${elf}" 2>/dev/null); then
         continue
       fi
 
-      rpath=$(printf '%s\n' "$dynamic" |
+      rpath=$(printf '%s\n' "${dynamic}" |
         sed -nE 's/.*\((RPATH|RUNPATH)\).*\[([^]]*)\].*/\2/p')
 
-      case "$rpath" in
+      case "${rpath}" in
         */build.LibreELEC-ION-legacy.*) ;;
         *) continue ;;
       esac
 
-      if [[ "$rpath" == *$'\n'* || "$rpath" == :* ||
-            "$rpath" == *: || "$rpath" == *::* ]]; then
-        echo "Invalid RPATH: $elf" >&2
+      if [[ "${rpath}" == *$'\n'* || "${rpath}" == :* ||
+            "${rpath}" == *: || "${rpath}" == *::* ]]; then
+        echo "Invalid RPATH: ${elf}" >&2
         return 1
       fi
 
-      IFS=: read -r -a entries <<< "$rpath"
+      IFS=: read -r -a entries <<< "${rpath}"
 
       for entry in "${entries[@]}"; do
-        case "$entry" in
+        case "${entry}" in
           */build.LibreELEC-ION-legacy.*/toolchain/lib|\
           */build.LibreELEC-ION-legacy.*/toolchain/x86_64-libreelec-linux-gnu/sysroot/usr/lib|\
           */build.LibreELEC-ION-legacy.*/install_pkg/gpgme-2.2.0/usr/lib)
             ;;
           *)
-            echo "Unexpected mixed RPATH: $elf: $entry" >&2
+            echo "Unexpected mixed RPATH: ${elf}: ${entry}" >&2
             return 1
             ;;
         esac
       done
 
-      before=$(printf '%s\n' "$dynamic" |
+      before=$(printf '%s\n' "${dynamic}" |
         grep '(NEEDED)' || true)
 
-      patchelf --remove-rpath "$elf" || return 1
+      patchelf --remove-rpath "${elf}" || return 1
 
-      dynamic=$(readelf -dW "$elf") || return 1
+      dynamic=$(readelf -dW "${elf}") || return 1
 
-      after=$(printf '%s\n' "$dynamic" |
+      after=$(printf '%s\n' "${dynamic}" |
         grep '(NEEDED)' || true)
 
-      if [ "$before" != "$after" ] ||
-         printf '%s\n' "$dynamic" |
+      if [ "${before}" != "${after}" ] ||
+         printf '%s\n' "${dynamic}" |
            grep -Eq '\((RPATH|RUNPATH)\)'; then
-        echo "ELF verification failed: $elf" >&2
+        echo "ELF verification failed: ${elf}" >&2
         return 1
       fi
 
-      echo "ION: removed build RPATH from $elf"
+      echo "ION: removed build RPATH from ${elf}"
 
     done < <(find "${INSTALL}/usr" -type f -print0)
   fi

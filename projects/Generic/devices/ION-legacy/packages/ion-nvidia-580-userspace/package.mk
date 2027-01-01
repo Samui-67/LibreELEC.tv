@@ -42,11 +42,11 @@ makeinstall_target() {
 ion_install_gsp_links() {
   local dest f source
   dest="${INSTALL}/$(get_full_firmware_dir)/nvidia/${PKG_VERSION}"
-  mkdir -p "$dest" || return 1
+  mkdir -p "${dest}" || return 1
   for f in gsp_ga10x.bin gsp_tu10x.bin; do
-    source="/usr/lib/ion-nvidia/${PKG_VERSION}/firmware/nvidia/${PKG_VERSION}/$f"
-    [ -s "${INSTALL}$source" ] || return 1
-    [ ! -e "$dest/$f" ] && [ ! -L "$dest/$f" ] || return 1
-    ln -s "$source" "$dest/$f" || return 1
+    source="/usr/lib/ion-nvidia/${PKG_VERSION}/firmware/nvidia/${PKG_VERSION}/${f}"
+    [ -s "${INSTALL}${source}" ] || return 1
+    [ ! -e "${dest}/${f}" ] && [ ! -L "${dest}/${f}" ] || return 1
+    ln -s "${source}" "${dest}/${f}" || return 1
   done
 }

@@ -32,7 +32,7 @@ post_configure_target() {
   # GCC also serializes options into COLLECT_GCC_OPTIONS. Shorten only
   # source-tree include arguments, preserving their targets and order.
   # Based on the meta-intel long-build-path approach (Yogesh Tyagi).
-  python3 - "${PKG_BUILD}" "$PWD" <<'IONPY'
+  python3 - "${PKG_BUILD}" "${PWD}" <<'IONPY'
 from pathlib import Path
 import re, sys
 src, cwd = map(Path, sys.argv[1:])

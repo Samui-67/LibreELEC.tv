@@ -164,12 +164,12 @@ pre_configure_target() {
   local pkg filename expected archive
   mkdir -p "${PKG_BUILD}/subprojects/packagecache" || return 1
   for pkg in ${PKG_NVK_CRATES}; do
-    filename="$(get_pkg_variable "$pkg" PKG_SOURCE_NAME)"
-    expected="$(get_pkg_variable "$pkg" PKG_SHA256)"
-    archive="${SOURCES}/$pkg/$filename"
-    [ -n "$filename" ] && [[ "$expected" =~ ^[0-9a-f]{64}$ ]] || return 1
-    printf '%s  %s\n' "$expected" "$archive" | sha256sum -c - || return 1
-    cp -f "$archive" "${PKG_BUILD}/subprojects/packagecache/$filename" || return 1
+    filename="$(get_pkg_variable "${pkg}" PKG_SOURCE_NAME)"
+    expected="$(get_pkg_variable "${pkg}" PKG_SHA256)"
+    archive="${SOURCES}/${pkg}/${filename}"
+    [ -n "${filename}" ] && [[ "${expected}" =~ ^[0-9a-f]{64}$ ]] || return 1
+    printf '%s  %s\n' "${expected}" "${archive}" | sha256sum -c - || return 1
+    cp -f "${archive}" "${PKG_BUILD}/subprojects/packagecache/${filename}" || return 1
   done
 
   export RUST_TARGET_PATH="${TOOLCHAIN}/lib/rustlib/"

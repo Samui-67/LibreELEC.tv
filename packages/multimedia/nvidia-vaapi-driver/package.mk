@@ -16,9 +16,9 @@ post_makeinstall_target() {
   if [ "${DEVICE}" = "ION-legacy" ]; then
     local driver="${INSTALL}/usr/lib/dri/nvidia_drv_video.so"
     local private="${INSTALL}/usr/lib/ion-legacy/nvidia-vaapi"
-    test -s "$driver" || return 1
-    mkdir -p "$private" || return 1
-    mv "$driver" "$private/" || return 1
+    test -s "${driver}" || return 1
+    mkdir -p "${private}" || return 1
+    mv "${driver}" "${private}/" || return 1
   fi
 }
 

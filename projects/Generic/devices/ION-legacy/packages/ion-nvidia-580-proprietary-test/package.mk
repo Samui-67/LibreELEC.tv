@@ -40,9 +40,9 @@ make_target() {
   archive="${SOURCES}/ion-nvidia-580-open/ion-nvidia-580-open-580.196.11.tar.gz"
   top="open-gpu-kernel-modules-853787f5371efe9ddcaf02b139e68b5032045d7d"
   echo "c682c88caecd21ff5b0bad2bef166f279ae304b3ff904d499258e7c7aab664ca  ${archive}" | sha256sum -c - || return 1
-  python3 "$preflight/prepare.py" "${PKG_BUILD}/kernel" "$open" "$archive" "$top" || return 1
+  python3 "${preflight}/prepare.py" "${PKG_BUILD}/kernel" "${open}" "${archive}" "${top}" || return 1
   rm_core="${PKG_BUILD}/kernel/nvidia/nv-kernel.o_binary"
-  rm_hash=$(sha256sum "$rm_core") || return 1
+  rm_hash=$(sha256sum "${rm_core}") || return 1
 
   buildlog="${PKG_BUILD}/U436-proprietary-build.log"
   (
@@ -52,13 +52,13 @@ make_target() {
       ARCH=x86_64 TARGET_ARCH=x86_64 CC="${CC}" CXX="${CXX}" \
       LD="${LD}" AR="${AR}" NM="${NM}" OBJCOPY="${OBJCOPY}" \
       OBJDUMP="${OBJDUMP}" STRIP_CMD="${STRIP}" CROSS_COMPILE="${TARGET_PREFIX}" \
-      SYSSRC="$k" SYSOUT="$k" NV_VERBOSE=1
-  ) > "$buildlog" 2>&1 || { rc=$?; cat "$buildlog"; return "$rc"; }
-  [ -s "$buildlog" ] || return 1
-  cat "$buildlog"
-  python3 "${PKG_DIR}/warning-audit.py" "$buildlog" || return 1
-  [ "$(sha256sum "$rm_core")" = "$rm_hash" ] || return 1
-  python3 "$preflight/audit.py" "${PKG_BUILD}/kernel" "$k/Module.symvers" "${NM}" "${TARGET_PREFIX}readelf" || return 1
+      SYSSRC="${k}" SYSOUT="${k}" NV_VERBOSE=1
+  ) > "${buildlog}" 2>&1 || { rc=$?; cat "${buildlog}"; return "${rc}"; }
+  [ -s "${buildlog}" ] || return 1
+  cat "${buildlog}"
+  python3 "${PKG_DIR}/warning-audit.py" "${buildlog}" || return 1
+  [ "$(sha256sum "${rm_core}")" = "${rm_hash}" ] || return 1
+  python3 "${preflight}/audit.py" "${PKG_BUILD}/kernel" "${k}/Module.symvers" "${NM}" "${TARGET_PREFIX}readelf" || return 1
 }
 
 makeinstall_target() {
@@ -67,10 +67,10 @@ makeinstall_target() {
   k=$(kernel_path) || return 1
   [ "$(cat "${k}/include/config/kernel.release")" = 7.4.0 ] || return 1
   dest="${INSTALL}/usr/lib/ion-nvidia/${PKG_VERSION}/proprietary-test-modules/7.4.0"
-  mkdir -p "$dest" || return 1
+  mkdir -p "${dest}" || return 1
   for m in nvidia nvidia-modeset nvidia-drm nvidia-uvm; do
-    install -m644 "${PKG_BUILD}/kernel/$m.ko" "$dest/$m.ko" || return 1
+    install -m644 "${PKG_BUILD}/kernel/${m}.ko" "${dest}/${m}.ko" || return 1
   done
-  (cd "$dest" && sha256sum ./*.ko > SHA256SUMS && sha256sum -c SHA256SUMS) || return 1
-  printf "%s\n" "580.196.11:10de:1380:1043:84bb" > "$dest/TEST_ONLY"
+  (cd "${dest}" && sha256sum ./*.ko > SHA256SUMS && sha256sum -c SHA256SUMS) || return 1
+  printf "%s\n" "580.196.11:10de:1380:1043:84bb" > "${dest}/TEST_ONLY"
 }

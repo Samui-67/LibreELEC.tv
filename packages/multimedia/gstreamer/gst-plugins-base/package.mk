@@ -78,14 +78,14 @@ post_makeinstall_target() {
   for entry in "${INSTALL}"/usr/lib/*; do
     case "${entry##*/}" in
       libgstvideo-1.0.so.0|libgstvideo-1.0.so.0.*|libgstallocators-1.0.so.0|libgstallocators-1.0.so.0.*) ;;
-      *) safe_remove "$entry" || return 1 ;;
+      *) safe_remove "${entry}" || return 1 ;;
     esac
   done
   for entry in "${INSTALL}"/usr/*; do
-    [ "${entry##*/}" = "lib" ] || safe_remove "$entry" || return 1
+    [ "${entry##*/}" = "lib" ] || safe_remove "${entry}" || return 1
   done
   for entry in "${INSTALL}"/*; do
-    [ "${entry##*/}" = "usr" ] || safe_remove "$entry" || return 1
+    [ "${entry##*/}" = "usr" ] || safe_remove "${entry}" || return 1
   done
   for lib in libgstvideo libgstallocators; do
     test -s "${INSTALL}/usr/lib/${lib}-1.0.so.0" || return 1
