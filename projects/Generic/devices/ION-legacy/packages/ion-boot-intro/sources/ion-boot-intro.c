@@ -1220,6 +1220,18 @@ static void begin_at(double t, double boot_end, int end)
 	st->until = boot_end > least ? boot_end : least;
 }
 
+/*
+ * An Atom is busy with the boot for many seconds. Two threads that sleep
+ * half of the time may go first if there are others left for the boot.
+ */
+static void go_first(int cores)
+{
+	const struct sched_param rr = { .sched_priority = 1 };
+
+	if (cores > 2 && !getenv("ION_INTRO_ROOT"))
+		sched_setscheduler(0, SCHED_RR, &rr);
+}
+
 static int play(struct stream *s, const char *dir)
 {
 	double last = now(), length = 0, came = 0, dark = 0, checked = 0, load = 0, t, due = last, period = 1 / FPS, beat = period / 2;
@@ -1229,15 +1241,7 @@ static int play(struct stream *s, const char *dir)
 	int shown = -1, drawn = 0, synced = 0, beats, end = s->count - 1;
 
 	setpriority(PRIO_PROCESS, 0, cores > 1 ? -5 : 10);
-	/*
-	 * An Atom is busy with the boot for many seconds. Two threads that sleep
-	 * half of the time may go first if there are others left for the boot.
-	 */
-	if (cores > 2 && !getenv("ION_INTRO_ROOT")) {
-		const struct sched_param rr = { .sched_priority = 1 };
-
-		sched_setscheduler(0, SCHED_RR, &rr);
-	}
+	go_first(cores);
 	ahead_start(s);
 	if (cores > 2)
 		half_start();
@@ -1539,12 +1543,18 @@ int main(int argc, char **argv)
 	if (stream_open(&s, in_dir(run_dir, movie())) < 0)
 		return 1;
 	/* Get ready first, then replace the old instance without a visible break. */
-	stream_get(&s, st->pos);
+	go_first(sysconf(_SC_NPROCESSORS_ONLN));
+	screen_open(0);
+	/* The old instance goes on meanwhile: catch up with it. */
+	first = -1;
+	for (int i = 0; i < 20 && first < (int)st->pos; i++) {
+		first = st->pos;
+		stream_get(&s, first);
+	}
 	send_and_wait(SIGHUP, 0.3);
 	if (st->ended)
 		return 0;
 	st->pid = getpid();
 	console_mode(KD_GRAPHICS);
-	screen_open(0);
 	return play(&s, run_dir);
 }
