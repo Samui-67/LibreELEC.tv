@@ -20,7 +20,6 @@
 #include <limits.h>
 #include <pthread.h>
 #include <sched.h>
-#include <semaphore.h>
 #include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -422,15 +421,23 @@ static AVFrame *stream_get(struct stream *s, int n)
 }
 
 /*
- * Decode the next picture on another core while this one is drawn. FFmpeg is
- * built without threads: only call it from here while the helper is idle.
+ * Decode on another core while pictures are drawn. Once a second there is a
+ * whole picture that takes three times as long, a small stock hides that.
+ * FFmpeg is built without threads: only call it from here while the helper is
+ * idle.
  */
+#define STOCK 8
 static struct {
 	struct stream *s;
-	sem_t go, done;
-	int running, busy, want, from;
-	AVFrame *cur, *got;
-} ahead;
+	pthread_mutex_t lock;
+	pthread_cond_t cond;
+	int running;		/* there is a helper */
+	int go, working;	/* it should work, it does */
+	int next, from, fast;	/* fast: only "next", blended since "from" */
+	int count;
+	int num[STOCK];
+	AVFrame *q[STOCK], *cur;
+} ahead = { .lock = PTHREAD_MUTEX_INITIALIZER, .cond = PTHREAD_COND_INITIALIZER };
 
 static AVFrame *get_mixed(struct stream *s, int from, int n)
 {
@@ -438,13 +445,46 @@ static AVFrame *get_mixed(struct stream *s, int from, int n)
 	return mix_result(stream_get(s, n));
 }
 
+/* Called with the lock held. */
+static void ahead_drop(int n)
+{
+	AVFrame *f = ahead.q[0];
+
+	if (!n)
+		return;
+	av_frame_unref(f);
+	memmove(ahead.q, ahead.q + 1, (STOCK - 1) * sizeof(f));
+	memmove(ahead.num, ahead.num + 1, (STOCK - 1) * sizeof(int));
+	ahead.q[STOCK - 1] = f;
+	ahead.count--;
+	ahead_drop(n - 1);
+}
+
 static void *ahead_run(void *arg)
 {
+	pthread_mutex_lock(&ahead.lock);
 	for (;;) {
-		while (sem_wait(&ahead.go))
-			;
-		ahead.got = get_mixed(ahead.s, ahead.from, ahead.want);
-		sem_post(&ahead.done);
+		const int n = ahead.next;
+		AVFrame *f;
+
+		if (!ahead.go || ahead.count >= STOCK || n >= ahead.s->count) {
+			pthread_cond_wait(&ahead.cond, &ahead.lock);
+			continue;
+		}
+		ahead.working = 1;
+		pthread_mutex_unlock(&ahead.lock);
+		f = get_mixed(ahead.s, ahead.fast ? ahead.from : INT_MAX, n);
+		pthread_mutex_lock(&ahead.lock);
+		ahead.working = 0;
+		if (f && av_frame_ref(ahead.q[ahead.count], f) >= 0)
+			ahead.num[ahead.count++] = n;
+		else
+			ahead.go = 0;
+		if (ahead.fast)
+			ahead.go = 0;
+		if (ahead.next == n)
+			ahead.next = n + 1;
+		pthread_cond_broadcast(&ahead.cond);
 	}
 	return arg;
 }
@@ -456,8 +496,9 @@ static void ahead_start(struct stream *s)
 
 	ahead.s = s;
 	ahead.cur = av_frame_alloc();
-	sem_init(&ahead.go, 0, 0);
-	sem_init(&ahead.done, 0, 0);
+	for (int i = 0; i < STOCK; i++)
+		if (!(ahead.q[i] = av_frame_alloc()))
+			return;
 	sigfillset(&all);
 	pthread_sigmask(SIG_SETMASK, &all, &old);
 	ahead.running = !pthread_create(&id, NULL, ahead_run, NULL);
@@ -466,40 +507,83 @@ static void ahead_start(struct stream *s)
 
 static void ahead_idle(void)
 {
-	if (!ahead.busy)
+	if (!ahead.running)
 		return;
-	while (sem_wait(&ahead.done))
-		;
-	ahead.busy = 0;
+	pthread_mutex_lock(&ahead.lock);
+	ahead.go = 0;
+	while (ahead.working)
+		pthread_cond_wait(&ahead.cond, &ahead.lock);
+	ahead_drop(ahead.count);
+	pthread_mutex_unlock(&ahead.lock);
 }
 
-/* Get picture *n and prepare the next one. Fast: the one at position "then". */
+static void ahead_order(int n, int from, int fast)
+{
+	pthread_mutex_lock(&ahead.lock);
+	ahead.next = n;
+	ahead.from = from;
+	ahead.fast = fast;
+	ahead.go = 1;
+	pthread_cond_broadcast(&ahead.cond);
+	pthread_mutex_unlock(&ahead.lock);
+}
+
+/* Take picture n from the stock. Waits if it is being decoded. */
+static int ahead_take(int *n, int last, int fast)
+{
+	int ok = 0;
+
+	pthread_mutex_lock(&ahead.lock);
+	if (ahead.fast == fast)
+		for (;;) {
+			/* The screen sets the beat: one picture more or less is not visible. */
+			if (fast && ahead.count && abs(ahead.num[0] - *n) <= 1 && ahead.num[0] > last)
+				*n = ahead.num[0];
+			while (ahead.count && ahead.num[0] < *n)
+				ahead_drop(1);
+			if (ahead.count) {
+				ok = ahead.num[0] == *n;
+				break;
+			}
+			if (!ahead.working && (!ahead.go || ahead.next > *n))
+				break;
+			if (!fast && ahead.next < *n && !ahead.working)
+				ahead.next = *n;
+			pthread_cond_wait(&ahead.cond, &ahead.lock);
+		}
+	if (ok) {
+		av_frame_unref(ahead.cur);
+		ok = av_frame_ref(ahead.cur, ahead.q[0]) >= 0;
+		ahead_drop(1);
+		pthread_cond_broadcast(&ahead.cond);
+	}
+	pthread_mutex_unlock(&ahead.lock);
+	return ok;
+}
+
+/* Get picture *n and prepare what comes next. Fast: the one at position "then". */
 static AVFrame *ahead_get(int *n, int last, int fast, double then)
 {
 	struct stream *s = ahead.s;
 	AVFrame *f;
 	int next;
 
-	/* The screen sets the beat: one picture more or less is not visible. */
-	if (fast && ahead.busy && abs(ahead.want - *n) <= 1 && ahead.want > last)
-		*n = ahead.want;
-	next = ahead.busy && ahead.want == *n;
-	ahead_idle();
 	if (!ahead.cur)
 		return NULL;
-	f = next ? ahead.got : get_mixed(s, fast && last >= 0 ? last + 1 : INT_MAX, *n);
-	if (!f)
-		return NULL;
-	av_frame_unref(ahead.cur);
-	if (av_frame_ref(ahead.cur, f) < 0)
-		return NULL;
-	next = fast && then > *n + 1 ? then : *n + 1;
-	if (ahead.running && next < s->count) {
-		ahead.want = next;
-		ahead.from = fast ? *n + 1 : INT_MAX;
-		ahead.busy = 1;
-		sem_post(&ahead.go);
+	if (!ahead.running || !ahead_take(n, last, fast)) {
+		ahead_idle();
+		f = get_mixed(s, fast && last >= 0 ? last + 1 : INT_MAX, *n);
+		if (!f)
+			return NULL;
+		av_frame_unref(ahead.cur);
+		if (av_frame_ref(ahead.cur, f) < 0)
+			return NULL;
+		if (ahead.running && !fast)
+			ahead_order(*n + 1, 0, 0);
 	}
+	next = then > *n + 1 ? then : *n + 1;
+	if (ahead.running && fast && next < s->count)
+		ahead_order(next, *n + 1, 1);
 	return ahead.cur;
 }
 
@@ -832,6 +916,99 @@ static int row_differs(const uint8_t *a, const uint8_t *b, int n)
 	return 0;
 }
 
+/* Two processors share the rows of a picture, if there are enough of them. */
+static struct {
+	pthread_mutex_t lock;
+	pthread_cond_t cond;
+	int running, busy, from, to;
+	void (*work)(int from, int to);
+} half = { .lock = PTHREAD_MUTEX_INITIALIZER, .cond = PTHREAD_COND_INITIALIZER };
+
+static void *half_run(void *arg)
+{
+	pthread_mutex_lock(&half.lock);
+	for (;;) {
+		while (!half.busy)
+			pthread_cond_wait(&half.cond, &half.lock);
+		pthread_mutex_unlock(&half.lock);
+		half.work(half.from, half.to);
+		pthread_mutex_lock(&half.lock);
+		half.busy = 0;
+		pthread_cond_broadcast(&half.cond);
+	}
+	return arg;
+}
+
+static void half_start(void)
+{
+	pthread_t id;
+	sigset_t all, old;
+
+	sigfillset(&all);
+	pthread_sigmask(SIG_SETMASK, &all, &old);
+	half.running = !pthread_create(&id, NULL, half_run, NULL);
+	pthread_sigmask(SIG_SETMASK, &old, NULL);
+}
+
+static void share_rows(void (*work)(int from, int to), int rows)
+{
+	const int mid = half.running ? rows / 2 : rows;
+
+	if (mid < rows) {
+		pthread_mutex_lock(&half.lock);
+		half.work = work;
+		half.from = mid;
+		half.to = rows;
+		half.busy = 1;
+		pthread_cond_broadcast(&half.cond);
+		pthread_mutex_unlock(&half.lock);
+	}
+	work(0, mid);
+	if (mid < rows) {
+		pthread_mutex_lock(&half.lock);
+		while (half.busy)
+			pthread_cond_wait(&half.cond, &half.lock);
+		pthread_mutex_unlock(&half.lock);
+	}
+}
+
+static const AVFrame *draw_frame;
+static uint8_t *draw_dirty;
+
+static void convert_rows(int from, int to)
+{
+	const AVFrame *f = draw_frame;
+
+	for (int y = from; y < to; y++) {
+		const uint8_t *s = f->data[0] + y * f->linesize[0];
+
+		if (!fb.full && !row_differs(s, fb.seen + (size_t)y * fb.sw, fb.sw))
+			continue;
+		memcpy(fb.seen + (size_t)y * fb.sw, s, fb.sw);
+		convert_row(f, y);
+		draw_dirty[y] = 1;
+	}
+}
+
+static int row_dirty(int y)
+{
+	int sy = (int)(((2LL * y + 1) * fb.sh * 64) / fb.lh) - 64;
+
+	sy = sy < 0 ? 0 : sy >> 7;
+	return draw_dirty[sy] || draw_dirty[sy + 1];
+}
+
+static void scale_rows(int from, int to)
+{
+	for (int y = from; y < to; y++) {
+		if (!row_dirty(y))
+			continue;
+		scale_row(y);
+		if (!fb.rot)
+			put_pixels(fb.out + (size_t)y * fb.stride, fb.line + (size_t)y * fb.lw, fb.lw, 1);
+	}
+}
+
 /* Draw the rows that changed. Returns -1 if the screen is gone. */
 static int screen_draw(const AVFrame *f)
 {
@@ -871,28 +1048,12 @@ static int screen_draw(const AVFrame *f)
 	dirty = calloc(1, fb.sh + 1);
 	if (!dirty)
 		return -1;
-	for (y = 0; y < fb.sh; y++) {
-		const uint8_t *s = f->data[0] + y * f->linesize[0];
-
-		if (!fb.full && !row_differs(s, fb.seen + (size_t)y * fb.sw, fb.sw))
-			continue;
-		memcpy(fb.seen + (size_t)y * fb.sw, s, fb.sw);
-		convert_row(f, y);
-		dirty[y] = 1;
-	}
+	draw_frame = f;
+	draw_dirty = dirty;
+	share_rows(convert_rows, fb.sh);
+	share_rows(scale_rows, fb.lh);
 	for (y = 0, run = -1; y <= fb.lh; y++) {
-		int hit = 0;
-
-		if (y < fb.lh) {
-			int sy = (int)(((2LL * y + 1) * fb.sh * 64) / fb.lh) - 64;
-
-			sy = sy < 0 ? 0 : sy >> 7;
-			hit = dirty[sy] || dirty[sy + 1];
-		}
-		if (hit) {
-			scale_row(y);
-			if (!fb.rot)
-				put_pixels(fb.out + (size_t)y * fb.stride, fb.line + (size_t)y * fb.lw, fb.lw, 1);
+		if (y < fb.lh && row_dirty(y)) {
 			if (run < 0)
 				run = y;
 			any = 1;
@@ -1078,6 +1239,8 @@ static int play(struct stream *s, const char *dir)
 		sched_setscheduler(0, SCHED_RR, &rr);
 	}
 	ahead_start(s);
+	if (cores > 2)
+		half_start();
 	while (!want_stop && (!want_finish || st->hold == 1 || (st->hold && now() < st->until + 0.3))) {
 		double work, rate = 1, left, step, tick;
 		AVFrame *f;
