@@ -16,6 +16,7 @@
 #include <fcntl.h>
 #include <linux/fb.h>
 #include <linux/kd.h>
+#include <limits.h>
 #include <pthread.h>
 #include <semaphore.h>
 #include <signal.h>
@@ -286,10 +287,93 @@ static void stream_close(struct stream *s)
 	free(s->key);
 }
 
+/*
+ * A quick PC shows only every third picture or fewer. Blend in the ones that
+ * are left out, like a camera does, or fast movements look choppy.
+ */
+static struct {
+	int from;		/* first picture to blend, INT_MAX: none */
+	int count, w, h;
+	uint16_t *sum;
+	AVFrame *out;
+} blend = { .from = INT_MAX };
+
+static void mix_add(const AVFrame *f)
+{
+	const __m128i zero = _mm_setzero_si128();
+	uint16_t *d;
+
+	if (f->format != AV_PIX_FMT_YUV420P || f->width % 16 || blend.count >= 16)
+		return;
+	if (!blend.sum || blend.w != f->width || blend.h != f->height) {
+		free(blend.sum);
+		blend.w = f->width;
+		blend.h = f->height;
+		blend.count = 0;
+		blend.sum = malloc((size_t)blend.w * (blend.h + 2) * 3);
+		if (!blend.sum)
+			return;
+	}
+	d = blend.sum;
+	for (int p = 0; p < 3; p++) {
+		const int w = p ? blend.w / 2 : blend.w, h = p ? (blend.h + 1) / 2 : blend.h;
+
+		for (int y = 0; y < h; y++, d += w) {
+			const uint8_t *a = f->data[p] + y * f->linesize[p];
+
+			for (int x = 0; x < w; x += 8) {
+				__m128i v = _mm_unpacklo_epi8(_mm_loadl_epi64((const __m128i *)(a + x)), zero);
+
+				if (blend.count)
+					v = _mm_add_epi16(v, _mm_loadu_si128((const __m128i *)(d + x)));
+				_mm_storeu_si128((__m128i *)(d + x), v);
+			}
+		}
+	}
+	blend.count++;
+}
+
+/* The average of what was added, or the picture itself if it was only one. */
+static AVFrame *mix_result(AVFrame *f)
+{
+	const int n = blend.count;
+	const uint16_t *s = blend.sum;
+
+	if (!f || n < 2 || blend.w != f->width || blend.h != f->height)
+		return f;
+	if (!blend.out)
+		blend.out = av_frame_alloc();
+	if (!blend.out)
+		return f;
+	av_frame_unref(blend.out);
+	blend.out->format = f->format;
+	blend.out->width = f->width;
+	blend.out->height = f->height;
+	if (av_frame_get_buffer(blend.out, 32) < 0)
+		return f;
+	const __m128i half = _mm_set1_epi16(n / 2), part = _mm_set1_epi16(65536 / n + 1);
+
+	for (int p = 0; p < 3; p++) {
+		const int w = p ? blend.w / 2 : blend.w, h = p ? (blend.h + 1) / 2 : blend.h;
+
+		for (int y = 0; y < h; y++, s += w)
+			for (int x = 0; x < w; x += 8) {
+				__m128i v = _mm_loadu_si128((const __m128i *)(s + x));
+
+				v = _mm_mulhi_epu16(_mm_add_epi16(v, half), part);
+				_mm_storel_epi64((__m128i *)(blend.out->data[p] + y * blend.out->linesize[p] + x),
+						 _mm_packus_epi16(v, v));
+			}
+	}
+	return blend.out;
+}
+
 /* Decode up to picture n. Jumps over whole groups when the PC is behind. */
 static AVFrame *stream_get(struct stream *s, int n)
 {
 	int i, k, got = 0;
+
+	blend.count = 0;
 
 	if (n >= s->count)
 		n = s->count - 1;
@@ -307,6 +391,8 @@ static AVFrame *stream_get(struct stream *s, int n)
 		if (avcodec_send_packet(s->ctx, s->pkt) < 0)
 			break;
 		got = !avcodec_receive_frame(s->ctx, s->frame);
+		if (got && i >= blend.from && i <= n)
+			mix_add(s->frame);
 	}
 	s->next = i;
 	return got ? s->frame : NULL;
@@ -319,16 +405,22 @@ static AVFrame *stream_get(struct stream *s, int n)
 static struct {
 	struct stream *s;
 	sem_t go, done;
-	int running, busy, want, ok;
-	AVFrame *cur;
+	int running, busy, want, from;
+	AVFrame *cur, *got;
 } ahead;
+
+static AVFrame *get_mixed(struct stream *s, int from, int n)
+{
+	blend.from = from < n ? from : INT_MAX;
+	return mix_result(stream_get(s, n));
+}
 
 static void *ahead_run(void *arg)
 {
 	for (;;) {
 		while (sem_wait(&ahead.go))
 			;
-		ahead.ok = stream_get(ahead.s, ahead.want) != NULL;
+		ahead.got = get_mixed(ahead.s, ahead.from, ahead.want);
 		sem_post(&ahead.done);
 	}
 	return arg;
@@ -358,19 +450,30 @@ static void ahead_idle(void)
 	ahead.busy = 0;
 }
 
-static AVFrame *ahead_get(int n)
+/* Get picture *n and prepare the next one. Fast: the one at position "then". */
+static AVFrame *ahead_get(int *n, int last, int fast, double then)
 {
 	struct stream *s = ahead.s;
-	int ready = ahead.busy && ahead.want == n;
+	AVFrame *f;
+	int next;
 
+	/* The screen sets the beat: one picture more or less is not visible. */
+	if (fast && ahead.busy && abs(ahead.want - *n) <= 1 && ahead.want > last)
+		*n = ahead.want;
+	next = ahead.busy && ahead.want == *n;
 	ahead_idle();
-	if (!ahead.cur || !(ready ? ahead.ok : stream_get(s, n) != NULL))
+	if (!ahead.cur)
+		return NULL;
+	f = next ? ahead.got : get_mixed(s, fast && last >= 0 ? last + 1 : INT_MAX, *n);
+	if (!f)
 		return NULL;
 	av_frame_unref(ahead.cur);
-	if (av_frame_ref(ahead.cur, s->frame) < 0)
+	if (av_frame_ref(ahead.cur, f) < 0)
 		return NULL;
-	if (ahead.running && n + 1 < s->count) {
-		ahead.want = n + 1;
+	next = fast && then > *n + 1 ? then : *n + 1;
+	if (ahead.running && next < s->count) {
+		ahead.want = next;
+		ahead.from = fast ? *n + 1 : INT_MAX;
 		ahead.busy = 1;
 		sem_post(&ahead.go);
 	}
@@ -388,6 +491,7 @@ static struct {
 	uint32_t *rgb;		/* picture in its own size */
 	uint8_t *seen;		/* luma that is on the screen now */
 	int sw, sh, full;
+	int sync;		/* the driver tells when the screen shows a new picture */
 	uint32_t *line;		/* scaled picture */
 	uint8_t *out;
 	int *xi, *xf;
@@ -454,10 +558,23 @@ static int screen_open(int takeover)
 	if (!fb.line || !fb.out || !fb.xi || !fb.xf)
 		goto fail;
 	fb.full = 1;
+	fb.sync = 1;
 	return 0;
 fail:
 	screen_close();
 	return -1;
+}
+
+/* Wait for the beat of the screen, 50 Hz on many TVs. */
+static int screen_sync(void)
+{
+	uint32_t crtc = 0;
+	double t = now();
+
+	if (fb.fd < 0 || !fb.sync)
+		return -1;
+	fb.sync = !ioctl(fb.fd, FBIO_WAITFORVSYNC, &crtc) && now() - t < 0.06;
+	return fb.sync ? 0 : -1;
 }
 
 static int wants_small(void)
@@ -852,11 +969,11 @@ static void run_out(struct stream *s, int end)
 
 static int play(struct stream *s, const char *dir)
 {
-	double last = now(), length = 0, expect, checked = 0, load = 0, t, due = last, period = 1 / FPS;
+	double last = now(), length = 0, expect, checked = 0, load = 0, t, due = last, period = 1 / FPS, beat = period / 2;
 	/* A single core has to do the boot as well. */
 	const int cores = sysconf(_SC_NPROCESSORS_ONLN);
 	const double spare = cores > 1 ? 0.1 : 1.5;
-	int shown = -1, drawn = 0, end = s->count - 1;
+	int shown = -1, drawn = 0, synced = 0, end = s->count - 1;
 
 	setpriority(PRIO_PROCESS, 0, cores > 1 ? -5 : 10);
 	ahead_start(s);
@@ -908,7 +1025,7 @@ static int play(struct stream *s, const char *dir)
 			shown = -1;
 		}
 		/* A steady beat: being a little late does not change what comes next. */
-		tick = t - due > period ? t : due;
+		tick = synced || t - due > period ? t : due;
 		step = (tick - last) * FPS * rate;
 		if (step > 0.9 && step < 1.1)
 			step = 1;
@@ -918,8 +1035,11 @@ static int play(struct stream *s, const char *dir)
 		st->pos = st->pos + step > end ? end : st->pos + step;
 		last = tick;
 		n = st->pos;
+		/* The one shown may be a little ahead of its time. */
+		if (rate > 2 && n < shown)
+			n = shown;
 		if (n != shown) {
-			f = ahead_get(n);
+			f = ahead_get(&n, shown, rate > 2, st->pos + FPS * rate * beat);
 			if (f && fb.fd >= 0 && screen_draw(f))
 				screen_close();
 			shown = n;
@@ -952,6 +1072,15 @@ static int play(struct stream *s, const char *dir)
 		/* Every picture once, as long as the screen can show that many. */
 		period = rate > 2 ? 0.5 / FPS : 1 / (FPS * rate);
 		due = last + period;
+		synced = rate > 2 && !screen_sync();
+		if (synced) {
+			/* How long a picture stays, for the one prepared now. */
+			t = now();
+			if (t - tick < 0.06)
+				beat += (t - tick - beat) / 8;
+			continue;
+		}
+		beat = period;
 		t = now();
 		nap(t + work * spare > due ? work * spare : due - t);
 	}
