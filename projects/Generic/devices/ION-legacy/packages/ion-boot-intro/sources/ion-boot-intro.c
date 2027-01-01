@@ -12,6 +12,7 @@
  * would still reach video memory that belongs to the new driver.
  */
 #include <emmintrin.h>
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <linux/fb.h>
@@ -36,6 +37,9 @@
 #define FPS 30.0
 #define RUN_LIMIT 90.0		/* never draw for longer than this */
 #define RUN_OUT 0.6		/* show what is left in this time at the end */
+#define WAIT_DRIVER 5.0		/* begin after the graphics driver if it comes this early */
+#define SETTLE 1.7		/* a TV needs this long to show the new mode */
+#define SHOW (862 / FPS)		/* all of it at its own speed, Kodi waits for that */
 #define HOLD 0.6		/* show the last picture this long before Kodi */
 
 static const char *run_dir = "/run/ion-boot-intro";
@@ -58,16 +62,28 @@ struct state {
 		float at, work;
 		int32_t picture;
 	} log[3000];
+	/*
+	 * A TV goes dark for a moment when the graphics driver sets its mode. The
+	 * animation begins after that, or pauses if the driver comes late.
+	 */
+	volatile int32_t hold;		/* 1 waiting for the driver, 2 no more */
+	volatile double changed;	/* when the driver came */
+	volatile double begin, until;	/* the animation runs from here to there */
 };
 
 static struct state *st;
 static volatile sig_atomic_t want_finish, want_stop;
+static volatile double finish_at;
+
+static double now(void);
 
 static void on_signal(int sig)
 {
-	if (sig == SIGUSR1)
+	if (sig == SIGUSR1) {
+		if (!want_finish)
+			finish_at = now();
 		want_finish = 1;
-	else
+	} else
 		want_stop = 1;
 }
 
@@ -174,12 +190,14 @@ static const char *movie(void)
 	return st->small ? "intro-small.h264" : "intro.h264";
 }
 
-static double read_time(void)
+/* Boot time, and when the graphics driver came (0: it did not or is not known). */
+static double read_time(double *changed)
 {
 	double t = 0;
 	char path[640];
 	FILE *f = fopen(store_file(), "r");
 
+	*changed = 0;
 	if (!f) {
 		/* Still in the initramfs. */
 		snprintf(path, sizeof(path), "/sysroot%s", store_file());
@@ -187,20 +205,27 @@ static double read_time(void)
 	}
 	if (!f)
 		return 0;
-	if (fscanf(f, "%lf", &t) != 1 || t < 1 || t > RUN_LIMIT)
+	if (fscanf(f, "%lf %lf", &t, changed) < 1 || t < 1 || t > RUN_LIMIT)
 		t = 0;
+	if (!(*changed > 0 && *changed < t))
+		*changed = 0;
 	fclose(f);
 	return t;
 }
 
-static void write_time(double t)
+static int same(double a, double b)
+{
+	return a > b - 0.3 && a < b + 0.3;
+}
+
+static void write_time(double t, double changed)
 {
 	char tmp[640];
-	double old = read_time();
+	double old_changed, old = read_time(&old_changed);
 	FILE *f;
 
 	/* A disk check or an update says nothing about the next boot. */
-	if (t < 1 || t > RUN_LIMIT || (old > t - 0.3 && old < t + 0.3))
+	if (t < 1 || t > RUN_LIMIT || (same(old, t) && same(old_changed, changed)))
 		return;
 	mkdir("/storage/.cache", 0755);
 	mkdir(store_dir, 0755);
@@ -209,17 +234,9 @@ static void write_time(double t)
 	f = fopen(tmp, "w");
 	if (!f)
 		return;
-	fprintf(f, "%.1f\n", t);
+	fprintf(f, "%.1f %.1f\n", t, changed);
 	if (fclose(f) || rename(tmp, store_file()))
 		unlink(tmp);
-}
-
-/* For the first boot on a PC: a slow one is late already when this starts. */
-static double guess_time(double start)
-{
-	double t = start * 2.6;
-
-	return t < 6 ? 6 : t > 20 ? 20 : t;
 }
 
 /* ---- H.264 elementary stream: one access unit starts at each delimiter ---- */
@@ -491,6 +508,7 @@ static struct {
 	uint32_t *rgb;		/* picture in its own size */
 	uint8_t *seen;		/* luma that is on the screen now */
 	int sw, sh, full;
+	double refresh;		/* seconds between two of them, 0: not measured yet */
 	int sync;		/* the driver tells when the screen shows a new picture */
 	uint32_t *line;		/* scaled picture */
 	uint8_t *out;
@@ -559,6 +577,7 @@ static int screen_open(int takeover)
 		goto fail;
 	fb.full = 1;
 	fb.sync = 1;
+	fb.refresh = 0;
 	return 0;
 fail:
 	screen_close();
@@ -575,6 +594,21 @@ static int screen_sync(void)
 		return -1;
 	fb.sync = !ioctl(fb.fd, FBIO_WAITFORVSYNC, &crtc) && now() - t < 0.06;
 	return fb.sync ? 0 : -1;
+}
+
+static void screen_measure(void)
+{
+	double t;
+
+	if (screen_sync())
+		return;
+	t = now();
+	for (int i = 0; i < 4; i++)
+		if (screen_sync())
+			return;
+	fb.refresh = (now() - t) / 4;
+	if (fb.refresh < 0.006 || fb.refresh > 0.03)
+		fb.sync = 0;
 }
 
 static int wants_small(void)
@@ -967,17 +1001,69 @@ static void run_out(struct stream *s, int end)
 	}
 }
 
+/* Seconds for the whole animation, can be set in a file. */
+static double show_time(void)
+{
+	double t = 0;
+	FILE *f = fopen(in_dir(store_dir, "seconds"), "r");
+
+	if (f) {
+		if (fscanf(f, "%lf", &t) != 1)
+			t = 0;
+		fclose(f);
+	}
+	return t >= 2 && t <= 60 ? t : SHOW;
+}
+
+/* Panels in laptops and tablets do not go dark like a TV. */
+static double settle_time(void)
+{
+	char path[512], name[256], line[32];
+	double t = 0;
+	struct dirent *e;
+	DIR *d = opendir("/sys/class/drm");
+	FILE *f;
+
+	if (!d)
+		return SETTLE;
+	while ((e = readdir(d))) {
+		if (strncmp(e->d_name, "card", 4) || !strchr(e->d_name, '-') ||
+		    strstr(e->d_name, "eDP") || strstr(e->d_name, "LVDS") || strstr(e->d_name, "DSI"))
+			continue;
+		snprintf(name, sizeof(name), "%s", e->d_name);
+		snprintf(path, sizeof(path), "/sys/class/drm/%s/status", name);
+		f = fopen(path, "r");
+		if (!f)
+			continue;
+		if (fgets(line, sizeof(line), f) && !strncmp(line, "connected", 9))
+			t = SETTLE;
+		fclose(f);
+	}
+	closedir(d);
+	return t;
+}
+
+/* What is left of the animation starts at t and ends with the boot or later. */
+static void begin_at(double t, double boot_end, int end)
+{
+	const double least = t + show_time() * (1 - st->pos / end);
+
+	st->hold = 2;
+	st->begin = t;
+	st->until = boot_end > least ? boot_end : least;
+}
+
 static int play(struct stream *s, const char *dir)
 {
-	double last = now(), length = 0, expect, checked = 0, load = 0, t, due = last, period = 1 / FPS, beat = period / 2;
+	double last = now(), length = 0, came = 0, checked = 0, load = 0, t, due = last, period = 1 / FPS, beat = period / 2;
 	/* A single core has to do the boot as well. */
 	const int cores = sysconf(_SC_NPROCESSORS_ONLN);
 	const double spare = cores > 1 ? 0.1 : 1.5;
-	int shown = -1, drawn = 0, synced = 0, end = s->count - 1;
+	int shown = -1, drawn = 0, synced = 0, beats, end = s->count - 1;
 
 	setpriority(PRIO_PROCESS, 0, cores > 1 ? -5 : 10);
 	ahead_start(s);
-	while (!want_stop && !want_finish) {
+	while (!want_stop && (!want_finish || st->hold == 1 || (st->hold && now() < st->until + 0.3))) {
 		double work, rate = 1, left, step, tick;
 		AVFrame *f;
 		int n;
@@ -988,13 +1074,25 @@ static int play(struct stream *s, const char *dir)
 			break;
 		}
 		if (length <= 0 && t - checked > 0.2) {
-			length = read_time();
+			length = read_time(&came);
 			checked = t;
+			if (!st->hold && came > 0 && came < WAIT_DRIVER && !st->changed)
+				st->hold = 1;
 		}
-		expect = length > 0 || t - st->start < 1.5 ? length : guess_time(st->start);
-		if (expect > 0) {
-			left = st->start + expect - HOLD - last;
-			rate = (end - st->pos) / FPS / (left > 0.3 ? left : 0.3);
+		/* Something is different this time: do not wait forever. */
+		if (st->hold == 1 && (want_finish || t > st->start + came + 3))
+			begin_at(t, st->start + length - HOLD, end);
+		if (!st->hold && (length > 0 || t - st->start > 1.5))
+			begin_at(t, st->start + length - HOLD, end);
+		if (st->hold == 2) {
+			/* The boot is over: no need to play slower than normal. */
+			if (want_finish) {
+				left = (t > st->begin ? t : st->begin) + show_time() * (1 - st->pos / end);
+				if (st->until > left + 0.3)
+					st->until = left;
+			}
+			left = st->until - last;
+			rate = (end - st->pos) / FPS / (left > 0.05 ? left : 0.05);
 			if (rate < 0.4)
 				rate = 0.4;
 		}
@@ -1018,11 +1116,46 @@ static int play(struct stream *s, const char *dir)
 				screen_close();
 			load = drawn = 0;
 			last = due = t = now();
+			if (!st->changed)
+				st->changed = t;
+			/* If it has begun already, it pauses. */
+			if (st->hold)
+				begin_at(t + settle_time(), st->start + length - HOLD, end);
 		}
 		if (fb.fd >= 0 && wants_small() != st->small) {
 			if (change_size(s, dir) < 0)
 				return 1;
 			shown = -1;
+		}
+		if (st->hold == 1 || (st->hold && t < st->begin)) {
+			n = st->pos;
+			if (shown < 0) {
+				f = ahead_get(&n, -1, 0, 0);
+				if (f && fb.fd >= 0 && screen_draw(f))
+					screen_close();
+				shown = n;
+			}
+			if (st->hold == 2 && !fb.refresh)
+				screen_measure();
+			last = due = t;
+			nap(0.01);
+			continue;
+		}
+		/*
+		 * 30 pictures a second do not fit a 50 Hz screen. Show every one
+		 * for the same number of beats, that is a little slower but even.
+		 */
+		beats = 0;
+		if (st->hold == 2 && rate > 0.8 && rate < 1.25 && (cores > 1 || want_finish)) {
+			if (!fb.refresh)
+				screen_measure();
+			if (fb.sync && fb.refresh > 0) {
+				beats = 1 / (FPS * fb.refresh) + 0.5;
+				if (beats < 1)
+					beats = 1;
+				rate = 1 / (FPS * fb.refresh * beats);
+				st->until = last + (end - st->pos) / FPS / rate;
+			}
 		}
 		/* A steady beat: being a little late does not change what comes next. */
 		tick = synced || t - due > period ? t : due;
@@ -1030,7 +1163,7 @@ static int play(struct stream *s, const char *dir)
 		if (step > 0.9 && step < 1.1)
 			step = 1;
 		/* After a pause, go on where it stopped and catch up bit by bit. */
-		if (step > 6 && (length <= 0 || st->start + length - t > 3))
+		if (step > 6 && (st->hold != 2 || st->until - t > 1))
 			step = 6;
 		st->pos = st->pos + step > end ? end : st->pos + step;
 		last = tick;
@@ -1072,7 +1205,12 @@ static int play(struct stream *s, const char *dir)
 		/* Every picture once, as long as the screen can show that many. */
 		period = rate > 2 ? 0.5 / FPS : 1 / (FPS * rate);
 		due = last + period;
-		synced = rate > 2 && !screen_sync();
+		synced = (rate > 2 || beats) && !screen_sync();
+		if (synced && beats) {
+			while (now() - tick < (beats - 0.5) * fb.refresh && !screen_sync())
+				;
+			continue;
+		}
 		if (synced) {
 			/* How long a picture stays, for the one prepared now. */
 			t = now();
@@ -1088,12 +1226,11 @@ static int play(struct stream *s, const char *dir)
 	if (want_stop)
 		return 1;
 	if (want_finish) {
-		t = now();
 		if (st->pos < end) {
 			run_out(s, end);
 			draw_final(dir);
 		}
-		write_time(t - st->start);
+		write_time(finish_at - st->start, st->changed ? st->changed - st->start : 0);
 	}
 	return 0;
 }
@@ -1129,9 +1266,15 @@ static int send_and_wait(int sig, double limit)
 	if (sig != SIGHUP)
 		st->ended = 1;
 	if (is_player(pid) && !kill(pid, sig == SIGHUP ? SIGTERM : sig)) {
-		until = now() + limit;
-		while (is_player(pid) && now() < until)
+		const double asked = now();
+
+		until = asked + limit;
+		while (is_player(pid) && now() < until) {
+			/* On a fast PC Kodi waits for the animation. */
+			if (sig == SIGUSR1 && st->until + limit > until && st->until < asked + RUN_LIMIT - 10)
+				until = st->until + limit;
 			nap(0.01);
+		}
 		if (is_player(pid))
 			kill(pid, SIGKILL);
 	}
