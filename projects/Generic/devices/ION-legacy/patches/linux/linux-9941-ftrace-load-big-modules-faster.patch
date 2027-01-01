@@ -1,11 +1,13 @@
-From: ION Legacy <ion-legacy@localhost>
+From: Samui-67 <67842308+ketchup67@users.noreply.github.com>
 Date: Fri, 1 Jan 2027 13:00:00 +0100
 Subject: [PATCH] ftrace: do not look for weak functions unless tracing
 
 Loading i915 took 0.53 seconds on a Ryzen 5 2400G, 86 percent of it in
 find_kallsyms_symbol(). The time grows with the square of the module size:
 amdgpu kept the display and all other modules waiting for four seconds.
+
 ---
+diff --git a/kernel/trace/ftrace.c b/kernel/trace/ftrace.c
 --- a/kernel/trace/ftrace.c
 +++ b/kernel/trace/ftrace.c
 @@ -8081,8 +8081,12 @@

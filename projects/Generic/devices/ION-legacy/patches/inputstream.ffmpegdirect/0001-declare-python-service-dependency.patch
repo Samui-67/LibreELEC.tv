@@ -1,4 +1,4 @@
-From: ION Legacy contributors
+From: Samui-67 <67842308+ketchup67@users.noreply.github.com>
 Subject: [PATCH] Declare the Kodi Python API used by the cleanup service
 
 The InputStream binary's generated dependencies describe its native

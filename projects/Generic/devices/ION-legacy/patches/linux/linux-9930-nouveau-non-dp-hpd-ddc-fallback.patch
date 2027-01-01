@@ -1,4 +1,4 @@
-From: ION Legacy and Beyond
+From: Samui-67 <67842308+ketchup67@users.noreply.github.com>
 Subject: [PATCH] drm/nouveau: fall back to DDC when non-DP HPD is low
 
 Commit a69eeb37f90d ("drm/nouveau/disp: add output detect method")

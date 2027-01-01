@@ -1,3 +1,13 @@
+From: Samui-67 <67842308+ketchup67@users.noreply.github.com>
+Subject: [PATCH] crystalhd: protect the adapter while files are open
+
+Open, release, probe, remove and power management take an exclusive lock;
+input and output can still run at the same time. A generation number keeps
+a stale file from reaching an adapter that was probed again. Avoid the use
+of a missing hardware context and limit the retries while the input is
+busy.
+
+---
 diff --git a/driver/linux/crystalhd_cmds.c b/driver/linux/crystalhd_cmds.c
 index 835d06a..443b3c5 100644
 --- a/driver/linux/crystalhd_cmds.c

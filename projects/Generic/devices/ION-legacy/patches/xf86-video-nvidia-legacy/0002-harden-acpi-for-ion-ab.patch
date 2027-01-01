@@ -1,3 +1,4 @@
+From: Samui-67 <67842308+ketchup67@users.noreply.github.com>
 Subject: [PATCH] Validate ACPI responses and own notifier lifetimes
 
 Validate ACPI response handling and track notifier context ownership and retirement. Retain the existing ION ACPI compatibility work and document its integration separately from original driver authorship.
@@ -5,6 +6,7 @@ Validate ACPI response handling and track notifier context ownership and retirem
 Integration: Samui-67 (ION Legacy)
 Origin: https://github.com/Samui-67/LibreELEC.tv/commit/c9647f101c1166263e7039a7228a03002ca36861
 
+---
 diff --git a/kernel/nv-acpi.c b/kernel/nv-acpi.c
 index 4ec8931..e024b48 100644
 --- a/kernel/nv-acpi.c

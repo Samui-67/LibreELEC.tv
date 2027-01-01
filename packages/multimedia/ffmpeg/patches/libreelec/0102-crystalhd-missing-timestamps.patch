@@ -1,4 +1,4 @@
-From: ION Legacy <ion-legacy@localhost>
+From: Samui-67 <67842308+ketchup67@users.noreply.github.com>
 Subject: [PATCH] avcodec/crystalhd: give pictures without a timestamp their pts
 
 The card returns some pictures without a timestamp. A player then has to
@@ -6,6 +6,8 @@ guess, and Kodi takes the dts of the packet read last. The card holds about
 two seconds of video, so on a BCM70015 with YouTube every 4.8 seconds one
 picture was shown for two seconds, and the video ran late after it.
 
+---
+diff --git a/libavcodec/crystalhd.c b/libavcodec/crystalhd.c
 --- a/libavcodec/crystalhd.c
 +++ b/libavcodec/crystalhd.c
 @@ -98,6 +98,7 @@

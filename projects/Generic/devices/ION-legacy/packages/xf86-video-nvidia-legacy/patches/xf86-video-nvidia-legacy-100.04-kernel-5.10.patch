@@ -1,8 +1,19 @@
+From: SupervisedThinking <supervisedthinking@gmail.com>
+Date: Fri, 24 Dec 2021 17:08:35 +0000
+Subject: [PATCH] nvidia-340.108: build with Linux 5.10
+
+Adapt the DRM driver to the interface of Linux 5.10.
+
+Originally from
 https://github.com/warpme/minimyth2/tree/master/script/nvidia/nvidia-340.108/files
 
-diff -Naur NVIDIA-Linux-x86_64-340.108-old/kernel/nv-drm.c NVIDIA-Linux-x86_64-340.108-new/kernel/nv-drm.c
---- NVIDIA-Linux-x86_64-340.108-old/kernel/nv-drm.c	2020-12-13 19:10:56.759999937 +0100
-+++ NVIDIA-Linux-x86_64-340.108-new/kernel/nv-drm.c	2020-12-13 19:09:02.039999925 +0100
+Taken from LibreELEC commit 8848804362
+("xf86-video-nvidia-legacy: updated patches & config").
+
+---
+diff --git a/kernel/nv-drm.c b/kernel/nv-drm.c
+--- a/kernel/nv-drm.c
++++ b/kernel/nv-drm.c
 @@ -322,8 +322,11 @@
  {
      struct nv_gem_object *nv_obj = container_of(obj, struct nv_gem_object, base);

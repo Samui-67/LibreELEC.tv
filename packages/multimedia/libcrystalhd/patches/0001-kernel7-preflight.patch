@@ -1,8 +1,10 @@
+From: Samui-67 <67842308+ketchup67@users.noreply.github.com>
 Subject: [PATCH] crystalhd: build with Linux 7
 
 Starting point: pkgs/kernel-modules/crystalhd/fix.patch from
 https://github.com/xddxdd/nur-packages
 
+---
 diff --git a/driver/linux/Makefile.in b/driver/linux/Makefile.in
 index bfabdc8..ba3606a 100644
 --- a/driver/linux/Makefile.in

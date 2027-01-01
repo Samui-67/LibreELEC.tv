@@ -1,5 +1,16 @@
---- a/kernel/nv-acpi.c	2019-12-11 22:04:24.000000000 +0000
-+++ b/kernel/nv-acpi.c	2022-08-29 08:50:01.383913160 +0000
+From: Rudi Heitbaum <rudi@heitbaum.com>
+Date: Mon, 29 Aug 2022 08:57:14 +0000
+Subject: [PATCH] nvidia-340.108: build with Linux 6.0
+
+Adapt the kernel module to the interfaces of Linux 6.0.
+
+Taken from LibreELEC commit 58dec31cc0
+("xf86-video-nvidia-legacy: allow build with kernel 6.0").
+
+---
+diff --git a/kernel/nv-acpi.c b/kernel/nv-acpi.c
+--- a/kernel/nv-acpi.c
++++ b/kernel/nv-acpi.c
 @@ -16,6 +16,9 @@
  #include "nv-reg.h"
  

@@ -1,3 +1,11 @@
+From: Samui-67 <67842308+ketchup67@users.noreply.github.com>
+Subject: [PATCH] nvidia: build the open core with the flags of the kernel
+
+The core is built outside of Kbuild and lacks the options that objtool
+expects. Use the same return thunks, frame pointers, branch protection and
+unwind tables as the kernel.
+
+---
 diff --git a/src/nvidia-modeset/Makefile b/src/nvidia-modeset/Makefile
 index c674508..2bcd87b 100644
 --- a/src/nvidia-modeset/Makefile

@@ -1,5 +1,16 @@
---- a/kernel/nv-drm.c	2023-10-22 05:50:14.478811549 +0000
-+++ b/kernel/nv-drm.c	2023-10-22 06:00:35.172438953 +0000
+From: Rudi Heitbaum <rudi@heitbaum.com>
+Date: Sun, 22 Oct 2023 06:06:56 +0000
+Subject: [PATCH] nvidia-340.108: build with Linux 6.6
+
+Adapt the kernel module to the interfaces of Linux 6.6.
+
+Taken from LibreELEC commit 9c9429e6f8
+("xf86-video-nvidia-legacy: fix build with linux 6.6").
+
+---
+diff --git a/kernel/nv-drm.c b/kernel/nv-drm.c
+--- a/kernel/nv-drm.c
++++ b/kernel/nv-drm.c
 @@ -509,7 +509,9 @@
      .gem_free_object_unlocked = nv_gem_free,
  #endif

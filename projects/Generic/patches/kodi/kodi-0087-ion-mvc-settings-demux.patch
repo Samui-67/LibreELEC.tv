@@ -1,3 +1,4 @@
+From: Samui-67 <67842308+ketchup67@users.noreply.github.com>
 Subject: [PATCH] VideoPlayer: expose MVC setting and detect MVC streams
 
 Add the player setting and language strings for decoding both views; recognize eligible MVC streams during FFmpeg demuxing.
@@ -7,6 +8,7 @@ Integration: Samui-67 (ION Legacy; AI-assisted metadata normalization).
 Origin: https://github.com/Samui-67/LibreELEC.tv/commit/e5406bf35c0b078874adce136ddddb5bf746864e
 Hades source reference: https://github.com/hadesdevls/LibreELEC-Hades/tree/221ceeda886afcf69747b9f8226c9f792a3f68d2/projects/Generic/patches/kodi/x86
 
+---
 diff --git a/addons/resource.language.en_gb/resources/strings.po b/addons/resource.language.en_gb/resources/strings.po
 --- a/addons/resource.language.en_gb/resources/strings.po
 +++ b/addons/resource.language.en_gb/resources/strings.po

@@ -1,3 +1,13 @@
+From: Samui-67 <67842308+ketchup67@users.noreply.github.com>
+Subject: [PATCH] crystalhd: stop receiving safely before the teardown
+
+Stopping could report success before both planes were complete, and the
+interrupt handler could refill the queue during the teardown. Check who
+owns a queue entry, tell a timeout from a successful stop, and use one
+path for release, close and remove. Share the DMA error state between both
+directions and keep uncertain mappings.
+
+---
 diff --git a/driver/linux/crystalhd_cmds.c b/driver/linux/crystalhd_cmds.c
 index 44f5dae..6ee6779 100644
 --- a/driver/linux/crystalhd_cmds.c

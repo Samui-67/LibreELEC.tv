@@ -1,3 +1,16 @@
+From: Samui-67 <67842308+ketchup67@users.noreply.github.com>
+Subject: [PATCH] crystalhd: check DMA mappings and probe without starting the card
+
+Merging scatterlist entries can break the split of the Y and UV planes,
+which is based on page indexes. Keep the single mappings, check user
+buffers and descriptor bounds, and undo partial mappings before the
+pages are released. Correct the address of the UV descriptor.
+
+Do not start and free the hardware while probing, set up the DMA
+capabilities before the device is published, clean up after a failed
+allocation, and require CAP_SYS_RAWIO for the device.
+
+---
 diff --git a/driver/linux/crystalhd_cmds.c b/driver/linux/crystalhd_cmds.c
 index 64051d3..835d06a 100644
 --- a/driver/linux/crystalhd_cmds.c

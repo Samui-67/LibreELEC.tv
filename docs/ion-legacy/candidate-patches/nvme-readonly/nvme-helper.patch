@@ -1,3 +1,11 @@
+From: Samui-67 <67842308+ketchup67@users.noreply.github.com>
+Subject: [PATCH] udevil: mount internal NVMe disks read-only
+
+Candidate that lets the helper for internal SATA disks handle NVMe
+partitions as well. Kept for reference.
+
+---
+diff --git a/packages/sysutils/udevil/ion-legacy/removable-media b/packages/sysutils/udevil/ion-legacy/removable-media
 --- a/packages/sysutils/udevil/ion-legacy/removable-media
 +++ b/packages/sysutils/udevil/ion-legacy/removable-media
 @@ -3,15 +3,27 @@

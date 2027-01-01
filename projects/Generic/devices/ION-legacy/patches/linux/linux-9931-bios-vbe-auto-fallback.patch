@@ -1,10 +1,12 @@
-From: ION Legacy and Beyond
-Subject: x86/boot: retain default VBE mode or fall back without prompting
+From: Samui-67 <67842308+ketchup67@users.noreply.github.com>
+Subject: [PATCH] x86/boot: retain default VBE mode or fall back without prompting
 
 The ION BIOS default 0x318 is unsupported on some firmware (Gateway LT31).
 Try advertised alternatives and retain firmware mode if none works.
 The explicit ASK_VGA menu and valid modes are unchanged. EFI is unaffected.
 
+---
+diff --git a/arch/x86/boot/video.c b/arch/x86/boot/video.c
 --- a/arch/x86/boot/video.c
 +++ b/arch/x86/boot/video.c
 @@ -317,6 +317,7 @@

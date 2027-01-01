@@ -1,3 +1,4 @@
+From: Samui-67 <67842308+ketchup67@users.noreply.github.com>
 Subject: [PATCH] VideoPlayer: demux Blu-ray MVC base and dependent clips
 
 Integrate the Blu-ray 3D demuxer and dependent-clip input stream; reconcile navigation and stream selection with the existing ION Blu-ray patches.
@@ -12,6 +13,7 @@ https://github.com/Samui-67/LibreELEC.tv/commit/328cedaedb8bd2768304148ac6a462c1
 https://github.com/Samui-67/LibreELEC.tv/commit/61148ca9964e5458fbe8db9d46444770b8c46a85
 Hades source reference: https://github.com/hadesdevls/LibreELEC-Hades/tree/221ceeda886afcf69747b9f8226c9f792a3f68d2/projects/Generic/patches/kodi/x86
 
+---
 diff --git a/xbmc/cores/VideoPlayer/DVDDemuxers/CMakeLists.txt b/xbmc/cores/VideoPlayer/DVDDemuxers/CMakeLists.txt
 --- a/xbmc/cores/VideoPlayer/DVDDemuxers/CMakeLists.txt
 +++ b/xbmc/cores/VideoPlayer/DVDDemuxers/CMakeLists.txt

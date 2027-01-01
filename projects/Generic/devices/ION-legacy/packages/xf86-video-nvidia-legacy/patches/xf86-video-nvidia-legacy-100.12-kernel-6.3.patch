@@ -1,5 +1,16 @@
---- a/kernel/nv-mmap.c	2019-12-11 22:04:24.000000000 +0000
-+++ b/kernel/nv-mmap.c	2023-04-24 11:43:59.912426877 +0000
+From: Rudi Heitbaum <rudi@heitbaum.com>
+Date: Mon, 24 Apr 2023 11:48:59 +0000
+Subject: [PATCH] nvidia-340.108: build with Linux 6.3
+
+Adapt the kernel module to the interfaces of Linux 6.3.
+
+Taken from LibreELEC commit cb1cff4357
+("xf86-video-nvidia-legacy: fix build with linux 6.3").
+
+---
+diff --git a/kernel/nv-mmap.c b/kernel/nv-mmap.c
+--- a/kernel/nv-mmap.c
++++ b/kernel/nv-mmap.c
 @@ -312,7 +312,7 @@
              goto done;
          }

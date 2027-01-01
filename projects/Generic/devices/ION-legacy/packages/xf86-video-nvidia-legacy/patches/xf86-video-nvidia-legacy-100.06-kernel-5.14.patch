@@ -1,6 +1,17 @@
-diff -Naur NVIDIA-Linux-x86_64-340.108-no-compat32.5.13/kernel/nv-drm.c NVIDIA-Linux-x86_64-340.108-no-compat32.5.14/kernel/nv-drm.c
---- NVIDIA-Linux-x86_64-340.108-no-compat32.5.13/kernel/nv-drm.c	2021-07-25 10:29:29.336505688 +0200
-+++ NVIDIA-Linux-x86_64-340.108-no-compat32.5.14/kernel/nv-drm.c	2021-09-16 16:49:10.929858547 +0200
+From: SupervisedThinking <supervisedthinking@gmail.com>
+Date: Fri, 24 Dec 2021 17:08:35 +0000
+Subject: [PATCH] nvidia-340.108: build with Linux 5.14
+
+Adapt the kernel module to the interfaces of Linux 5.14.
+The original author of the change is not recorded there.
+
+Taken from LibreELEC commit 8848804362
+("xf86-video-nvidia-legacy: updated patches & config").
+
+---
+diff --git a/kernel/nv-drm.c b/kernel/nv-drm.c
+--- a/kernel/nv-drm.c
++++ b/kernel/nv-drm.c
 @@ -57,8 +57,11 @@
  #if defined(NV_DRM_GET_PCI_DEV_PRESENT)
  #define nv_drm_get_pci_dev drm_get_pci_dev
@@ -196,9 +207,9 @@ diff -Naur NVIDIA-Linux-x86_64-340.108-no-compat32.5.13/kernel/nv-drm.c NVIDIA-L
          {
              BUG_ON(nvl->drm != dev);
              nvl->drm = NULL;
-diff -Naur NVIDIA-Linux-x86_64-340.108-no-compat32.5.13/kernel/os-interface.c NVIDIA-Linux-x86_64-340.108-no-compat32.5.14/kernel/os-interface.c
---- NVIDIA-Linux-x86_64-340.108-no-compat32.5.13/kernel/os-interface.c	2021-07-25 10:29:29.083168593 +0200
-+++ NVIDIA-Linux-x86_64-340.108-no-compat32.5.14/kernel/os-interface.c	2021-09-16 13:17:43.345906445 +0200
+diff --git a/kernel/os-interface.c b/kernel/os-interface.c
+--- a/kernel/os-interface.c
++++ b/kernel/os-interface.c
 @@ -549,7 +549,11 @@
          // the requested timeout has expired, loop until less
          // than a jiffie of the desired delay remains.

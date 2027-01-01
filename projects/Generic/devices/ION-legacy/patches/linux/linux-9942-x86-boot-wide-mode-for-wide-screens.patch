@@ -1,11 +1,13 @@
-From: ION Legacy <ion-legacy@localhost>
+From: Samui-67 <67842308+ketchup67@users.noreply.github.com>
 Date: Fri, 1 Jan 2027 15:00:00 +0100
 Subject: [PATCH] x86/boot: use a wide VBE mode on a wide screen
 
 PCs with a BIOS start with 1024x768, which leaves a border on a TV. Pick a
 32 bit mode that the BIOS lists and that has the shape of the screen. Nothing
 changes without a valid EDID or without such a mode.
+
 ---
+diff --git a/arch/x86/boot/boot.h b/arch/x86/boot/boot.h
 --- a/arch/x86/boot/boot.h
 +++ b/arch/x86/boot/boot.h
 @@ -324,6 +324,8 @@
@@ -17,6 +19,7 @@ changes without a valid EDID or without such a mode.
  
  #endif /* __ASSEMBLER__ */
  
+diff --git a/arch/x86/boot/video.c b/arch/x86/boot/video.c
 --- a/arch/x86/boot/video.c
 +++ b/arch/x86/boot/video.c
 @@ -314,6 +314,41 @@
@@ -86,6 +89,7 @@ changes without a valid EDID or without such a mode.
  	boot_params.hdr.vid_mode = mode;
  	vesa_store_edid();
  	store_mode_params();
+diff --git a/arch/x86/boot/video-vesa.c b/arch/x86/boot/video-vesa.c
 --- a/arch/x86/boot/video-vesa.c
 +++ b/arch/x86/boot/video-vesa.c
 @@ -229,6 +229,96 @@

@@ -1,3 +1,4 @@
+From: Samui-67 <67842308+ketchup67@users.noreply.github.com>
 Subject: [PATCH] VideoPlayer: connect the MVC decoder and stream properties
 
 Wire MVC helpers into the build and FFmpeg video codec, passing multiview stream information and decoder choices through VideoPlayer.
@@ -10,6 +11,7 @@ Subsequent integration commits:
 https://github.com/Samui-67/LibreELEC.tv/commit/61148ca9964e5458fbe8db9d46444770b8c46a85
 Hades source reference: https://github.com/hadesdevls/LibreELEC-Hades/tree/221ceeda886afcf69747b9f8226c9f792a3f68d2/projects/Generic/patches/kodi/x86
 
+---
 diff --git a/xbmc/cores/VideoPlayer/CMakeLists.txt b/xbmc/cores/VideoPlayer/CMakeLists.txt
 --- a/xbmc/cores/VideoPlayer/CMakeLists.txt
 +++ b/xbmc/cores/VideoPlayer/CMakeLists.txt

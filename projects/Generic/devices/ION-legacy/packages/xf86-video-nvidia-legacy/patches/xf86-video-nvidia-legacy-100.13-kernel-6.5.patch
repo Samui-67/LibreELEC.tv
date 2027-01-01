@@ -3,6 +3,9 @@ From: =?UTF-8?q?Joan=20Bruguera=20Mic=C3=B3?= <joanbrugueram@gmail.com>
 Date: Wed, 17 May 2023 21:54:08 +0000
 Subject: [PATCH] Tentative fix for NVIDIA 470.182.03 driver for Linux 6.5-rc1
 
+Make the driver build with Linux 6.5.
+
+Taken from LibreELEC commit 4b37ce2142 (Rudi Heitbaum).
 ---
  kernel/nv-linux.h | 45 +++++++++++++++++++++++++++++++++++++++++++--
  1 file changed, 43 insertions(+), 2 deletions(-)

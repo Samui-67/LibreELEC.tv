@@ -1,10 +1,12 @@
-From: ION Legacy <ion-legacy@localhost>
+From: Samui-67 <67842308+ketchup67@users.noreply.github.com>
 Date: Fri, 1 Jan 2027 12:00:00 +0100
 Subject: [PATCH] drm/i915/fbdev: take over a BIOS picture that is turned
 
 Without this, the PiPO X8 shows an empty screen between the boot animation
 of the firmware framebuffer and the first picture drawn through i915.
+
 ---
+diff --git a/drivers/gpu/drm/i915/display/intel_fbdev.c b/drivers/gpu/drm/i915/display/intel_fbdev.c
 --- a/drivers/gpu/drm/i915/display/intel_fbdev.c
 +++ b/drivers/gpu/drm/i915/display/intel_fbdev.c
 @@ -28,6 +28,7 @@

@@ -1,3 +1,4 @@
+From: Samui-67 <67842308+ketchup67@users.noreply.github.com>
 Subject: [PATCH] VideoPlayer: add MVC choice and multiview packing foundations
 
 Introduce helpers for choosing the MVC decoder, pairing views and producing the packed picture; preserve fallback behavior when the dependent view is unavailable.
@@ -8,6 +9,7 @@ Integration: Samui-67 (ION Legacy; AI-assisted metadata normalization).
 Origin: https://github.com/Samui-67/LibreELEC.tv/commit/6be286e0d2a6e5283551188291681ef79216c7e9
 Hades source reference: https://github.com/hadesdevls/LibreELEC-Hades/tree/221ceeda886afcf69747b9f8226c9f792a3f68d2/projects/Generic/patches/kodi/x86
 
+---
 diff --git a/xbmc/cores/VideoPlayer/MultiviewChoice.h b/xbmc/cores/VideoPlayer/MultiviewChoice.h
 new file mode 100644
 --- /dev/null

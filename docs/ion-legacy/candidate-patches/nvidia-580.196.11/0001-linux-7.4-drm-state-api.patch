@@ -1,3 +1,11 @@
+From: Samui-67 <67842308+ketchup67@users.noreply.github.com>
+Subject: [PATCH] nvidia-drm: create atomic states as Linux 7.4 expects
+
+Linux 7.4 replaced the reset hooks of planes and CRTCs by hooks that
+return a new state. Convert the hooks of the driver.
+
+---
+diff --git a/nvidia-drm/nvidia-drm-crtc.c b/nvidia-drm/nvidia-drm-crtc.c
 --- a/nvidia-drm/nvidia-drm-crtc.c
 +++ b/nvidia-drm/nvidia-drm-crtc.c
 @@ -1913,34 +1913,22 @@
@@ -101,6 +109,7 @@
      .destroy                = nv_drm_crtc_destroy,
      .atomic_get_property    = nv_drm_atomic_crtc_get_property,
      .atomic_set_property    = nv_drm_atomic_crtc_set_property,
+diff --git a/nvidia-drm/nvidia-drm-drv.c b/nvidia-drm/nvidia-drm-drv.c
 --- a/nvidia-drm/nvidia-drm-drv.c
 +++ b/nvidia-drm/nvidia-drm-drv.c
 @@ -64,7 +64,7 @@

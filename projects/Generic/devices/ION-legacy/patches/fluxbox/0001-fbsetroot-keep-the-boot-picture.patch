@@ -1,10 +1,12 @@
-From: ION Legacy <ion-legacy@localhost>
+From: Samui-67 <67842308+ketchup67@users.noreply.github.com>
 Date: Fri, 1 Jan 2027 12:00:00 +0100
 Subject: [PATCH] fbsetroot: keep the boot picture
 
 Fluxbox paints the root window black when it starts, which is visible until
 Kodi opens its window.
+
 ---
+diff --git a/util/fbsetroot.cc b/util/fbsetroot.cc
 --- a/util/fbsetroot.cc
 +++ b/util/fbsetroot.cc
 @@ -190,6 +190,20 @@

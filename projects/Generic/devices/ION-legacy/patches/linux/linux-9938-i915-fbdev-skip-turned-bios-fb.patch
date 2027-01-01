@@ -1,4 +1,4 @@
-From: ION Legacy <ion-legacy@localhost>
+From: Samui-67 <67842308+ketchup67@users.noreply.github.com>
 Date: Fri, 1 Jan 2027 02:00:00 +0100
 Subject: [PATCH] drm/i915/fbdev: do not reuse a BIOS framebuffer that is turned
 
@@ -6,10 +6,9 @@ The BIOS of the PiPO X8 turns the picture by 180 degrees in the display
 plane. The console takes over the framebuffer but not the rotation, so the
 picture of the BIOS stands on its head until something draws over it.
 Start with an empty framebuffer there.
----
- drivers/gpu/drm/i915/display/intel_fbdev.c | 8 ++++++++
- 1 file changed, 8 insertions(+)
 
+---
+diff --git a/drivers/gpu/drm/i915/display/intel_fbdev.c b/drivers/gpu/drm/i915/display/intel_fbdev.c
 --- a/drivers/gpu/drm/i915/display/intel_fbdev.c
 +++ b/drivers/gpu/drm/i915/display/intel_fbdev.c
 @@ -423,6 +423,14 @@

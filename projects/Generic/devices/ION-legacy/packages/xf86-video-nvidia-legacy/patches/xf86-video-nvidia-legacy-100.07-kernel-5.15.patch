@@ -1,6 +1,17 @@
-diff -Naur NVIDIA-Linux-x86_64-340.108-old/kernel/nv-drm.c NVIDIA-Linux-x86_64-340.108-new/kernel/nv-drm.c
---- NVIDIA-Linux-x86_64-340.108-old/kernel/nv-drm.c	2021-11-06 20:08:18.779739237 +0200
-+++ NVIDIA-Linux-x86_64-340.108-new/kernel/nv-drm.c	2021-11-06 20:42:13.443288819 +0200
+From: SupervisedThinking <supervisedthinking@gmail.com>
+Date: Fri, 24 Dec 2021 17:08:35 +0000
+Subject: [PATCH] nvidia-340.108: build with Linux 5.15
+
+Adapt the DRM driver to Linux 5.15.
+The original author of the change is not recorded there.
+
+Taken from LibreELEC commit 8848804362
+("xf86-video-nvidia-legacy: updated patches & config").
+
+---
+diff --git a/kernel/nv-drm.c b/kernel/nv-drm.c
+--- a/kernel/nv-drm.c
++++ b/kernel/nv-drm.c
 @@ -529,7 +529,9 @@ RM_STATUS NV_API_CALL nv_alloc_os_descri
  #if defined(NV_DRM_GEM_OBJECT_PUT_UNLOCKED_PRESENT)
      drm_gem_object_put_unlocked(&nv_obj->base);

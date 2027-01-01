@@ -1,3 +1,4 @@
+From: Samui-67 <67842308+ketchup67@users.noreply.github.com>
 Subject: [PATCH] Mesa: avoid redefining glibc once_flag declarations
 
 Guard the fallback once_flag, ONCE_FLAG_INIT and call_once declarations when the C library has already provided them.
@@ -5,6 +6,7 @@ Guard the fallback once_flag, ONCE_FLAG_INIT and call_once declarations when the
 Integration: Samui-67 (ION Legacy)
 Origin: https://github.com/Samui-67/LibreELEC.tv/commit/eafb7b8109526fa782a7ff3e5a8dccd32e08daad
 
+---
 diff --git a/src/c11/impl/threads_posix.c b/src/c11/impl/threads_posix.c
 --- a/src/c11/impl/threads_posix.c
 +++ b/src/c11/impl/threads_posix.c

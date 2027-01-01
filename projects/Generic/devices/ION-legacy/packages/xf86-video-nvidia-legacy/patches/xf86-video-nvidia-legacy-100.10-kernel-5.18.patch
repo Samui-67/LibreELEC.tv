@@ -1,6 +1,16 @@
-diff -Nur a/kernel/nv-vm.c b/kernel/nv-vm.c
---- a/kernel/nv-vm.c	2019-12-11 22:04:24.000000000 +0000
-+++ b/kernel/nv-vm.c	2022-04-25 01:28:55.889120175 +0000
+From: Rudi Heitbaum <rudi@heitbaum.com>
+Date: Mon, 25 Apr 2022 02:15:52 +0000
+Subject: [PATCH] nvidia-340.108: build with Linux 5.18
+
+Adapt the kernel module to the interfaces of Linux 5.18.
+
+Taken from LibreELEC commit c6ebc9899b
+("xf86-video-nvidia-legacy: allow build with kernel 5.18").
+
+---
+diff --git a/kernel/nv-vm.c b/kernel/nv-vm.c
+--- a/kernel/nv-vm.c
++++ b/kernel/nv-vm.c
 @@ -169,12 +169,12 @@
  
  static inline int nv_map_sg(struct pci_dev *dev, struct scatterlist *sg)
@@ -16,8 +26,9 @@ diff -Nur a/kernel/nv-vm.c b/kernel/nv-vm.c
  }
  
  #define NV_MAP_SG_MAX_RETRIES 16
---- a/kernel/nv-dma.c	2019-12-11 22:04:24.000000000 +0000
-+++ b/kernel/nv-dma.c	2022-04-25 01:52:11.243235749 +0000
+diff --git a/kernel/nv-dma.c b/kernel/nv-dma.c
+--- a/kernel/nv-dma.c
++++ b/kernel/nv-dma.c
 @@ -136,10 +136,10 @@
          return status;
      }
@@ -42,8 +53,9 @@ diff -Nur a/kernel/nv-vm.c b/kernel/nv-vm.c
      }
  
      *priv = dma_map->user_pages;
---- a/kernel/nv-drm.c	2022-04-25 01:59:40.255544206 +0000
-+++ b/kernel/nv-drm.c	2022-04-25 02:08:28.231217905 +0000
+diff --git a/kernel/nv-drm.c b/kernel/nv-drm.c
+--- a/kernel/nv-drm.c
++++ b/kernel/nv-drm.c
 @@ -459,7 +459,7 @@
  }
  

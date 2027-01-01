@@ -1,3 +1,11 @@
+From: Samui-67 <67842308+ketchup67@users.noreply.github.com>
+Subject: [PATCH] udevil: start the mount helper for NVMe partitions
+
+Candidate udev rule that belongs to nvme-helper.patch. Kept for
+reference.
+
+---
+diff --git a/packages/sysutils/udevil/ion-legacy/95-udevil-mount.rules b/packages/sysutils/udevil/ion-legacy/95-udevil-mount.rules
 --- a/packages/sysutils/udevil/ion-legacy/95-udevil-mount.rules
 +++ b/packages/sysutils/udevil/ion-legacy/95-udevil-mount.rules
 @@ -12,4 +12,6 @@

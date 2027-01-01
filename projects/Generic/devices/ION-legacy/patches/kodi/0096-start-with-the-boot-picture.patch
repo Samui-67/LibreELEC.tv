@@ -1,10 +1,11 @@
-From: ION Legacy <noreply@github.com>
+From: Samui-67 <67842308+ketchup67@users.noreply.github.com>
 Subject: [PATCH] X11: open the first window with the last boot picture
 
 The window is black until the first frame is drawn, which breaks the
 transition from the boot animation to the splash of Kodi.
 
 ---
+diff --git a/xbmc/windowing/X11/WinSystemX11.cpp b/xbmc/windowing/X11/WinSystemX11.cpp
 --- a/xbmc/windowing/X11/WinSystemX11.cpp
 +++ b/xbmc/windowing/X11/WinSystemX11.cpp
 @@ -746,6 +746,39 @@

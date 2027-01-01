@@ -1,3 +1,4 @@
+From: Samui-67 <67842308+ketchup67@users.noreply.github.com>
 Subject: [PATCH] crystalhd: treat RX underrun as a completed picture
 
 The output buffers are larger than most pictures, so the hardware ends the
@@ -5,6 +6,7 @@ transfer with an underrun and raises the error interrupt. Upstream accepts
 this as a normal completion. Patch 0005 dropped the distinction and stopped
 the decoder at the first picture. Other RX errors remain fatal.
 
+---
 diff --git a/driver/linux/crystalhd_fleafuncs.c b/driver/linux/crystalhd_fleafuncs.c
 index 6be1970..595491a 100644
 --- a/driver/linux/crystalhd_fleafuncs.c

@@ -1,4 +1,6 @@
+From: Samui-67 <67842308+ketchup67@users.noreply.github.com>
 Subject: [PATCH] X11: guard EGL texture upload methods when using GLX
+
 Author: Samui-67 (ION Legacy integration)
 Origin: https://github.com/Samui-67/LibreELEC.tv/commit/a04013a90898261036182064ee15cfca881f2b9e
 
@@ -10,6 +12,7 @@ return false when the context is not EGL.
 Attribution refers to the recorded integration commit; existing upstream
 code authorship is unchanged.
 
+---
 diff --git a/xbmc/windowing/X11/WinSystemX11GLContext.cpp b/xbmc/windowing/X11/WinSystemX11GLContext.cpp
 --- a/xbmc/windowing/X11/WinSystemX11GLContext.cpp
 +++ b/xbmc/windowing/X11/WinSystemX11GLContext.cpp

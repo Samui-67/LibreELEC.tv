@@ -1,3 +1,4 @@
+From: 78andyp <drandypowell@live.co.uk>
 Subject: [PATCH] VideoPlayer: fix Blu-ray menus that stall and what they save
 
 Backport of the five menu fixes from https://github.com/xbmc/xbmc/pull/31460
@@ -12,6 +13,7 @@ Backport of the five menu fixes from https://github.com/xbmc/xbmc/pull/31460
 Adapted to the ION disc patches: the menu's subtitle choice is only stored
 while no external subtitle is selected. The upstream unit tests are left out.
 
+---
 diff --git a/xbmc/cores/VideoPlayer/DVDDemuxers/DVDDemuxFFmpeg.cpp b/xbmc/cores/VideoPlayer/DVDDemuxers/DVDDemuxFFmpeg.cpp
 index 1816158..56409a6 100644
 --- a/xbmc/cores/VideoPlayer/DVDDemuxers/DVDDemuxFFmpeg.cpp

@@ -1,3 +1,4 @@
+From: Samui-67 <67842308+ketchup67@users.noreply.github.com>
 Subject: [PATCH] VideoPlayer: retain Blu-ray palettes without changing SDR output
 
 Reserve an alternate palette for retained HDMV pages and centralize the existing SDR conversion. Do not select an HDR matrix or change the current X11 output.
@@ -8,6 +9,7 @@ ION Legacy palette integration; external authorship of the underlying Kodi code 
 Integration: Samui-67 (ION Legacy; AI-assisted metadata normalization).
 Origin: https://github.com/Samui-67/LibreELEC.tv/commit/5df010b4ddf705bd5efb0ea2ed0c1626b5595b28
 
+---
 diff --git a/xbmc/cores/VideoPlayer/DVDCodecs/Overlay/DVDOverlayImage.h b/xbmc/cores/VideoPlayer/DVDCodecs/Overlay/DVDOverlayImage.h
 --- a/xbmc/cores/VideoPlayer/DVDCodecs/Overlay/DVDOverlayImage.h
 +++ b/xbmc/cores/VideoPlayer/DVDCodecs/Overlay/DVDOverlayImage.h

@@ -1,3 +1,4 @@
+From: CroqueMr <82093548+CroqueMr@users.noreply.github.com>
 Subject: [PATCH] FFmpeg: import the CB1 H.264 MVC decoder and tests
 
 Add H.264 multiview decoding, view selection, container parsing and FATE coverage. The payload was imported from CB1 unchanged; this header records provenance, not authorship of FFmpeg code.
@@ -8,6 +9,7 @@ Source blob: 6999314dfc6a41b70b97351314a7c9e58a86e60f (verified identical before
 Integration: Samui-67 (ION Legacy; AI-assisted metadata normalization).
 Origin: https://github.com/Samui-67/LibreELEC.tv/commit/667bca78db618d5cb12c9c2eb814e07516aa800d
 
+---
 diff --git a/doc/decoders.texi b/doc/decoders.texi
 --- a/doc/decoders.texi
 +++ b/doc/decoders.texi

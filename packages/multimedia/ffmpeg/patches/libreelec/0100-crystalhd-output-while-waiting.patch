@@ -1,3 +1,4 @@
+From: Samui-67 <67842308+ketchup67@users.noreply.github.com>
 Subject: [PATCH] avcodec/crystalhd: return pictures while input is full
 
 The hardware pauses once enough decoded pictures are waiting. The decoder
@@ -7,6 +8,7 @@ timeout. Hand out ready pictures first and keep the pending packet.
 Also wait for the remaining pictures when draining, as an empty ready list
 does not mean that the hardware has finished.
 
+---
 diff --git a/libavcodec/crystalhd.c b/libavcodec/crystalhd.c
 index d295dc2..05f96de 100644
 --- a/libavcodec/crystalhd.c

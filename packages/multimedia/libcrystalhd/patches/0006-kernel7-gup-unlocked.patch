@@ -1,3 +1,11 @@
+From: Samui-67 <67842308+ketchup67@users.noreply.github.com>
+Subject: [PATCH] crystalhd: pin user pages with the function that takes the lock
+
+pin_user_pages() expects the caller to hold the mmap lock, which the
+driver does not. Use pin_user_pages_unlocked(), which takes it itself.
+
+---
+diff --git a/driver/linux/crystalhd_misc.c b/driver/linux/crystalhd_misc.c
 --- a/driver/linux/crystalhd_misc.c
 +++ b/driver/linux/crystalhd_misc.c
 @@ -638,9 +638,8 @@

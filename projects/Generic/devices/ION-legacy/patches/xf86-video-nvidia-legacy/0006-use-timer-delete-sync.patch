@@ -1,4 +1,6 @@
+From: Samui-67 <67842308+ketchup67@users.noreply.github.com>
 Subject: [PATCH] nvidia: use timer_delete_sync
+
 Author: Samui-67 (ION Legacy integration; AI-assisted)
 Origin: https://github.com/Samui-67/LibreELEC.tv/commit/a309a961aedffec381666d44d1bf2f097362b5f9
 
@@ -9,6 +11,7 @@ https://lists.openwall.net/linux-kernel/2022/11/15/1379
 
 ION Legacy incident: K7-012
 
+---
 diff --git a/kernel/nv.c b/kernel/nv.c
 --- a/kernel/nv.c
 +++ b/kernel/nv.c

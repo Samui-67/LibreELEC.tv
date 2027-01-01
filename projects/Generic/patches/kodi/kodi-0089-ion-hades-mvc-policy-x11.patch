@@ -1,3 +1,4 @@
+From: Samui-67 <67842308+ketchup67@users.noreply.github.com>
 Subject: [PATCH] VideoPlayer: retain MVC playback policy with a safe X11 fallback
 
 Retain the never/automatic/always setting policy while avoiding the unavailable stereo-display query on X11. Automatic second-view selection therefore remains disabled until display detection is available.
@@ -7,6 +8,7 @@ Integration: Samui-67 (ION Legacy; AI-assisted metadata normalization).
 Origin: https://github.com/Samui-67/LibreELEC.tv/commit/f273e223c8f12262739a358d492d0150dc87a0d8
 Hades source reference: https://github.com/hadesdevls/LibreELEC-Hades/tree/221ceeda886afcf69747b9f8226c9f792a3f68d2/projects/Generic/patches/kodi/x86
 
+---
 diff --git a/xbmc/cores/VideoPlayer/MultiviewChoice.h b/xbmc/cores/VideoPlayer/MultiviewChoice.h
 --- a/xbmc/cores/VideoPlayer/MultiviewChoice.h
 +++ b/xbmc/cores/VideoPlayer/MultiviewChoice.h

@@ -1,4 +1,4 @@
-From: ION Legacy contributors
+From: Samui-67 <67842308+ketchup67@users.noreply.github.com>
 Subject: [PATCH] Offer exclusive VFS directory creation to FFmpeg Direct
 
 Provide an exclusive directory-creation interface for inputstream.ffmpegdirect so a Timeshift session can reserve its own buffer path without accepting an existing directory. Retain the normal create behavior for other callers.

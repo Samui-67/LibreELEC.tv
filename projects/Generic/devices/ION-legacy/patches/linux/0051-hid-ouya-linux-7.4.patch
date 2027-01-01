@@ -1,23 +1,17 @@
-commit 5a596921a4636e62843a59b7eab7b87b70a6d296
-Author: Lukas Rusak <lorusak@gmail.com>
-Date:   Sun May 6 22:03:11 2018 -0700
+From: Lukas Rusak <lorusak@gmail.com>
+Date: Sun, 6 May 2018 22:03:11 -0700
+Subject: [PATCH] HID: add ouya HID driver
 
-    HID: add ouya HID driver
-    
-    This driver is a simple implementation to get the controller working and mapped properly.
-    This driver does not include functionality for the touchpad (yet). The original driver
-    was taken from from the ouya linux tree and has been simplified. It seems there may have
-    been other versions of the controller present that had a broken report descriptor. I have
-    removed that for now.
+This driver is a simple implementation to get the controller working and
+mapped properly. It does not include functionality for the touchpad (yet).
+The original driver was taken from the ouya linux tree and has been
+simplified. It seems there may have been other versions of the controller
+present that had a broken report descriptor. I have removed that for now.
 
-Linux 7.4 port: adapt HID integration to the current source layout.
+[Samui-67: port to the HID layout of Linux 7.4. The driver and its
+attribution are unchanged.]
 
-Preserve the original controller driver and its attribution.
-
-Integration: Samui-67 (ION Legacy)
-
-Target kernel: Linux 7.4-rc6
-
+---
 diff --git a/drivers/hid/Kconfig b/drivers/hid/Kconfig
 index 2481bc01c435b1305aa6666a6f94471635a8f6a0..43abdf69ed574c6ac2bb077b38bc4495f05d8746 100644
 --- a/drivers/hid/Kconfig

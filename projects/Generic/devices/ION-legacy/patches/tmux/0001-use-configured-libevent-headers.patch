@@ -1,3 +1,4 @@
+From: Samui-67 <67842308+ketchup67@users.noreply.github.com>
 Subject: [PATCH] tmux: use the libevent headers selected by compat.h
 
 The libev compatibility header can also be installed as <event.h>.
@@ -7,6 +8,7 @@ Keep the fallback there and avoid mixing the two event interfaces.
 Integration: Samui-67 (ION Legacy)
 Origin: https://github.com/Samui-67/LibreELEC.tv/commit/684dd5fe500c96b111e9657b61471be6800945de
 
+---
 diff --git a/control.c b/control.c
 --- a/control.c
 +++ b/control.c

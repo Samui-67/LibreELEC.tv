@@ -1,4 +1,6 @@
+From: Samui-67 <67842308+ketchup67@users.noreply.github.com>
 Subject: [PATCH] OpenGL: resolve debug entry points in GLX-only builds
+
 Author: Samui-67 (ION Legacy integration)
 Origin: https://github.com/Samui-67/LibreELEC.tv/commit/a04013a90898261036182064ee15cfca881f2b9e
 
@@ -10,6 +12,7 @@ rather than calling a null function pointer.
 Attribution refers to the recorded integration commit; existing upstream
 code authorship is unchanged.
 
+---
 diff --git a/xbmc/rendering/gl/RenderSystemGL.cpp b/xbmc/rendering/gl/RenderSystemGL.cpp
 --- a/xbmc/rendering/gl/RenderSystemGL.cpp
 +++ b/xbmc/rendering/gl/RenderSystemGL.cpp

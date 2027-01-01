@@ -1,4 +1,4 @@
-From: ION Legacy <ion-legacy@localhost>
+From: Samui-67 <67842308+ketchup67@users.noreply.github.com>
 Subject: [PATCH] avcodec/crystalhd: limit the packets the card holds
 
 Each time no picture was ready the card got one more packet, and it never
@@ -6,6 +6,8 @@ gave them back. After a seek in a YouTube video it held up to 206 packets,
 more than eight seconds. That is all Kodi has read ahead, so the video
 could not catch up with the sound any more, or stood still.
 
+---
+diff --git a/libavcodec/crystalhd.c b/libavcodec/crystalhd.c
 --- a/libavcodec/crystalhd.c
 +++ b/libavcodec/crystalhd.c
 @@ -80,6 +80,10 @@

@@ -1,3 +1,4 @@
+From: Samui-67 <67842308+ketchup67@users.noreply.github.com>
 Subject: [PATCH] VideoPlayer: add Hades MVC disc selection API
 
 Provide the shared disc second-view selection interface and its implementation for integration into the Kodi build.
@@ -7,6 +8,7 @@ Integration: Samui-67 (ION Legacy; AI-assisted metadata normalization).
 Origin: https://github.com/Samui-67/LibreELEC.tv/commit/328cedaedb8bd2768304148ac6a462c19ceab6ae
 Hades source reference: https://github.com/hadesdevls/LibreELEC-Hades/tree/221ceeda886afcf69747b9f8226c9f792a3f68d2/projects/Generic/patches/kodi/x86
 
+---
 diff --git a/xbmc/cores/VideoPlayer/MultiviewDisc.cpp b/xbmc/cores/VideoPlayer/MultiviewDisc.cpp
 new file mode 100644
 index 0000000000000000000000000000000000000000..142701ba3973a25c302457d01fa8ed77b305bc19

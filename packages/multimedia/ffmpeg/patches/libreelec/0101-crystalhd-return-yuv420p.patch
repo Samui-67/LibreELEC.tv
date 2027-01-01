@@ -1,10 +1,12 @@
-From: ION Legacy <ion-legacy@localhost>
+From: Samui-67 <67842308+ketchup67@users.noreply.github.com>
 Subject: [PATCH] avcodec/crystalhd: return planar 4:2:0 pictures
 
 The card returns packed 4:2:2. Drawing that needs a long fragment shader,
 which kept an RS690M at 15 fps for 720p50. Convert to YUV420P while copying
 the picture, which has to be done anyway. This also reduces the upload.
 
+---
+diff --git a/libavcodec/crystalhd.c b/libavcodec/crystalhd.c
 --- a/libavcodec/crystalhd.c
 +++ b/libavcodec/crystalhd.c
 @@ -45,6 +45,10 @@

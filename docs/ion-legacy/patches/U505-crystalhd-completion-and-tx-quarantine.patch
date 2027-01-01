@@ -1,3 +1,16 @@
+From: Samui-67 <67842308+ketchup67@users.noreply.github.com>
+Subject: [PATCH] crystalhd: fix firmware completion and the abort of a transfer
+
+The interrupt handler kept a pointer to a wait queue on the stack of the
+caller. Use a completion that lives as long as the device, and run one
+firmware command at a time.
+
+Aborting a transfer slept while holding a spinlock. Use a mutex and wait
+for the interrupt handler instead. If the hardware does not stop, refuse
+further work and keep the memory mapped, because the card may still write
+to it.
+
+---
 diff --git a/driver/linux/crystalhd_cmds.c b/driver/linux/crystalhd_cmds.c
 index 443b3c5..44f5dae 100644
 --- a/driver/linux/crystalhd_cmds.c

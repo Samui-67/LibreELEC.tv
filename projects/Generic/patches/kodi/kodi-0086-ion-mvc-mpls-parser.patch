@@ -1,3 +1,4 @@
+From: Samui-67 <67842308+ketchup67@users.noreply.github.com>
 Subject: [PATCH] Blu-ray: parse MVC playlist and dependent-view metadata
 
 Carry the MVC base-view flag and sub-path metadata through MPLS and stream parsing.
@@ -7,6 +8,7 @@ Integration: Samui-67 (ION Legacy; AI-assisted metadata normalization).
 Origin: https://github.com/Samui-67/LibreELEC.tv/commit/56bbe643dbebea5bf590a80661d53e07f89eff06
 Hades source reference: https://github.com/hadesdevls/LibreELEC-Hades/tree/221ceeda886afcf69747b9f8226c9f792a3f68d2/projects/Generic/patches/kodi/x86
 
+---
 diff --git a/xbmc/filesystem/bluray/MPLSParser.cpp b/xbmc/filesystem/bluray/MPLSParser.cpp
 --- a/xbmc/filesystem/bluray/MPLSParser.cpp
 +++ b/xbmc/filesystem/bluray/MPLSParser.cpp

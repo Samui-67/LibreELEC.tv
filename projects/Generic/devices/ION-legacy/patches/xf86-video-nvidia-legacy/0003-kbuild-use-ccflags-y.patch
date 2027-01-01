@@ -1,4 +1,6 @@
+From: Samui-67 <67842308+ketchup67@users.noreply.github.com>
 Subject: [PATCH] kbuild: use ccflags-y for NVIDIA 340.108
+
 Author: Samui-67 (ION Legacy integration; AI-assisted)
 Origin: https://github.com/Samui-67/LibreELEC.tv/commit/a309a961aedffec381666d44d1bf2f097362b5f9
 
@@ -11,6 +13,7 @@ https://lkml.iu.edu/hypermail/linux/kernel/2502.0/05254.html
 
 ION Legacy incident: K7-009
 
+---
 diff --git a/kernel/Makefile b/kernel/Makefile
 --- a/kernel/Makefile
 +++ b/kernel/Makefile

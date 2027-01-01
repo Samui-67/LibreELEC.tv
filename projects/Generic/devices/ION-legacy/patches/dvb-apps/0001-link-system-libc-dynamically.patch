@@ -1,3 +1,4 @@
+From: Samui-67 <67842308+ketchup67@users.noreply.github.com>
 Subject: [PATCH] dvb-apps: allow linking against the system libc dynamically
 
 Skip the static linking flags when ION_DYNAMIC_LIBC is enabled, retaining the existing default for other configurations.
@@ -5,6 +6,7 @@ Skip the static linking flags when ION_DYNAMIC_LIBC is enabled, retaining the ex
 Integration: Samui-67 (ION Legacy)
 Origin: https://github.com/Samui-67/LibreELEC.tv/commit/18e0c9a805204dac504c759c17d062139bb3dff4
 
+---
 diff --git a/Make.rules b/Make.rules
 --- a/Make.rules
 +++ b/Make.rules

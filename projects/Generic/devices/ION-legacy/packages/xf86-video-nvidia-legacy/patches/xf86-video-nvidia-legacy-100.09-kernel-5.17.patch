@@ -1,5 +1,16 @@
---- a/kernel/nv-linux.h	2022-02-20 00:41:53.585928825 +0000
-+++ b/kernel/nv-linux.h	2022-02-20 00:43:04.285797471 +0000
+From: Rudi Heitbaum <rudi@heitbaum.com>
+Date: Sun, 20 Feb 2022 00:48:31 +0000
+Subject: [PATCH] nvidia-340.108: build with Linux 5.17
+
+Adapt the kernel module to the interfaces of Linux 5.17.
+
+Taken from LibreELEC commit 772acaca80
+("xf86-video-nvidia-legacy: allow build with kernel 5.17").
+
+---
+diff --git a/kernel/nv-linux.h b/kernel/nv-linux.h
+--- a/kernel/nv-linux.h
++++ b/kernel/nv-linux.h
 @@ -2051,11 +2051,15 @@
          __entry;                                               \
      })
