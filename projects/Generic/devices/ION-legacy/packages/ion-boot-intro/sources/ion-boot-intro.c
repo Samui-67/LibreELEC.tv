@@ -44,6 +44,8 @@ struct state {
 	volatile double start;	/* CLOCK_BOOTTIME of the first picture */
 	volatile double pos;	/* position in the animation, in pictures */
 	volatile int32_t rotate;
+	volatile int32_t small;	/* which of the two sizes is played */
+	volatile int32_t slow;	/* this PC cannot keep up with the large one */
 };
 
 static struct state *st;
@@ -153,6 +155,11 @@ static const char *store_file(void)
 	}
 	snprintf(path, sizeof(path), "%s/%016llx", store_dir, (unsigned long long)h);
 	return path;
+}
+
+static const char *movie(void)
+{
+	return st->small ? "intro-small.h264" : "intro.h264";
 }
 
 static double read_time(void)
@@ -278,7 +285,8 @@ static AVFrame *stream_get(struct stream *s, int n)
 /* ---- screen ---- */
 
 static struct {
-	int fd, w, h, bpp, stride, rot, lw, lh;
+	int fd, w, h, bpp, stride, lw, lh;
+	int rot;		/* 1 clockwise, 2 counterclockwise */
 	off_t base;
 	struct fb_var_screeninfo v;
 	char dev[256];
@@ -337,7 +345,11 @@ static int screen_open(int takeover)
 	if (fb.w < 320 || fb.h < 200 || fb.w > 8192 || fb.h > 8192 ||
 	    (fb.bpp != 32 && fb.bpp != 24 && fb.bpp != 16) || fb.stride < fb.w * fb.bpp / 8)
 		goto fail;
-	fb.rot = st->rotate && fb.w < fb.h;
+	/*
+	 * The firmware of the PiPO X8 turns the picture by 180 degrees in the
+	 * display hardware, i915 does not: the same panel needs the other side up.
+	 */
+	fb.rot = !st->rotate || fb.w >= fb.h ? 0 : strncmp(fix.id, "i915", 4) ? 1 : 2;
 	fb.lw = fb.rot ? fb.h : fb.w;
 	fb.lh = fb.rot ? fb.w : fb.h;
 	fb.line = malloc((size_t)fb.lw * fb.lh * 4 + 16);
@@ -351,6 +363,11 @@ static int screen_open(int takeover)
 fail:
 	screen_close();
 	return -1;
+}
+
+static int wants_small(void)
+{
+	return st->slow || fb.lw * fb.lh <= 1366 * 800;
 }
 
 static int screen_changed(void)
@@ -374,7 +391,38 @@ static void convert_row(const AVFrame *f, int y)
 	const uint8_t *V = f->data[2] + (y / 2) * f->linesize[2];
 	uint32_t *d = fb.rgb + (size_t)y * fb.sw;
 
-	for (int x = 0; x < fb.sw; x++) {
+	int x = 0;
+
+#define K(k) _mm_set1_epi16(k)
+	/* Same formula, 4 fractional bits. */
+	for (; x + 16 <= fb.sw; x += 16) {
+		const __m128i zero = _mm_setzero_si128();
+		__m128i yy = _mm_loadu_si128((const __m128i *)(Y + x));
+		__m128i uu = _mm_unpacklo_epi8(_mm_loadl_epi64((const __m128i *)(U + x / 2)), zero);
+		__m128i vv = _mm_unpacklo_epi8(_mm_loadl_epi64((const __m128i *)(V + x / 2)), zero);
+
+		uu = _mm_slli_epi16(_mm_sub_epi16(uu, K(128)), 7);
+		vv = _mm_slli_epi16(_mm_sub_epi16(vv, K(128)), 7);
+		__m128i rv = _mm_mulhi_epi16(vv, K(14688)), bu = _mm_mulhi_epi16(uu, K(17312));
+		__m128i gc = _mm_add_epi16(_mm_mulhi_epi16(uu, K(1760)), _mm_mulhi_epi16(vv, K(4352)));
+
+		for (int i = 0; i < 2; i++) {
+			__m128i l = i ? _mm_unpackhi_epi8(yy, zero) : _mm_unpacklo_epi8(yy, zero);
+#define HALF(c) (i ? _mm_unpackhi_epi16(c, c) : _mm_unpacklo_epi16(c, c))
+			l = _mm_slli_epi16(_mm_sub_epi16(l, K(16)), 6);
+			l = _mm_add_epi16(_mm_mulhi_epi16(l, K(19072)), K(8));
+			__m128i r = _mm_srai_epi16(_mm_add_epi16(l, HALF(rv)), 4);
+			__m128i g = _mm_srai_epi16(_mm_sub_epi16(l, HALF(gc)), 4);
+			__m128i b = _mm_srai_epi16(_mm_add_epi16(l, HALF(bu)), 4);
+#undef HALF
+			b = _mm_unpacklo_epi8(_mm_packus_epi16(b, b), _mm_packus_epi16(g, g));
+			r = _mm_unpacklo_epi8(_mm_packus_epi16(r, r), zero);
+			_mm_storeu_si128((__m128i *)(d + x + i * 8), _mm_unpacklo_epi16(b, r));
+			_mm_storeu_si128((__m128i *)(d + x + i * 8 + 4), _mm_unpackhi_epi16(b, r));
+		}
+	}
+#undef K
+	for (; x < fb.sw; x++) {
 		int l = 298 * (Y[x] - 16) + 128, u = U[x / 2] - 128, v = V[x / 2] - 128;
 
 		d[x] = clamp8((l + 459 * v) >> 8) << 16 |
@@ -403,6 +451,10 @@ static void scale_row(int y)
 	fy = sy & 127;
 	sy >>= 7;
 	a = fb.rgb + (size_t)sy * fb.sw;
+	if (fb.lw == fb.sw && fb.lh == fb.sh) {
+		memcpy(d, a, fb.lw * 4);
+		return;
+	}
 	b = sy + 1 < fb.sh ? a + fb.sw : a;
 	for (int x = 0; x < fb.lw; x++) {
 		int i = fb.xi[x];
@@ -437,6 +489,22 @@ static void put_pixels(uint8_t *o, const uint32_t *s, int n, int step)
 		    (c & 255) >> (8 - v->blue.length) << v->blue.offset;
 		memcpy(o + i * (fb.bpp / 8), &p, fb.bpp / 8);
 	}
+}
+
+/* Small blocks, as every step across the picture is a new cache line. */
+static void put_turned(void)
+{
+	const int cw = fb.rot == 1, step = cw ? -fb.lw : fb.lw;
+
+	for (int y = 0; y < fb.h; y += 16)
+		for (int x = 0; x < fb.w; x += 16)
+			for (int j = y; j < y + 16 && j < fb.h; j++) {
+				int n = fb.w - x < 16 ? fb.w - x : 16;
+				int row = cw ? fb.lh - 1 - x : x, col = cw ? j : fb.lw - 1 - j;
+
+				put_pixels(fb.out + (size_t)j * fb.stride + x * (fb.bpp / 8),
+					   fb.line + (size_t)row * fb.lw + col, n, step);
+			}
 }
 
 static int put_rows(int from, int to)
@@ -543,11 +611,8 @@ static int screen_draw(const AVFrame *f)
 			run = -1;
 		}
 	}
-	/* Turned clockwise: screen row r is picture column r, read from the bottom up. */
 	if (fb.rot && any) {
-		for (y = 0; y < fb.h; y++)
-			put_pixels(fb.out + (size_t)y * fb.stride,
-				   fb.line + (size_t)(fb.lh - 1) * fb.lw + y, fb.w, -fb.lw);
+		put_turned();
 		if (put_rows(0, fb.h))
 			goto gone;
 	}
@@ -585,13 +650,23 @@ static int copy_file(const char *from, const char *to)
 	return ok ? 0 : -1;
 }
 
+/* Both sizes have the same pictures at the same positions. */
+static int change_size(struct stream *s, const char *dir)
+{
+	stream_close(s);
+	st->small = !st->small;
+	return stream_open(s, in_dir(dir, movie()));
+}
+
 static int play(struct stream *s, const char *dir)
 {
-	double last = now(), length = 0, checked = 0, t;
-	int shown = -1, end = s->count - 1;
+	double last = now(), length = 0, checked = 0, load = 0, t;
+	/* A single core has to do the boot as well. */
+	const double spare = sysconf(_SC_NPROCESSORS_ONLN) > 1 ? 0.2 : 1.5;
+	int shown = -1, drawn = 0, end = s->count - 1;
 
 	while (!want_stop && !want_finish) {
-		double work, rate = 1, left, period;
+		double work, rate = 1, left, period, step;
 		AVFrame *f;
 		int n;
 
@@ -608,20 +683,30 @@ static int play(struct stream *s, const char *dir)
 			if (rate < 0.4)
 				rate = 0.4;
 		}
-		st->pos += (t - last) * FPS * rate;
-		if (st->pos > end)
-			st->pos = end;
-		last = t;
-		n = st->pos;
 		if (fb.fd < 0 || screen_changed()) {
+			/* Without a screen the animation waits instead of skipping pictures. */
 			if (screen_open(1)) {
+				last = t;
 				nap(0.05);
 				continue;
 			}
 			/* Redraw what was there while the next picture is prepared. */
 			if (s->frame->data[0] && screen_draw(s->frame))
 				screen_close();
+			load = drawn = 0;
 		}
+		if (fb.fd >= 0 && wants_small() != st->small) {
+			if (change_size(s, dir) < 0)
+				return 1;
+			shown = -1;
+		}
+		step = (t - last) * FPS * rate;
+		/* After a pause, go on where it stopped and catch up bit by bit. */
+		if (step > 6 && (length <= 0 || st->start + length - t > 3))
+			step = 6;
+		st->pos = st->pos + step > end ? end : st->pos + step;
+		last = t;
+		n = st->pos;
 		if (n != shown) {
 			f = stream_get(s, n);
 			if (f && fb.fd >= 0 && screen_draw(f))
@@ -637,10 +722,16 @@ static int play(struct stream *s, const char *dir)
 			}
 			break;
 		}
-		/* Leave most of a slow processor to the boot itself. */
+		/* Leave a part of a slow processor to the boot itself. */
 		work = now() - t;
+		load += work;
+		if (++drawn == 15) {
+			if (!st->small && load / drawn > 0.045)
+				st->slow = 1;
+			load = drawn = 0;
+		}
 		period = rate > 2 ? 0.5 / FPS : rate > 1 ? 1 / (FPS * rate) : 1 / FPS;
-		nap(work * 1.5 > period - work ? work * 1.5 : period - work);
+		nap(work * spare > period - work ? work * spare : period - work);
 	}
 	if (want_stop)
 		return 1;
@@ -692,6 +783,7 @@ static int send_and_wait(int sig, double limit)
 	st->pid = 0;
 	if (sig != SIGHUP) {
 		unlink(in_dir(run_dir, "intro.h264"));
+		unlink(in_dir(run_dir, "intro-small.h264"));
 		unlink(in_dir(run_dir, "final.h264"));
 	}
 	return 0;
@@ -731,7 +823,10 @@ int main(int argc, char **argv)
 	if (first) {
 		memset(st, 0, sizeof(*st));
 		st->rotate = argc > 2 && !strcmp(argv[2], "--rotate");
-		if (stream_open(&s, in_dir(data_dir, "intro.h264")) < 0 || screen_open(0))
+		if (screen_open(0))
+			return 1;
+		st->small = wants_small();
+		if (stream_open(&s, in_dir(data_dir, movie())) < 0)
 			return 1;
 		f = stream_get(&s, 0);
 		if (!f || screen_draw(f))
@@ -751,6 +846,7 @@ int main(int argc, char **argv)
 		dup2(first, 2);
 		/* The initramfs disappears, /run stays. */
 		if (copy_file(in_dir(data_dir, "intro.h264"), in_dir(run_dir, "intro.h264")) ||
+		    copy_file(in_dir(data_dir, "intro-small.h264"), in_dir(run_dir, "intro-small.h264")) ||
 		    copy_file(in_dir(data_dir, "final.h264"), in_dir(run_dir, "final.h264")))
 			st->ended = 1;
 		return play(&s, data_dir);
@@ -758,7 +854,7 @@ int main(int argc, char **argv)
 
 	if (st->ended)
 		return 0;
-	if (stream_open(&s, in_dir(run_dir, "intro.h264")) < 0)
+	if (stream_open(&s, in_dir(run_dir, movie())) < 0)
 		return 1;
 	/* Get ready first, then replace the old instance without a visible break. */
 	stream_get(&s, st->pos);

@@ -36,6 +36,7 @@ make_init() {
 makeinstall_init() {
   install -Dm755 ion-boot-intro.init ${INSTALL}/usr/bin/ion-boot-intro
   install -Dm644 intro.h264 ${INSTALL}/splash/intro.h264
+  install -Dm644 intro-small.h264 ${INSTALL}/splash/intro-small.h264
   install -Dm644 final.h264 ${INSTALL}/splash/final.h264
 }
 
