@@ -174,8 +174,14 @@ static const char *movie(void)
 static double read_time(void)
 {
 	double t = 0;
+	char path[640];
 	FILE *f = fopen(store_file(), "r");
 
+	if (!f) {
+		/* Still in the initramfs. */
+		snprintf(path, sizeof(path), "/sysroot%s", store_file());
+		f = fopen(path, "r");
+	}
 	if (!f)
 		return 0;
 	if (fscanf(f, "%lf", &t) != 1 || t < 1 || t > RUN_LIMIT)
@@ -449,7 +455,13 @@ static int screen_changed(void)
 	char dev[256];
 	ssize_t n = readlink(fb_link, dev, sizeof(dev) - 1);
 
-	dev[n > 0 ? n : 0] = 0;
+	/*
+	 * The initramfs moves /sys away before it starts the real system. If the
+	 * screen itself is gone, writing to it fails and that is noticed as well.
+	 */
+	if (n <= 0)
+		return 0;
+	dev[n] = 0;
 	return strcmp(dev, fb.dev) != 0;
 }
 
