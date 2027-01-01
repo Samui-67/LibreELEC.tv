@@ -18,6 +18,9 @@
 #include "libavcodec/avcodec.h"
 
 #define PICTURE "/usr/share/ion-boot-intro/final.h264"
+#ifndef READY
+#define READY "/run/ion-boot-intro/xorg"
+#endif
 
 static double now(void)
 {
@@ -71,25 +74,16 @@ static int sample(const uint8_t *p, int stride, int w, int h, int x, int y)
 	return (a * (256 - fy) + b * fy + 32768) >> 16;
 }
 
-static Pixmap render(Display *d, const AVFrame *f, int w, int h)
+static uint32_t *render(const AVFrame *f, int w, int h)
 {
-	int s = DefaultScreen(d), depth = DefaultDepth(d, s);
-	XImage *img;
-	Pixmap pm;
+	uint32_t *data;
 
 	/* A root window across two screens would only stretch the picture. */
-	if (depth < 24 || w < 320 || h < 200 || w * 10 > h * 24)
-		return None;
-	img = XCreateImage(d, DefaultVisual(d, s), depth, ZPixmap, 0, NULL, w, h, 32, 0);
-	if (!img)
-		return None;
-	img->data = malloc((size_t)img->bytes_per_line * h);
-	if (!img->data || img->bits_per_pixel != 32 || img->red_mask != 0xff0000) {
-		XDestroyImage(img);
-		return None;
-	}
-	for (int y = 0; y < h; y++) {
-		uint32_t *o = (uint32_t *)(img->data + (size_t)y * img->bytes_per_line);
+	if (w < 320 || h < 200 || w * 10 > h * 24)
+		return NULL;
+	data = malloc((size_t)w * h * 4);
+	for (int y = 0; data && y < h; y++) {
+		uint32_t *o = data + (size_t)y * w;
 		int sy = (int)((int64_t)y * f->height * 256 / h);
 
 		for (int x = 0; x < w; x++) {
@@ -102,10 +96,45 @@ static Pixmap render(Display *d, const AVFrame *f, int w, int h)
 			       clamp8((l - 55 * u - 136 * v) >> 8) << 8 | clamp8((l + 541 * u) >> 8);
 		}
 	}
+	return data;
+}
+
+static Pixmap upload(Display *d, uint32_t *data, int w, int h)
+{
+	int s = DefaultScreen(d), depth = DefaultDepth(d, s);
+	XImage *img;
+	Pixmap pm;
+
+	if (!data || depth < 24)
+		return None;
+	img = XCreateImage(d, DefaultVisual(d, s), depth, ZPixmap, 0, (char *)data, w, h, 32, w * 4);
+	if (!img)
+		return None;
+	if (img->bits_per_pixel != 32 || img->red_mask != 0xff0000) {
+		img->data = NULL;
+		XDestroyImage(img);
+		return None;
+	}
 	pm = XCreatePixmap(d, DefaultRootWindow(d), w, h, depth);
 	XPutImage(d, pm, DefaultGC(d, s), img, 0, 0, 0, 0, w, h);
+	img->data = NULL;
 	XDestroyImage(img);
 	return pm;
+}
+
+/* Xorg most likely uses the size the screen has now, turned if it is upright. */
+static void guess_size(int *w, int *h)
+{
+	FILE *f = fopen("/sys/class/graphics/fb0/virtual_size", "r");
+	int t;
+
+	if (f && fscanf(f, "%d,%d", w, h) == 2 && *w < *h) {
+		t = *w;
+		*w = *h;
+		*h = t;
+	}
+	if (f)
+		fclose(f);
 }
 
 static int covered(Display *d, Window root, int w, int h)
@@ -128,7 +157,8 @@ static int covered(Display *d, Window root, int w, int h)
 int main(int argc, char **argv)
 {
 	double start = now(), seen = 0;
-	int w = 0, h = 0;
+	int w = 0, h = 0, rw = 0, rh = 0;
+	uint32_t *data = NULL;
 	Pixmap pm = None, dot;
 	Cursor blank;
 	XColor c = { 0 };
@@ -138,15 +168,21 @@ int main(int argc, char **argv)
 	Atom prop;
 
 	av_log_set_level(AV_LOG_QUIET);
-	unlink("/run/ion-boot-intro/picture");
 	f = load(argc > 1 ? argv[1] : PICTURE);
 	if (!f)
 		return 1;
-	while (!(d = XOpenDisplay(NULL))) {
-		if (now() - start > 5)
+	/* Started together with Xorg, to have the picture ready in time. */
+	guess_size(&rw, &rh);
+	if (rw > 0 && rh > 0)
+		data = render(f, rw, rh);
+	/* Xorg never answers a connection that comes before it is ready. */
+	while (access(READY, F_OK) || !(d = XOpenDisplay(NULL))) {
+		if (now() - start > 90)
 			return 1;
-		usleep(50000);
+		usleep(5000);
 	}
+	start = now();
+	unlink("/run/ion-boot-intro/picture");
 	XSetErrorHandler(ignore);
 	root = DefaultRootWindow(d);
 	prop = XInternAtom(d, "_ION_SPLASH_PIXMAP", False);
@@ -163,7 +199,13 @@ int main(int argc, char **argv)
 				XFreePixmap(d, pm);
 			w = a.width;
 			h = a.height;
-			pm = render(d, f, w, h);
+			if (w != rw || h != rh) {
+				free(data);
+				data = render(f, w, h);
+				rw = w;
+				rh = h;
+			}
+			pm = upload(d, data, w, h);
 			if (pm)
 				XChangeProperty(d, root, prop, XA_PIXMAP, 32, PropModeReplace,
 						(unsigned char *)&pm, 1);

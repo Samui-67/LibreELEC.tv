@@ -1,0 +1,30 @@
+From: ION Legacy <ion-legacy@localhost>
+Date: Fri, 1 Jan 2027 12:00:00 +0100
+Subject: [PATCH] fbsetroot: keep the boot picture
+
+Fluxbox paints the root window black when it starts, which is visible until
+Kodi opens its window.
+---
+--- a/util/fbsetroot.cc
++++ b/util/fbsetroot.cc
+@@ -190,6 +190,20 @@
+    Draws pixmaps with a single color
+ */
+ void fbsetroot::solid() {
++    // The last picture of the boot animation is still up, see ion-boot-root.
++    Atom boot = XInternAtom(display(), "_ION_SPLASH_PIXMAP", True);
++    if (boot != None) {
++        int count = 0;
++        Atom *props = XListProperties(display(), RootWindow(display(), screen), &count);
++        bool found = false;
++        for (int i = 0; i < count; i++)
++            found = found || props[i] == boot;
++        if (props)
++            XFree(props);
++        if (found)
++            return;
++    }
++
+     FbTk::Color c(fore, screen);
+     if (! c.isAllocated())
+         c.setPixel(BlackPixel(display(), screen));

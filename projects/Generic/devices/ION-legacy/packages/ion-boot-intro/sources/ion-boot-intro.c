@@ -15,6 +15,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <linux/fb.h>
+#include <linux/kd.h>
 #include <pthread.h>
 #include <semaphore.h>
 #include <signal.h>
@@ -780,6 +781,20 @@ static void draw_final(const char *dir)
 	stream_close(&s);
 }
 
+/*
+ * The text console wipes the screen when a graphics driver takes over. In
+ * graphics mode it keeps its hands off, and Xorg stays in that mode.
+ */
+static void console_mode(int mode)
+{
+	int fd = getenv("ION_INTRO_ROOT") ? -1 : open("/dev/tty0", O_RDWR | O_NOCTTY | O_CLOEXEC);
+
+	if (fd < 0)
+		return;
+	ioctl(fd, KDSETMODE, mode);
+	close(fd);
+}
+
 static int copy_file(const char *from, const char *to)
 {
 	size_t len;
@@ -818,8 +833,10 @@ static int play(struct stream *s, const char *dir)
 		int n;
 
 		t = now();
-		if (t - st->start > RUN_LIMIT)
+		if (t - st->start > RUN_LIMIT) {
+			console_mode(KD_TEXT);
 			break;
+		}
 		if (length <= 0 && t - checked > 0.2) {
 			length = read_time();
 			checked = t;
@@ -881,6 +898,8 @@ static int play(struct stream *s, const char *dir)
 					draw_final(dir);
 				nap(0.1);
 			}
+			if (!want_stop && !want_finish)
+				console_mode(KD_TEXT);
 			break;
 		}
 		/* Leave a part of a slow processor to the boot itself. */
@@ -976,8 +995,11 @@ int main(int argc, char **argv)
 		fb_link = strdup(in_dir(e, "fb0-link"));
 	}
 	av_log_set_level(AV_LOG_QUIET);
-	if (!strcmp(mode, "--stop"))
-		return send_and_wait(SIGTERM, 0.5);
+	if (!strcmp(mode, "--stop")) {
+		send_and_wait(SIGTERM, 0.5);
+		console_mode(KD_TEXT);
+		return 0;
+	}
 	if (!strcmp(mode, "--finish"))
 		return send_and_wait(SIGUSR1, 1.0);
 
@@ -1010,6 +1032,7 @@ int main(int argc, char **argv)
 			return 0;
 		}
 		setsid();
+		console_mode(KD_GRAPHICS);
 		first = open("/dev/null", O_RDWR);
 		dup2(first, 0);
 		dup2(first, 1);
@@ -1032,6 +1055,7 @@ int main(int argc, char **argv)
 	if (st->ended)
 		return 0;
 	st->pid = getpid();
+	console_mode(KD_GRAPHICS);
 	screen_open(0);
 	return play(&s, run_dir);
 }

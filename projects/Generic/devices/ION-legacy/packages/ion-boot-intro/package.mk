@@ -55,5 +55,4 @@ makeinstall_target() {
 
 post_install() {
   enable_service ion-boot-intro.service
-  enable_service ion-boot-root.service
 }
