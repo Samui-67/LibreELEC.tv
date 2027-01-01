@@ -1,0 +1,103 @@
+From: ION Legacy <ion-legacy@localhost>
+Date: Fri, 1 Jan 2027 12:00:00 +0100
+Subject: [PATCH] dix: start with the last picture of the boot animation
+
+The root window is black until the first client can draw, about a second on
+slow PCs.
+---
+--- a/dix/window.c
++++ b/dix/window.c
+@@ -662,9 +662,81 @@
+     return TRUE;
+ }
+ 
++/*
++ * Show the last picture of the boot animation from the first frame on, instead
++ * of black until a client has drawn it. The file has the numbers "IONP", width
++ * and height, then XRGB pixels. ion-boot-root removes it once Kodi is up.
++ */
++#define BOOT_PICTURE "/run/ion-boot-intro/picture"
++
++static PixmapPtr
++BootPicture(ScreenPtr pScreen)
++{
++    const int W = pScreen->width, H = pScreen->height;
++    CARD32 head[3], *src = NULL, *dst = NULL;
++    PixmapPtr pix = NULL;
++    GCPtr pGC;
++    FILE *f;
++
++    /* Across two screens it would only be stretched. */
++    if (pScreen->rootDepth != 24 || W < 320 || H < 200 || W * 10 > H * 24)
++        return NULL;
++    f = fopen(BOOT_PICTURE, "rb");
++    if (!f)
++        return NULL;
++    if (fread(head, 4, 3, f) != 3 || head[0] != 0x504e4f49 ||
++        head[1] < 64 || head[1] > 4096 || head[2] < 64 || head[2] > 4096)
++        goto out;
++    src = malloc((size_t) head[1] * head[2] * 4);
++    dst = malloc((size_t) W * H * 4);
++    if (!src || !dst || fread(src, 4, (size_t) head[1] * head[2], f) !=
++        (size_t) head[1] * head[2])
++        goto out;
++
++    for (int y = 0; y < H; y++) {
++        int sy = (long) y * head[2] * 256 / H, fy = sy & 255;
++        const CARD32 *a = src + (size_t) (sy >> 8) * head[1];
++        const CARD32 *b = (sy >> 8) + 1 < (int) head[2] ? a + head[1] : a;
++
++        for (int x = 0; x < W; x++) {
++            int sx = (long) x * head[1] * 256 / W, fx = sx & 255;
++            int i = sx >> 8, j = i + 1 < (int) head[1] ? i + 1 : i;
++            CARD32 p = 0;
++
++            for (int s = 0; s < 24; s += 8) {
++                int t = (a[i] >> s & 255) * (256 - fx) + (a[j] >> s & 255) * fx;
++                int u = (b[i] >> s & 255) * (256 - fx) + (b[j] >> s & 255) * fx;
++
++                p |= (CARD32) ((t * (256 - fy) + u * fy + 32768) >> 16) << s;
++            }
++            dst[(size_t) y * W + x] = p;
++        }
++    }
++
++    pix = (*pScreen->CreatePixmap) (pScreen, W, H, 24, 0);
++    pGC = pix ? GetScratchGC(24, pScreen) : NULL;
++    if (pGC && pix->drawable.bitsPerPixel == 32) {
++        ValidateGC(&pix->drawable, pGC);
++        (*pGC->ops->PutImage) (&pix->drawable, pGC, 24, 0, 0, W, H, 0,
++                               ZPixmap, (char *) dst);
++    }
++    else if (pix) {
++        (*pScreen->DestroyPixmap) (pix);
++        pix = NULL;
++    }
++    if (pGC)
++        FreeScratchGC(pGC);
++ out:
++    free(src);
++    free(dst);
++    fclose(f);
++    return pix;
++}
++
+ void
+ InitRootWindow(WindowPtr pWin)
+ {
++    PixmapPtr bootPicture;
+     ScreenPtr pScreen = pWin->drawable.pScreen;
+     int backFlag = CWBorderPixel | CWCursor | CWBackingStore;
+ 
+@@ -679,6 +751,11 @@
+         MakeRootTile(pWin);
+         backFlag |= CWBackPixmap;
+     }
++    else if ((bootPicture = BootPicture(pScreen))) {
++        pWin->backgroundState = BackgroundPixmap;
++        pWin->background.pixmap = bootPicture;
++        backFlag |= CWBackPixmap;
++    }
+     else if (pScreen->canDoBGNoneRoot && bgNoneRoot) {
+         pWin->backgroundState = XaceBackgroundNoneState(pWin);
+         pWin->background.pixel = pScreen->whitePixel;

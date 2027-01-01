@@ -747,6 +747,24 @@ gone:
 	return -1;
 }
 
+/* For the X server, which shows it until Kodi is there. */
+static void save_picture(void)
+{
+	const uint32_t head[3] = { 0x504e4f49, fb.sw, fb.sh };
+	size_t n = (size_t)fb.sw * fb.sh;
+	FILE *f;
+
+	if (!fb.rgb || !access(in_dir(run_dir, "picture"), F_OK))
+		return;
+	f = fopen(in_dir(run_dir, "picture.new"), "wb");
+	if (!f)
+		return;
+	if (fwrite(head, 4, 3, f) == 3 && fwrite(fb.rgb, 4, n, f) == n && !fclose(f))
+		rename(in_dir(run_dir, "picture.new"), in_dir(run_dir, "picture"));
+	else
+		unlink(in_dir(run_dir, "picture.new"));
+}
+
 static void draw_final(const char *dir)
 {
 	struct stream s;
@@ -757,6 +775,8 @@ static void draw_final(const char *dir)
 	f = stream_get(&s, 0);
 	if (f && (screen_changed() || fb.fd < 0 || screen_draw(f)) && !screen_open(1))
 		screen_draw(f);
+	if (f && f->width == fb.sw && f->height == fb.sh)
+		save_picture();
 	stream_close(&s);
 }
 

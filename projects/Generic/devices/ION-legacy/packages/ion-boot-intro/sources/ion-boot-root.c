@@ -138,6 +138,7 @@ int main(int argc, char **argv)
 	Atom prop;
 
 	av_log_set_level(AV_LOG_QUIET);
+	unlink("/run/ion-boot-intro/picture");
 	f = load(argc > 1 ? argv[1] : PICTURE);
 	if (!f)
 		return 1;
@@ -180,7 +181,8 @@ int main(int argc, char **argv)
 				seen = now();
 		}
 		XSync(d, False);
-		usleep(seen ? 200000 : 60000);
+		/* Quick enough that the black of the window manager is never seen. */
+		usleep(seen ? 200000 : now() - start < 10 ? 15000 : 60000);
 	}
 	XDeleteProperty(d, root, prop);
 	/* Back to the usual look, which is what shows between programs later on. */

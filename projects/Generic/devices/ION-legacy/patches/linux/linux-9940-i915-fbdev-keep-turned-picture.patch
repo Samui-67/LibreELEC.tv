@@ -1,0 +1,108 @@
+From: ION Legacy <ion-legacy@localhost>
+Date: Fri, 1 Jan 2027 12:00:00 +0100
+Subject: [PATCH] drm/i915/fbdev: take over a BIOS picture that is turned
+
+Without this, the PiPO X8 shows an empty screen between the boot animation
+of the firmware framebuffer and the first picture drawn through i915.
+---
+--- a/drivers/gpu/drm/i915/display/intel_fbdev.c
++++ b/drivers/gpu/drm/i915/display/intel_fbdev.c
+@@ -28,6 +28,7 @@
+ #include <linux/delay.h>
+ #include <linux/errno.h>
+ #include <linux/fb.h>
++#include <linux/iosys-map.h>
+ #include <linux/init.h>
+ #include <linux/kernel.h>
+ #include <linux/mm.h>
+@@ -40,6 +41,7 @@
+ #include <drm/clients/drm_client_setup.h>
+ #include <drm/clients/drm_fbdev_helper.h>
+ #include <drm/intel/display_parent_interface.h>
++#include <drm/drm_cache.h>
+ #include <drm/drm_crtc.h>
+ #include <drm/drm_crtc_helper.h>
+ #include <drm/drm_fourcc.h>
+@@ -289,6 +291,64 @@
+ 	return true;
+ }
+ 
++/*
++ * The BIOS has its picture turned by 180 degrees in the plane. Copy it the
++ * other way round, so that nothing changes on the screen.
++ */
++static void intel_fbdev_keep_turned(struct intel_display *display,
++				    const struct drm_framebuffer *fb,
++				    struct fb_info *info)
++{
++	struct intel_crtc *crtc;
++
++	for_each_intel_crtc(display, crtc) {
++		const struct intel_crtc_state *crtc_state =
++			to_intel_crtc_state(crtc->base.state);
++		const struct intel_plane_state *plane_state =
++			to_intel_plane_state(crtc->base.primary->state);
++		const struct drm_framebuffer *old = plane_state->uapi.fb;
++		struct drm_gem_object *obj;
++		struct fb_info *src;
++		u32 *line;
++		int x, y;
++
++		if (!crtc_state->uapi.active || !old || !plane_state->ggtt_vma ||
++		    plane_state->uapi.rotation != DRM_MODE_ROTATE_180 ||
++		    old->modifier != DRM_FORMAT_MOD_LINEAR ||
++		    old->format->format != DRM_FORMAT_XRGB8888 ||
++		    fb->format->format != DRM_FORMAT_XRGB8888 ||
++		    old->width != fb->width || old->height != fb->height)
++			continue;
++
++		obj = intel_fb_bo(old);
++		src = kzalloc(sizeof(*src), GFP_KERNEL);
++		line = kmalloc(ALIGN(old->width * 4, 64), GFP_KERNEL);
++		if (src && line &&
++		    !intel_bo_fbdev_fill_info(obj, src, plane_state->ggtt_vma)) {
++			for (y = 0; y < old->height; y++) {
++				struct iosys_map from, to;
++
++				iosys_map_set_vaddr_iomem(&from, src->screen_base +
++							  y * old->pitches[0]);
++				iosys_map_set_vaddr(&to, line);
++				drm_memcpy_from_wc(&to, &from, old->width * 4);
++				for (x = 0; x < old->width / 2; x++)
++					swap(line[x], line[old->width - 1 - x]);
++				memcpy_toio(info->screen_base +
++					    (old->height - 1 - y) * fb->pitches[0],
++					    line, old->width * 4);
++			}
++			/* Undo the pin of the mapping, this drops a reference too. */
++			drm_gem_object_get(obj);
++			intel_parent_fb_pin_ggtt_unpin(display, plane_state->ggtt_vma, -1);
++			drm_dbg_kms(display->drm, "kept the turned BIOS picture\n");
++		}
++		kfree(line);
++		kfree(src);
++		return;
++	}
++}
++
+ int intel_fbdev_driver_fbdev_probe(struct drm_fb_helper *helper,
+ 				   struct drm_fb_helper_surface_size *sizes)
+ {
+@@ -364,6 +424,8 @@
+ 	 */
+ 	if (!intel_bo_is_shmem(obj) && !prealloc)
+ 		memset_io(info->screen_base, 0, info->screen_size);
++	if (!prealloc)
++		intel_fbdev_keep_turned(display, &fb->base, info);
+ 
+ 	/* Use default scratch pixmap (info->pixmap.flags = FB_PIXMAP_SYSTEM) */
+ 
+@@ -423,7 +485,7 @@
+ 			continue;
+ 		}
+ 
+-		/* The console is not turned, the picture would flip over. */
++		/* The console is not turned. See intel_fbdev_keep_turned(). */
+ 		if (plane_state->uapi.rotation != DRM_MODE_ROTATE_0) {
+ 			drm_dbg_kms(display->drm,
+ 				    "[PLANE:%d:%s] turned by the BIOS, skipping\n",

@@ -1,0 +1,23 @@
+From: ION Legacy <ion-legacy@localhost>
+Date: Fri, 1 Jan 2027 12:00:00 +0100
+Subject: [PATCH] drm/i915/dsi: ignore DPLL_MD of the unused DPLL on VLV
+
+The BIOS of the PiPO X8 leaves 3 in DPLL_MD while the panel is driven by
+the DSI PLL. This was the only difference to the state i915 wants, but it
+turned the panel off and on again during boot, 1.5 seconds of black.
+---
+--- a/drivers/gpu/drm/i915/display/vlv_dsi.c
++++ b/drivers/gpu/drm/i915/display/vlv_dsi.c
+@@ -1188,6 +1188,12 @@
+ 		pclk = bxt_dsi_get_pclk(encoder, pipe_config);
+ 	} else {
+ 		pclk = vlv_dsi_get_pclk(encoder, pipe_config);
++
++		/*
++		 * DSI has its own PLL. The BIOS may leave the VGA multiplier in
++		 * the register of the unused one, which would force a modeset.
++		 */
++		pipe_config->dpll_hw_state.i9xx.dpll_md = 0;
+ 	}
+ 
+ 	pipe_config->port_clock = pclk;
