@@ -34,6 +34,7 @@
 
 #define FPS 30.0
 #define RUN_LIMIT 90.0		/* never draw for longer than this */
+#define RUN_OUT 0.6		/* show what is left in this time at the end */
 #define HOLD 0.6		/* show the last picture this long before Kodi */
 
 static const char *run_dir = "/run/ion-boot-intro";
@@ -193,18 +194,31 @@ static double read_time(void)
 
 static void write_time(double t)
 {
+	char tmp[640];
+	double old = read_time();
 	FILE *f;
 
 	/* A disk check or an update says nothing about the next boot. */
-	if (t < 1 || t > RUN_LIMIT)
+	if (t < 1 || t > RUN_LIMIT || (old > t - 0.3 && old < t + 0.3))
 		return;
 	mkdir("/storage/.cache", 0755);
 	mkdir(store_dir, 0755);
-	f = fopen(store_file(), "w");
+	/* Never leave an empty file behind when the power is cut. */
+	snprintf(tmp, sizeof(tmp), "%s.new", store_file());
+	f = fopen(tmp, "w");
 	if (!f)
 		return;
 	fprintf(f, "%.1f\n", t);
-	fclose(f);
+	if (fclose(f) || rename(tmp, store_file()))
+		unlink(tmp);
+}
+
+/* For the first boot on a PC: a slow one is late already when this starts. */
+static double guess_time(double start)
+{
+	double t = start * 2.6;
+
+	return t < 6 ? 6 : t > 20 ? 20 : t;
 }
 
 /* ---- H.264 elementary stream: one access unit starts at each delimiter ---- */
@@ -817,9 +831,28 @@ static int change_size(struct stream *s, const char *dir)
 	return stream_open(s, in_dir(dir, movie()));
 }
 
+/* The boot was quicker than expected: show the rest fast instead of jumping. */
+static void run_out(struct stream *s, int end)
+{
+	const double start = now(), from = st->pos;
+	double t;
+
+	if (fb.fd < 0 || screen_changed())
+		return;
+	while (!want_stop && (t = now() - start) < RUN_OUT) {
+		int n = from + (end - from) * t / RUN_OUT;
+		AVFrame *f = stream_get(s, n);
+
+		if (!f || screen_draw(f))
+			return;
+		st->pos = n;
+		nap(start + t + 0.016 - now());
+	}
+}
+
 static int play(struct stream *s, const char *dir)
 {
-	double last = now(), length = 0, checked = 0, load = 0, t, due = last, period = 1 / FPS;
+	double last = now(), length = 0, expect, checked = 0, load = 0, t, due = last, period = 1 / FPS;
 	/* A single core has to do the boot as well. */
 	const int cores = sysconf(_SC_NPROCESSORS_ONLN);
 	const double spare = cores > 1 ? 0.1 : 1.5;
@@ -841,8 +874,9 @@ static int play(struct stream *s, const char *dir)
 			length = read_time();
 			checked = t;
 		}
-		if (length > 0) {
-			left = st->start + length - HOLD - last;
+		expect = length > 0 || t - st->start < 1.5 ? length : guess_time(st->start);
+		if (expect > 0) {
+			left = st->start + expect - HOLD - last;
 			rate = (end - st->pos) / FPS / (left > 0.3 ? left : 0.3);
 			if (rate < 0.4)
 				rate = 0.4;
@@ -925,9 +959,12 @@ static int play(struct stream *s, const char *dir)
 	if (want_stop)
 		return 1;
 	if (want_finish) {
-		if (st->pos < end)
+		t = now();
+		if (st->pos < end) {
+			run_out(s, end);
 			draw_final(dir);
-		write_time(now() - st->start);
+		}
+		write_time(t - st->start);
 	}
 	return 0;
 }
@@ -1001,7 +1038,7 @@ int main(int argc, char **argv)
 		return 0;
 	}
 	if (!strcmp(mode, "--finish"))
-		return send_and_wait(SIGUSR1, 1.0);
+		return send_and_wait(SIGUSR1, 1.6);
 
 	first = !strcmp(mode, "--start");
 	if (!first && strcmp(mode, "--continue"))

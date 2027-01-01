@@ -1,0 +1,25 @@
+From: ION Legacy <ion-legacy@localhost>
+Date: Fri, 1 Jan 2027 13:00:00 +0100
+Subject: [PATCH] ftrace: do not look for weak functions unless tracing
+
+Loading i915 took 0.53 seconds on a Ryzen 5 2400G, 86 percent of it in
+find_kallsyms_symbol(). The time grows with the square of the module size:
+amdgpu kept the display and all other modules waiting for four seconds.
+---
+--- a/kernel/trace/ftrace.c
++++ b/kernel/trace/ftrace.c
+@@ -8081,8 +8081,12 @@
+ 
+ 		cond_resched();
+ 
+-		/* Weak functions should still be ignored */
+-		if (!test_for_valid_rec(rec)) {
++		/*
++		 * Weak functions should still be ignored. The check searches all
++		 * symbols of the module for every function, which takes seconds
++		 * for amdgpu. Leave it out as long as nothing is traced.
++		 */
++		if (ftrace_start_up && !test_for_valid_rec(rec)) {
+ 			/* Clear all other flags. Should not be enabled anyway */
+ 			rec->flags = FTRACE_FL_DISABLED;
+ 			continue;

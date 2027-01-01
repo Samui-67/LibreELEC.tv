@@ -5,10 +5,12 @@
  * window only, so it can never cover anything or take the input focus. Kodi
  * takes the picture from the property for its own window, see the Kodi patch.
  */
+#define _GNU_SOURCE
 #include <X11/Xlib.h>
 #include <X11/Xatom.h>
 #include <X11/Xutil.h>
 #include <X11/cursorfont.h>
+#include <fcntl.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -232,5 +234,9 @@ int main(int argc, char **argv)
 	XClearWindow(d, root);
 	XDefineCursor(d, root, XCreateFontCursor(d, XC_left_ptr));
 	XCloseDisplay(d);
+	/* People switch PCs off hard. Keep the learned boot time anyway. */
+	w = open("/storage/.cache/ion-boot-intro", O_RDONLY | O_DIRECTORY);
+	if (w >= 0)
+		syncfs(w);
 	return 0;
 }
