@@ -1,0 +1,132 @@
+From: ION Legacy <ion-legacy@localhost>
+Date: Fri, 1 Jan 2027 15:00:00 +0100
+Subject: [PATCH] x86/boot: use a wide VBE mode on a wide screen
+
+PCs with a BIOS start with 1024x768, which leaves a border on a TV. Pick a
+32 bit mode that the BIOS lists and that has the shape of the screen. Nothing
+changes without a valid EDID or without such a mode.
+---
+--- a/arch/x86/boot/video.c
++++ b/arch/x86/boot/video.c
+@@ -314,6 +314,39 @@
+ 	store_cursor_position();
+ }
+ 
++/*
++ * 1024x768 leaves a border on a wide screen. Ask the screen for its shape and
++ * look for an advertised mode that fits. Not larger than 1440 pixels, as old
++ * PCs draw the boot animation without any help of the graphics chip.
++ */
++static u16 wide_mode(void)
++{
++	struct card_info *card;
++	struct mode_info *mi;
++	u16 sx, sy, best = 0, best_x = 0;
++	u32 a, b;
++	int i;
++
++	if (vesa_screen_size(&sx, &sy) || (u32)sx * 2 < (u32)sy * 3)
++		return 0;
++
++	for (card = video_cards; card < video_cards_end; card++) {
++		mi = card->modes;
++		for (i = 0; i < card->nmodes; i++, mi++) {
++			if (mi->depth != 32 || mi->x < 1024 || mi->x > 1440 ||
++			    mi->x > sx || mi->y > sy || mi->x <= best_x)
++				continue;
++			a = (u32)mi->x * sy;
++			b = (u32)mi->y * sx;
++			if ((a > b ? a - b : b - a) > b / 32)
++				continue;
++			best = mi->mode;
++			best_x = mi->x;
++		}
++	}
++	return best;
++}
++
+ void set_video(void)
+ {
+ 	u16 mode = boot_params.hdr.vid_mode;
+@@ -325,6 +358,15 @@
+ 	save_screen();
+ 	probe_cards(0);
+ 
++	if (auto_vbe) {
++		u16 wide = wide_mode();
++
++		if (wide && !set_mode(wide)) {
++			mode = wide;
++			goto done;
++		}
++	}
++
+ 	for (;;) {
+ 		if (mode == ASK_VGA)
+ 			mode = mode_menu();
+@@ -351,6 +393,7 @@
+ 		printf("Undefined video mode number: %x\n", mode);
+ 		mode = ASK_VGA;
+ 	}
++done:
+ 	boot_params.hdr.vid_mode = mode;
+ 	vesa_store_edid();
+ 	store_mode_params();
+--- a/arch/x86/boot/video-vesa.c
++++ b/arch/x86/boot/video-vesa.c
+@@ -229,6 +229,45 @@
+ 	vesa_store_pm_info();
+ }
+ 
++/* The preferred resolution of the screen, from its EDID. */
++int vesa_screen_size(u16 *x, u16 *y)
++{
++	static u8 edid[128];
++	struct biosregs ireg, oreg;
++	const u8 *t = edid + 54;
++	u8 sum = 0;
++	int i;
++
++	if (vginfo.signature != VESA_MAGIC || vginfo.version < 0x0200)
++		return -1;
++
++	initregs(&ireg);
++	ireg.ax = 0x4f15;		/* VBE DDC */
++	ireg.es = 0;
++	intcall(0x10, &ireg, &oreg);
++	if (oreg.ax != 0x004f || !(oreg.bl & 3))
++		return -1;
++
++	initregs(&ireg);
++	ireg.ax = 0x4f15;
++	ireg.bx = 0x0001;		/* Read EDID */
++	ireg.es = ds();
++	ireg.di = (size_t)edid;
++	intcall(0x10, &ireg, &oreg);
++	if (oreg.ax != 0x004f || edid[0] || edid[1] != 0xff || edid[7])
++		return -1;
++	for (i = 0; i < 128; i++)
++		sum += edid[i];
++	if (sum || (!t[0] && !t[1]))
++		return -1;
++
++	*x = t[2] | (t[4] & 0xf0) << 4;
++	*y = t[5] | (t[7] & 0xf0) << 4;
++	if (t[17] & 0x80)		/* interlaced: lines of one field */
++		*y *= 2;
++	return *x && *y ? 0 : -1;
++}
++
+ /*
+  * Save EDID information for the kernel; this is invoked, separately,
+  * after mode-setting.
+--- a/arch/x86/boot/boot.h
++++ b/arch/x86/boot/boot.h
+@@ -324,6 +324,7 @@
+ 
+ /* video-vesa.c */
+ void vesa_store_edid(void);
++int vesa_screen_size(u16 *x, u16 *y);
+ 
+ #endif /* __ASSEMBLER__ */
+ 

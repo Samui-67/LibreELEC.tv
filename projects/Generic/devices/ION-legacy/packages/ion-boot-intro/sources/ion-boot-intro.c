@@ -19,6 +19,7 @@
 #include <linux/kd.h>
 #include <limits.h>
 #include <pthread.h>
+#include <sched.h>
 #include <semaphore.h>
 #include <signal.h>
 #include <stdint.h>
@@ -1067,6 +1068,15 @@ static int play(struct stream *s, const char *dir)
 	int shown = -1, drawn = 0, synced = 0, beats, end = s->count - 1;
 
 	setpriority(PRIO_PROCESS, 0, cores > 1 ? -5 : 10);
+	/*
+	 * An Atom is busy with the boot for many seconds. Two threads that sleep
+	 * half of the time may go first if there are others left for the boot.
+	 */
+	if (cores > 2 && !getenv("ION_INTRO_ROOT")) {
+		const struct sched_param rr = { .sched_priority = 1 };
+
+		sched_setscheduler(0, SCHED_RR, &rr);
+	}
 	ahead_start(s);
 	while (!want_stop && (!want_finish || st->hold == 1 || (st->hold && now() < st->until + 0.3))) {
 		double work, rate = 1, left, step, tick;
