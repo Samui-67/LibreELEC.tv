@@ -9,7 +9,6 @@ ConditionKernelCommandLine=!installer
 [Service]
 Type=simple
 ExecStart=/usr/bin/ion-boot-intro --continue
-Nice=10
 # A broken splash must never hold up or fail the boot.
 SuccessExitStatus=1
 TimeoutStopSec=2

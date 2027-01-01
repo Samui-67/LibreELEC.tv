@@ -15,6 +15,8 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <linux/fb.h>
+#include <pthread.h>
+#include <semaphore.h>
 #include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -22,6 +24,7 @@
 #include <string.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
@@ -46,6 +49,12 @@ struct state {
 	volatile int32_t rotate;
 	volatile int32_t small;	/* which of the two sizes is played */
 	volatile int32_t slow;	/* this PC cannot keep up with the large one */
+	/* What was on the screen when, to find out why a PC does not play smoothly. */
+	volatile int32_t shown;
+	struct {
+		float at, work;
+		int32_t picture;
+	} log[3000];
 };
 
 static struct state *st;
@@ -282,6 +291,71 @@ static AVFrame *stream_get(struct stream *s, int n)
 	return got ? s->frame : NULL;
 }
 
+/*
+ * Decode the next picture on another core while this one is drawn. FFmpeg is
+ * built without threads: only call it from here while the helper is idle.
+ */
+static struct {
+	struct stream *s;
+	sem_t go, done;
+	int running, busy, want, ok;
+	AVFrame *cur;
+} ahead;
+
+static void *ahead_run(void *arg)
+{
+	for (;;) {
+		while (sem_wait(&ahead.go))
+			;
+		ahead.ok = stream_get(ahead.s, ahead.want) != NULL;
+		sem_post(&ahead.done);
+	}
+	return arg;
+}
+
+static void ahead_start(struct stream *s)
+{
+	pthread_t id;
+	sigset_t all, old;
+
+	ahead.s = s;
+	ahead.cur = av_frame_alloc();
+	sem_init(&ahead.go, 0, 0);
+	sem_init(&ahead.done, 0, 0);
+	sigfillset(&all);
+	pthread_sigmask(SIG_SETMASK, &all, &old);
+	ahead.running = !pthread_create(&id, NULL, ahead_run, NULL);
+	pthread_sigmask(SIG_SETMASK, &old, NULL);
+}
+
+static void ahead_idle(void)
+{
+	if (!ahead.busy)
+		return;
+	while (sem_wait(&ahead.done))
+		;
+	ahead.busy = 0;
+}
+
+static AVFrame *ahead_get(int n)
+{
+	struct stream *s = ahead.s;
+	int ready = ahead.busy && ahead.want == n;
+
+	ahead_idle();
+	if (!ahead.cur || !(ready ? ahead.ok : stream_get(s, n) != NULL))
+		return NULL;
+	av_frame_unref(ahead.cur);
+	if (av_frame_ref(ahead.cur, s->frame) < 0)
+		return NULL;
+	if (ahead.running && n + 1 < s->count) {
+		ahead.want = n + 1;
+		ahead.busy = 1;
+		sem_post(&ahead.go);
+	}
+	return ahead.cur;
+}
+
 /* ---- screen ---- */
 
 static struct {
@@ -507,6 +581,39 @@ static void put_turned(void)
 			}
 }
 
+static inline __m128i *at(uint32_t *p)
+{
+	return (__m128i *)p;
+}
+
+/* The same for the usual pixel format, 4x4 pixels at a time. */
+static void put_turned_sse(void)
+{
+	const int cw = fb.rot == 1, px = fb.stride / 4;
+
+	for (int y = 0; y < fb.h; y += 16)
+		for (int x = 0; x < fb.w; x += 4) {
+			const int step = cw ? -fb.lw : fb.lw;
+			uint32_t *in = fb.line + (size_t)(cw ? fb.lh - 1 - x : x) * fb.lw;
+			uint32_t *out = (uint32_t *)fb.out + (size_t)y * px + x;
+
+			for (int j = 0; j < 16; j += 4) {
+				uint32_t *i = in + (cw ? y + j : fb.lw - 4 - y - j);
+				uint32_t *o = out + (size_t)(cw ? j : j + 3) * px;
+				const int down = cw ? px : -px;
+				__m128i a = _mm_loadu_si128(at(i)), b = _mm_loadu_si128(at(i + step));
+				__m128i c = _mm_loadu_si128(at(i + 2 * step)), d = _mm_loadu_si128(at(i + 3 * step));
+				__m128i ab = _mm_unpacklo_epi32(a, b), cd = _mm_unpacklo_epi32(c, d);
+				__m128i AB = _mm_unpackhi_epi32(a, b), CD = _mm_unpackhi_epi32(c, d);
+
+				_mm_storeu_si128(at(o), _mm_unpacklo_epi64(ab, cd));
+				_mm_storeu_si128(at(o + down), _mm_unpackhi_epi64(ab, cd));
+				_mm_storeu_si128(at(o + 2 * down), _mm_unpacklo_epi64(AB, CD));
+				_mm_storeu_si128(at(o + 3 * down), _mm_unpackhi_epi64(AB, CD));
+			}
+		}
+}
+
 static int put_rows(int from, int to)
 {
 	size_t len = (size_t)(to - from) * fb.stride - (fb.stride - fb.w * (fb.bpp / 8));
@@ -612,7 +719,11 @@ static int screen_draw(const AVFrame *f)
 		}
 	}
 	if (fb.rot && any) {
-		put_turned();
+		if (fb.bpp == 32 && fb.v.red.offset == 16 && !fb.v.blue.offset &&
+		    !(fb.w % 4) && !(fb.h % 16) && !(fb.stride % 4))
+			put_turned_sse();
+		else
+			put_turned();
 		if (put_rows(0, fb.h))
 			goto gone;
 	}
@@ -653,6 +764,7 @@ static int copy_file(const char *from, const char *to)
 /* Both sizes have the same pictures at the same positions. */
 static int change_size(struct stream *s, const char *dir)
 {
+	ahead_idle();
 	stream_close(s);
 	st->small = !st->small;
 	return stream_open(s, in_dir(dir, movie()));
@@ -660,13 +772,16 @@ static int change_size(struct stream *s, const char *dir)
 
 static int play(struct stream *s, const char *dir)
 {
-	double last = now(), length = 0, checked = 0, load = 0, t;
+	double last = now(), length = 0, checked = 0, load = 0, t, due = last, period = 1 / FPS;
 	/* A single core has to do the boot as well. */
-	const double spare = sysconf(_SC_NPROCESSORS_ONLN) > 1 ? 0.2 : 1.5;
+	const int cores = sysconf(_SC_NPROCESSORS_ONLN);
+	const double spare = cores > 1 ? 0.1 : 1.5;
 	int shown = -1, drawn = 0, end = s->count - 1;
 
+	setpriority(PRIO_PROCESS, 0, cores > 1 ? -5 : 10);
+	ahead_start(s);
 	while (!want_stop && !want_finish) {
-		double work, rate = 1, left, period, step;
+		double work, rate = 1, left, step, tick;
 		AVFrame *f;
 		int n;
 
@@ -685,35 +800,49 @@ static int play(struct stream *s, const char *dir)
 		}
 		if (fb.fd < 0 || screen_changed()) {
 			/* Without a screen the animation waits instead of skipping pictures. */
+			if (screen_open(0)) {
+				last = due = t;
+				nap(0.01);
+				continue;
+			}
+			/* Fill it before it is switched on. */
+			if (ahead.cur && ahead.cur->data[0])
+				screen_draw(ahead.cur);
 			if (screen_open(1)) {
-				last = t;
-				nap(0.05);
+				last = due = t;
+				nap(0.01);
 				continue;
 			}
 			/* Redraw what was there while the next picture is prepared. */
-			if (s->frame->data[0] && screen_draw(s->frame))
+			if (ahead.cur && ahead.cur->data[0] && screen_draw(ahead.cur))
 				screen_close();
 			load = drawn = 0;
+			last = due = t = now();
 		}
 		if (fb.fd >= 0 && wants_small() != st->small) {
 			if (change_size(s, dir) < 0)
 				return 1;
 			shown = -1;
 		}
-		step = (t - last) * FPS * rate;
+		/* A steady beat: being a little late does not change what comes next. */
+		tick = t - due > period ? t : due;
+		step = (tick - last) * FPS * rate;
+		if (step > 0.9 && step < 1.1)
+			step = 1;
 		/* After a pause, go on where it stopped and catch up bit by bit. */
 		if (step > 6 && (length <= 0 || st->start + length - t > 3))
 			step = 6;
 		st->pos = st->pos + step > end ? end : st->pos + step;
-		last = t;
+		last = tick;
 		n = st->pos;
 		if (n != shown) {
-			f = stream_get(s, n);
+			f = ahead_get(n);
 			if (f && fb.fd >= 0 && screen_draw(f))
 				screen_close();
 			shown = n;
 		}
 		if (n >= end) {
+			ahead_idle();
 			draw_final(dir);
 			while (!want_stop && !want_finish && now() - st->start < RUN_LIMIT) {
 				if (screen_changed())
@@ -730,9 +859,18 @@ static int play(struct stream *s, const char *dir)
 				st->slow = 1;
 			load = drawn = 0;
 		}
-		period = rate > 2 ? 0.5 / FPS : rate > 1 ? 1 / (FPS * rate) : 1 / FPS;
-		nap(work * spare > period - work ? work * spare : period - work);
+		if (st->shown < 3000) {
+			st->log[st->shown].at = t - st->start;
+			st->log[st->shown].work = work;
+			st->log[st->shown++].picture = n;
+		}
+		/* Every picture once, as long as the screen can show that many. */
+		period = rate > 2 ? 0.5 / FPS : 1 / (FPS * rate);
+		due = last + period;
+		t = now();
+		nap(t + work * spare > due ? work * spare : due - t);
 	}
+	ahead_idle();
 	if (want_stop)
 		return 1;
 	if (want_finish) {
