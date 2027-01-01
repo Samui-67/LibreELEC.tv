@@ -38,6 +38,7 @@
 #define RUN_LIMIT 90.0		/* never draw for longer than this */
 #define RUN_OUT 0.6		/* show what is left in this time at the end */
 #define WAIT_DRIVER 5.0		/* begin after the graphics driver if it comes this early */
+#define WAIT_DARK 15.0		/* the same if the screen goes dark then */
 #define SETTLE 1.7		/* a TV needs this long to show the new mode */
 #define SHOW (862 / FPS)		/* all of it at its own speed, Kodi waits for that */
 #define HOLD 0.6		/* show the last picture this long before Kodi */
@@ -68,6 +69,7 @@ struct state {
 	 */
 	volatile int32_t hold;		/* 1 waiting for the driver, 2 no more */
 	volatile double changed;	/* when the driver came */
+	volatile double settle;		/* how long the screen was dark then */
 	volatile double begin, until;	/* the animation runs from here to there */
 };
 
@@ -190,14 +192,17 @@ static const char *movie(void)
 	return st->small ? "intro-small.h264" : "intro.h264";
 }
 
-/* Boot time, and when the graphics driver came (0: it did not or is not known). */
-static double read_time(double *changed)
+/*
+ * Boot time, when the graphics driver came (0: it did not or is not known) and
+ * how long the screen was dark then.
+ */
+static double read_time(double *changed, double *settle)
 {
 	double t = 0;
 	char path[640];
 	FILE *f = fopen(store_file(), "r");
 
-	*changed = 0;
+	*changed = *settle = 0;
 	if (!f) {
 		/* Still in the initramfs. */
 		snprintf(path, sizeof(path), "/sysroot%s", store_file());
@@ -205,7 +210,7 @@ static double read_time(double *changed)
 	}
 	if (!f)
 		return 0;
-	if (fscanf(f, "%lf %lf", &t, changed) < 1 || t < 1 || t > RUN_LIMIT)
+	if (fscanf(f, "%lf %lf %lf", &t, changed, settle) < 1 || t < 1 || t > RUN_LIMIT)
 		t = 0;
 	if (!(*changed > 0 && *changed < t))
 		*changed = 0;
@@ -218,14 +223,14 @@ static int same(double a, double b)
 	return a > b - 0.3 && a < b + 0.3;
 }
 
-static void write_time(double t, double changed)
+static void write_time(double t, double changed, double settle)
 {
 	char tmp[640];
-	double old_changed, old = read_time(&old_changed);
+	double old_changed, old_settle, old = read_time(&old_changed, &old_settle);
 	FILE *f;
 
 	/* A disk check or an update says nothing about the next boot. */
-	if (t < 1 || t > RUN_LIMIT || (same(old, t) && same(old_changed, changed)))
+	if (t < 1 || t > RUN_LIMIT || (same(old, t) && same(old_changed, changed) && same(old_settle, settle)))
 		return;
 	mkdir("/storage/.cache", 0755);
 	mkdir(store_dir, 0755);
@@ -234,7 +239,7 @@ static void write_time(double t, double changed)
 	f = fopen(tmp, "w");
 	if (!f)
 		return;
-	fprintf(f, "%.1f %.1f\n", t, changed);
+	fprintf(f, "%.1f %.1f %.1f\n", t, changed, settle);
 	if (fclose(f) || rename(tmp, store_file()))
 		unlink(tmp);
 }
@@ -1055,7 +1060,7 @@ static void begin_at(double t, double boot_end, int end)
 
 static int play(struct stream *s, const char *dir)
 {
-	double last = now(), length = 0, came = 0, checked = 0, load = 0, t, due = last, period = 1 / FPS, beat = period / 2;
+	double last = now(), length = 0, came = 0, dark = 0, checked = 0, load = 0, t, due = last, period = 1 / FPS, beat = period / 2;
 	/* A single core has to do the boot as well. */
 	const int cores = sysconf(_SC_NPROCESSORS_ONLN);
 	const double spare = cores > 1 ? 0.1 : 1.5;
@@ -1074,9 +1079,9 @@ static int play(struct stream *s, const char *dir)
 			break;
 		}
 		if (length <= 0 && t - checked > 0.2) {
-			length = read_time(&came);
+			length = read_time(&came, &dark);
 			checked = t;
-			if (!st->hold && came > 0 && came < WAIT_DRIVER && !st->changed)
+			if (!st->hold && came > 0 && came < (dark > 0 ? WAIT_DARK : WAIT_DRIVER) && !st->changed)
 				st->hold = 1;
 		}
 		/* Something is different this time: do not wait forever. */
@@ -1116,11 +1121,13 @@ static int play(struct stream *s, const char *dir)
 				screen_close();
 			load = drawn = 0;
 			last = due = t = now();
-			if (!st->changed)
+			if (!st->changed) {
 				st->changed = t;
+				st->settle = settle_time();
+			}
 			/* If it has begun already, it pauses. */
 			if (st->hold)
-				begin_at(t + settle_time(), st->start + length - HOLD, end);
+				begin_at(t + st->settle, st->start + length - HOLD, end);
 		}
 		if (fb.fd >= 0 && wants_small() != st->small) {
 			if (change_size(s, dir) < 0)
@@ -1230,7 +1237,7 @@ static int play(struct stream *s, const char *dir)
 			run_out(s, end);
 			draw_final(dir);
 		}
-		write_time(finish_at - st->start, st->changed ? st->changed - st->start : 0);
+		write_time(finish_at - st->start, st->changed ? st->changed - st->start : 0, st->settle);
 	}
 	return 0;
 }

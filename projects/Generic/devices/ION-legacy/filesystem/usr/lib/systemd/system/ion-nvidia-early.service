@@ -1,0 +1,20 @@
+[Unit]
+Description=Load the NVIDIA 580 driver early in the boot
+# The screen changes its mode then, and the boot animation begins after that.
+# ion-graphics-prepare.service loads what is missing if this fails.
+DefaultDependencies=no
+After=systemd-udevd.service
+Before=ion-graphics-prepare.service shutdown.target
+Conflicts=shutdown.target
+ConditionKernelCommandLine=!installer
+ConditionPathExists=/run/kernel-overlays/nvidia-family
+
+[Service]
+Type=oneshot
+ExecCondition=/usr/bin/grep -qx 580 /run/kernel-overlays/nvidia-family
+ExecStart=-/usr/lib/ion-legacy/nvidia-open-load --activate
+RemainAfterExit=yes
+TimeoutStartSec=60
+
+[Install]
+WantedBy=sysinit.target
