@@ -18,15 +18,6 @@ PKG_BUILD_FLAGS="-sysroot"
 PKG_LONGDESC="Broadcom Crystal HD userspace decoder library."
 
 pre_make_target() {
-  local kdir="${BUILD}/build/linux-7.4"
-  if [ ! -d "${kdir}" ]; then
-    kdir="$(find "${BUILD}/build" -maxdepth 1 -type d -name 'linux-7.4*' | head -1)"
-  fi
-  test -n "${kdir}" && test -d "${kdir}" || {
-    echo "CrystalHD kernel source missing"
-    return 1
-  }
-
   # The upstream driver ships Makefile.in, not a Kbuild Makefile.
   # Build only the CrystalHD objects against the prepared target kernel.
   cat > "${PKG_BUILD}/driver/linux/Makefile" <<'KBUILD'
@@ -35,7 +26,7 @@ crystalhd-y := $(patsubst $(src)/%.c,%.o,$(filter-out $(src)/crystalhd_mod.c,$(w
 ccflags-y += -I$(src)/../../include -I$(src)/../../include/link -I$(src)/../../include/flea
 KBUILD
 
-  make -C "${kdir}" \
+  make -C "$(kernel_path)" \
     M="${PKG_BUILD}/driver/linux" \
     ARCH=x86_64 \
     CROSS_COMPILE="${TARGET_PREFIX}" \
