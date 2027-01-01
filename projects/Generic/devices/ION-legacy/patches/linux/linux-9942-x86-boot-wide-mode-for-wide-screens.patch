@@ -6,6 +6,16 @@ PCs with a BIOS start with 1024x768, which leaves a border on a TV. Pick a
 32 bit mode that the BIOS lists and that has the shape of the screen. Nothing
 changes without a valid EDID or without such a mode.
 ---
+--- a/arch/x86/boot/boot.h
++++ b/arch/x86/boot/boot.h
+@@ -324,6 +324,7 @@
+ 
+ /* video-vesa.c */
+ void vesa_store_edid(void);
++int vesa_screen_size(u16 *x, u16 *y);
+ 
+ #endif /* __ASSEMBLER__ */
+ 
 --- a/arch/x86/boot/video.c
 +++ b/arch/x86/boot/video.c
 @@ -314,6 +314,39 @@
@@ -74,24 +84,20 @@ changes without a valid EDID or without such a mode.
  	store_mode_params();
 --- a/arch/x86/boot/video-vesa.c
 +++ b/arch/x86/boot/video-vesa.c
-@@ -229,6 +229,45 @@
+@@ -229,6 +229,57 @@
  	vesa_store_pm_info();
  }
  
-+/* The preferred resolution of the screen, from its EDID. */
-+int vesa_screen_size(u16 *x, u16 *y)
++/* Read the EDID of the screen at one connector. */
++static int vesa_read_edid(u16 unit, u8 *edid)
 +{
-+	static u8 edid[128];
 +	struct biosregs ireg, oreg;
-+	const u8 *t = edid + 54;
 +	u8 sum = 0;
 +	int i;
 +
-+	if (vginfo.signature != VESA_MAGIC || vginfo.version < 0x0200)
-+		return -1;
-+
 +	initregs(&ireg);
 +	ireg.ax = 0x4f15;		/* VBE DDC */
++	ireg.cx = unit;
 +	ireg.es = 0;
 +	intcall(0x10, &ireg, &oreg);
 +	if (oreg.ax != 0x004f || !(oreg.bl & 3))
@@ -100,6 +106,7 @@ changes without a valid EDID or without such a mode.
 +	initregs(&ireg);
 +	ireg.ax = 0x4f15;
 +	ireg.bx = 0x0001;		/* Read EDID */
++	ireg.cx = unit;
 +	ireg.es = ds();
 +	ireg.di = (size_t)edid;
 +	intcall(0x10, &ireg, &oreg);
@@ -107,8 +114,23 @@ changes without a valid EDID or without such a mode.
 +		return -1;
 +	for (i = 0; i < 128; i++)
 +		sum += edid[i];
-+	if (sum || (!t[0] && !t[1]))
++	return sum || (!edid[54] && !edid[55]) ? -1 : 0;
++}
++
++/* The preferred resolution of the screen, from its EDID. */
++int vesa_screen_size(u16 *x, u16 *y)
++{
++	static u8 edid[128];
++	const u8 *t = edid + 54;
++	u16 unit;
++
++	if (vginfo.signature != VESA_MAGIC || vginfo.version < 0x0200)
 +		return -1;
++
++	/* NVIDIA counts the connectors here, 0 is often VGA. HDMI is 3 on ION. */
++	for (unit = 0; vesa_read_edid(unit, edid); unit++)
++		if (unit == 7)
++			return -1;
 +
 +	*x = t[2] | (t[4] & 0xf0) << 4;
 +	*y = t[5] | (t[7] & 0xf0) << 4;
@@ -120,13 +142,3 @@ changes without a valid EDID or without such a mode.
  /*
   * Save EDID information for the kernel; this is invoked, separately,
   * after mode-setting.
---- a/arch/x86/boot/boot.h
-+++ b/arch/x86/boot/boot.h
-@@ -324,6 +324,7 @@
- 
- /* video-vesa.c */
- void vesa_store_edid(void);
-+int vesa_screen_size(u16 *x, u16 *y);
- 
- #endif /* __ASSEMBLER__ */
- 
