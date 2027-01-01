@@ -14,6 +14,7 @@
 
 ## Was es kann
 
+- **Animierter Start:** Während der PC startet, läuft ein Intro von 30 Sekunden, siehe [unten](#der-animierte-start)
 - Live-TV über VDR/VNSI, Filme, DVD und Blu-ray als Ordner oder ISO-Datei
 - Videos über den Grafikchip abspielen (VDPAU, VAAPI), wo die Hardware es unterstützt
 - **Broadcom-Crystal-HD-Karten funktionieren wieder**, mit aktuellem Kernel und FFmpeg, für Laptops, deren Grafikchip kein HD-Video entschlüsseln kann
@@ -39,12 +40,29 @@
 
 **Danach** startet der Stick immer direkt, ohne Auswahl. Wer sie braucht, etwa bei Bildproblemen, hält beim Start die Umschalttaste gedrückt; F1 zeigt dann die Einträge, zum Beispiel `run-safe`.
 
+## Der animierte Start
+
+![Animierter Start, Vorschau in dreifachem Tempo](docs/ion-legacy/animated-start.gif)
+
+*Vorschau in dreifachem Tempo und kleiner Größe.*
+
+Während der PC startet, läuft ein Intro von 30 Sekunden, danach übernimmt Kodi. Es passt sich dem Bildschirm an, auch dem gedrehten Display des PiPO X8. Beim ersten Start auf einem PC kann es kurz anhalten, während der Grafiktreiber den Bildschirm umschaltet; ab dem zweiten Start wartet es das ab.
+
+Kodi erscheint später als ohne Intro. Eine kürzere Zeit, 2 bis 60 Sekunden, lässt sich über SSH einstellen, zum Beispiel 5 Sekunden:
+
+```
+mkdir -p /storage/.cache/ion-boot-intro
+echo 5 > /storage/.cache/ion-boot-intro/seconds
+```
+
+Bekannt: Mit einer NVIDIA-Karte wird der Bildschirm zwischen Intro und Kodi kurz schwarz. Am ASRock ION 330 hält das Intro außerdem nach etwa 6 Sekunden einmal kurz an.
+
 ## Getestete Hardware
 
 | Gerät | Ergebnis |
 | --- | --- |
-| ASRock ION 330 (NVIDIA ION) | [OpenGL, VDPAU, Fernsehen und Wechsel zu Flatpak-Apps](docs/ion-legacy/U471-PORTABLE-USB-ACCEPTANCE.md), Filme und 3D-Dateien, siehe unten |
-| ASUS GTX 750 Ti | Läuft (Angabe des Betreuers), [DVI, OpenGL, Start von VAAPI und VDPAU](docs/ion-legacy/U439-NVIDIA-VAAPI-RUNTIME.md) |
+| ASRock ION 330 (NVIDIA ION) | [OpenGL, VDPAU, Fernsehen und Wechsel zu Flatpak-Apps](docs/ion-legacy/U471-PORTABLE-USB-ACCEPTANCE.md), Filme und 3D-Dateien, siehe unten. Animierter Start in voller Größe mit dem Image 2027.01.01 (Angabe des Betreuers) |
+| ASUS GTX 750 Ti | Läuft (Angabe des Betreuers), [DVI, OpenGL, Start von VAAPI und VDPAU](docs/ion-legacy/U439-NVIDIA-VAAPI-RUNTIME.md). Animierter Start mit dem Image 2027.01.01 (Angabe des Betreuers) |
 | AMD Ryzen 5 2400G (Vega 11) | [4K HDR10, HEVC Main10 und Wechsel zu Flatpak-Apps](docs/ion-legacy/U459-HDR-FLATPAK-ACCEPTANCE.md), 4K-Blu-ray mit Menü, siehe unten. Läuft mit dem Image 2026.12.30 (Angabe des Betreuers) |
 | Firebat Ryzen 7 | Läuft (Angabe des Betreuers) |
 | HP EliteBook 2530p | Live-TV, Flatpak-Apps und Ton (Angabe des Betreuers) |
