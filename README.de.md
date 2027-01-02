@@ -11,6 +11,8 @@
 **Ein USB-Stick. Eine Installation. Viele PCs.** Der Stick lässt sich einfach von einem PC in den nächsten stecken: Bei jedem Start wird der passende Treiber für Intel, AMD oder NVIDIA gewählt. Kodi-Einstellungen, Add-ons und Apps bleiben erhalten.
 
 > **Experimentell.** Ein unabhängiger Ableger und keine offizielle LibreELEC-Version. Grundlage sind Linux 7.4 und Kodi 22. Ein fertiges Test-Image gibt es unter [Releases](https://github.com/Samui-67/LibreELEC.tv/releases). Man kann es auch [selbst bauen](#selbst-bauen).
+>
+> **Keine Gewähr:** Dies ist ein experimentelles Image. Es wird so bereitgestellt, wie es ist, ohne jede Gewährleistung. Die Nutzung erfolgt auf eigene Gefahr, bitte vorher die eigenen Daten sichern. Der Installer löscht das ausgewählte Laufwerk.
 
 ## Was es kann
 

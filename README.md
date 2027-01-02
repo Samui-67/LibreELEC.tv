@@ -11,6 +11,8 @@
 **One USB stick. One installation. Many PCs.** Move the stick from one PC to the next: the right Intel, AMD or NVIDIA driver is chosen at every start, and Kodi settings, add-ons and apps stay as they are.
 
 > **Experimental.** An independent fork, not an official LibreELEC release. Based on Linux 7.4 and Kodi 22. A ready-made test image is available under [Releases](https://github.com/Samui-67/LibreELEC.tv/releases). You can also [build it yourself](#build-it-yourself).
+>
+> **No warranty:** This is an experimental image, provided "as is", without warranty of any kind. Use it at your own risk and back up your data first. The installer erases the selected drive.
 
 ## What it can do
 
