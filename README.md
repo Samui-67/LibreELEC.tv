@@ -65,6 +65,7 @@ Known: with an NVIDIA card the screen goes black for a moment between the intro 
 | --- | --- |
 | ASRock ION 330 (NVIDIA ION) | [OpenGL, VDPAU, TV and Flatpak switching](docs/ion-legacy/U471-PORTABLE-USB-ACCEPTANCE.md), films and 3D files, see below. Animated start in full screen with the 2027.01.01 image (maintainer report) |
 | ASUS GTX 750 Ti | Works (maintainer report), [DVI, OpenGL, VAAPI and VDPAU initialisation](docs/ion-legacy/U439-NVIDIA-VAAPI-RUNTIME.md). Animated start with the 2027.01.01 image (maintainer report) |
+| Zotac GeForce GTX 650 (Pentium E5800, 4 GB RAM) | With the free Nouveau driver: 1080p film and HD TV play, the processor decodes the video. Sound not checked. 2027.01.01 image |
 | AMD Ryzen 5 2400G (Vega 11) | [4K HDR10, HEVC Main10 and Flatpak switching](docs/ion-legacy/U459-HDR-FLATPAK-ACCEPTANCE.md), 4K Blu-ray with menu, see below. Works with the 2026.12.30 image (maintainer report) |
 | Firebat Ryzen 7 | Works (maintainer report) |
 | HP EliteBook 2530p | Live TV, Flatpak apps and sound (maintainer report) |
@@ -72,6 +73,8 @@ Known: with an NVIDIA card the screen goes black for a moment between the intro 
 | PiPO X8 (Atom Z3735F, 7" touch screen, 2 GB RAM) | Touch, speakers, WLAN, HDMI, TV and Flatpak apps (maintainer report), see [below](#pipo-x8-and-the-touch-surface) |
 
 Not every function has been tested on every PC. More Intel, NVIDIA and Nouveau paths are included but still wait for a test on real hardware.
+
+**NVIDIA cards without a matching NVIDIA driver in the image** use the free Nouveau driver. It is chosen automatically. The processor then decodes the video.
 
 ### Example: a small PC with NVIDIA ION
 
@@ -212,7 +215,7 @@ The code of these people and projects is part of this fork. Many names are also 
 | Blu-ray 3D | [LibreELEC-Hades](https://github.com/hadesdevls/LibreELEC-Hades/tree/221ceeda886afcf69747b9f8226c9f792a3f68d2), Dom Cobley ([popcornmix](https://github.com/popcornmix)), [cinemaONE](https://github.com/cinema-ONE), CB1 |
 | Playback, Dolby Vision data and AMD picture output | [YBLOD](https://github.com/dangerouslaser/libreelec-yblod) (Bryan Hoban, big-fella), Kacper Michajłow |
 | Crystal HD | Broadcom with Prasad Bolisetty and Naren Sankar (driver, library and firmware), Jarod Wilson, Scott Davilla, [Dan Bason](https://github.com/dbason/crystalhd) and the other contributors to the driver, [xddxdd](https://github.com/xddxdd/nur-packages), Philip Langdale (FFmpeg decoder) |
-| NVIDIA | NVIDIA (drivers), [elFarto](https://github.com/elFarto/nvidia-vaapi-driver) (VA-API driver), graysky, [warpme](https://github.com/warpme/minimyth2), kelebek333, Joan Bruguera Micó, Andreas Beckmann (Debian), Manjaro, Hades (choice of the matching driver) |
+| NVIDIA | NVIDIA (drivers), [Nouveau](https://nouveau.freedesktop.org/) (free driver), [elFarto](https://github.com/elFarto/nvidia-vaapi-driver) (VA-API driver), graysky, [warpme](https://github.com/warpme/minimyth2), kelebek333, Joan Bruguera Micó, Andreas Beckmann (Debian), Manjaro, Hades (choice of the matching driver) |
 | Mesa and Intel graphics | Dave Airlie, Piero-93, Yogesh Tyagi (meta-intel) |
 | Controllers and remotes | OUYA, Gregorios Leach, Lukas Rusak, Stefan Saraev, David Dillow, Matt DeVillier, [Kodi controller topology project](https://github.com/kodi-game/controller-topology-project) |
 | Apps and games | Rudi Heitbaum (LibreELEC Flatpak add-on), [Flathub](https://flathub.org), [RetroArch and libretro](https://www.libretro.com) |

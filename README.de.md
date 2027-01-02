@@ -65,6 +65,7 @@ Bekannt: Mit einer NVIDIA-Karte wird der Bildschirm zwischen Intro und Kodi kurz
 | --- | --- |
 | ASRock ION 330 (NVIDIA ION) | [OpenGL, VDPAU, Fernsehen und Wechsel zu Flatpak-Apps](docs/ion-legacy/U471-PORTABLE-USB-ACCEPTANCE.md), Filme und 3D-Dateien, siehe unten. Animierter Start in voller Größe mit dem Image 2027.01.01 (Angabe des Betreuers) |
 | ASUS GTX 750 Ti | Läuft (Angabe des Betreuers), [DVI, OpenGL, Start von VAAPI und VDPAU](docs/ion-legacy/U439-NVIDIA-VAAPI-RUNTIME.md). Animierter Start mit dem Image 2027.01.01 (Angabe des Betreuers) |
+| Zotac GeForce GTX 650 (Pentium E5800, 4 GB RAM) | Mit dem freien Treiber Nouveau: 1080p-Film und HD-Fernsehen laufen, die Videos berechnet der Prozessor. Ton nicht geprüft. Image 2027.01.01 |
 | AMD Ryzen 5 2400G (Vega 11) | [4K HDR10, HEVC Main10 und Wechsel zu Flatpak-Apps](docs/ion-legacy/U459-HDR-FLATPAK-ACCEPTANCE.md), 4K-Blu-ray mit Menü, siehe unten. Läuft mit dem Image 2026.12.30 (Angabe des Betreuers) |
 | Firebat Ryzen 7 | Läuft (Angabe des Betreuers) |
 | HP EliteBook 2530p | Live-TV, Flatpak-Apps und Ton (Angabe des Betreuers) |
@@ -72,6 +73,8 @@ Bekannt: Mit einer NVIDIA-Karte wird der Bildschirm zwischen Intro und Kodi kurz
 | PiPO X8 (Atom Z3735F, 7-Zoll-Touchscreen, 2 GB RAM) | Touch, Lautsprecher, WLAN, HDMI, Fernsehen und Flatpak-Apps (Angabe des Betreuers), siehe [unten](#pipo-x8-und-die-touch-oberfläche) |
 
 Nicht jede Funktion wurde auf jedem PC geprüft. Weitere Wege für Intel, NVIDIA und Nouveau sind eingebaut, warten aber noch auf einen Test an echter Hardware.
+
+**NVIDIA-Karten ohne passenden NVIDIA-Treiber im Image** laufen mit dem freien Treiber Nouveau. Er wird von selbst gewählt. Die Videos berechnet dabei der Prozessor.
 
 ### Beispiel: ein kleiner PC mit NVIDIA ION
 
@@ -212,7 +215,7 @@ Der Code dieser Menschen und Projekte steckt in diesem Fork. Viele Namen stehen 
 | Blu-ray 3D | [LibreELEC-Hades](https://github.com/hadesdevls/LibreELEC-Hades/tree/221ceeda886afcf69747b9f8226c9f792a3f68d2), Dom Cobley ([popcornmix](https://github.com/popcornmix)), [cinemaONE](https://github.com/cinema-ONE), CB1 |
 | Wiedergabe, Dolby-Vision-Daten und Bildausgabe mit AMD | [YBLOD](https://github.com/dangerouslaser/libreelec-yblod) (Bryan Hoban, big-fella), Kacper Michajłow |
 | Crystal HD | Broadcom mit Prasad Bolisetty und Naren Sankar (Treiber, Bibliothek und Firmware), Jarod Wilson, Scott Davilla, [Dan Bason](https://github.com/dbason/crystalhd) und die anderen Mitwirkenden am Treiber, [xddxdd](https://github.com/xddxdd/nur-packages), Philip Langdale (FFmpeg-Decoder) |
-| NVIDIA | NVIDIA (Treiber), [elFarto](https://github.com/elFarto/nvidia-vaapi-driver) (VA-API-Treiber), graysky, [warpme](https://github.com/warpme/minimyth2), kelebek333, Joan Bruguera Micó, Andreas Beckmann (Debian), Manjaro, Hades (Auswahl des passenden Treibers) |
+| NVIDIA | NVIDIA (Treiber), [Nouveau](https://nouveau.freedesktop.org/) (freier Treiber), [elFarto](https://github.com/elFarto/nvidia-vaapi-driver) (VA-API-Treiber), graysky, [warpme](https://github.com/warpme/minimyth2), kelebek333, Joan Bruguera Micó, Andreas Beckmann (Debian), Manjaro, Hades (Auswahl des passenden Treibers) |
 | Mesa und Intel-Grafik | Dave Airlie, Piero-93, Yogesh Tyagi (meta-intel) |
 | Controller und Fernbedienungen | OUYA, Gregorios Leach, Lukas Rusak, Stefan Saraev, David Dillow, Matt DeVillier, [Kodi controller topology project](https://github.com/kodi-game/controller-topology-project) |
 | Apps und Spiele | Rudi Heitbaum (Flatpak-Add-on von LibreELEC), [Flathub](https://flathub.org), [RetroArch und libretro](https://www.libretro.com) |
